@@ -21,6 +21,7 @@ type EmployeeComFolga = {
   weeklyDayOff: number | null;
   jobFunctionName: string;
   sector: string;
+  followsStoreClosure: boolean;
 };
 
 const typeLabel: Record<LeaveEntry["type"], string> = {
@@ -40,13 +41,29 @@ const LABEL_TIPO_FILTRO: Record<(typeof TIPOS_FILTRO)[number], string> = {
   COMPENSATORIA: "Compensatória",
 };
 
-function entriesFolgaSemanal(employees: EmployeeComFolga[], year: number, m: number, daysInMonth: number): LeaveEntry[] {
+// A folga semanal de cada pessoa vem do dia individual (Employee.weeklyDayOff)
+// quando definido; senão, pra quem segue o fechamento fixo do setor (ex:
+// Pronta Entrega fechando toda segunda), cai automaticamente nesse dia —
+// é a folga semanal dela mesmo sem precisar de um valor individual salvo.
+function diaEfetivo(emp: EmployeeComFolga, fechamentos: Record<string, number | null>): number | null {
+  if (emp.weeklyDayOff !== null) return emp.weeklyDayOff;
+  if (!emp.followsStoreClosure) return null;
+  return fechamentos[emp.sector] ?? null;
+}
+
+function entriesFolgaSemanal(
+  employees: EmployeeComFolga[],
+  fechamentos: Record<string, number | null>,
+  year: number,
+  m: number,
+  daysInMonth: number
+): LeaveEntry[] {
   const resultado: LeaveEntry[] = [];
   for (let day = 1; day <= daysInMonth; day++) {
     const iso = `${year}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const weekday = new Date(Date.UTC(year, m - 1, day)).getUTCDay();
     for (const emp of employees) {
-      if (emp.weeklyDayOff === weekday) {
+      if (diaEfetivo(emp, fechamentos) === weekday) {
         resultado.push({
           id: `folga-semanal-${emp.id}-${iso}`,
           date: iso,
@@ -121,6 +138,7 @@ export function AdminLeaveCalendar() {
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
   const [entries, setEntries] = useState<LeaveEntry[]>([]);
   const [employees, setEmployees] = useState<EmployeeComFolga[]>([]);
+  const [fechamentos, setFechamentos] = useState<Record<string, number | null>>({});
   const [setoresAtivos, setSetoresAtivos] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -153,7 +171,10 @@ export function AdminLeaveCalendar() {
     id: string;
     fullName: string;
     weeklyDayOff: number | null;
-    functions: { role: "PRINCIPAL" | "SECUNDARIA"; jobFunction: { name: string; sector: string } }[];
+    functions: {
+      role: "PRINCIPAL" | "SECUNDARIA";
+      jobFunction: { name: string; sector: string; followsStoreClosure: boolean };
+    }[];
   };
 
   async function loadEmployees() {
@@ -170,10 +191,17 @@ export function AdminLeaveCalendar() {
             weeklyDayOff: e.weeklyDayOff,
             jobFunctionName: principal.jobFunction.name,
             sector: principal.jobFunction.sector,
+            followsStoreClosure: principal.jobFunction.followsStoreClosure,
           },
         ];
       })
     );
+  }
+
+  async function loadFechamentos() {
+    const res = await fetch("/api/admin/sector-closed-weekday");
+    const data = (await res.json()) as { sector: string; closedWeekday: number | null }[];
+    setFechamentos(Object.fromEntries(data.map((d) => [d.sector, d.closedWeekday])));
   }
 
   useEffect(() => {
@@ -184,6 +212,7 @@ export function AdminLeaveCalendar() {
       .then((r) => r.json())
       .then((fns: { sector: string }[]) => setSetoresAtivos(Array.from(new Set(fns.map((f) => f.sector)))));
     loadEmployees();
+    loadFechamentos();
   }, []);
 
   useEffect(() => {
@@ -411,7 +440,7 @@ export function AdminLeaveCalendar() {
   const monthLabel = `${MESES[m - 1]} de ${year}`;
   const daysInMonth = new Date(Date.UTC(year, m, 0)).getUTCDate();
 
-  const entriesCombinadas = [...entries, ...entriesFolgaSemanal(employees, year, m, daysInMonth)];
+  const entriesCombinadas = [...entries, ...entriesFolgaSemanal(employees, fechamentos, year, m, daysInMonth)];
 
   const setores = [
     "Todos",

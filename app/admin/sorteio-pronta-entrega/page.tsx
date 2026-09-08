@@ -67,6 +67,14 @@ export default function SorteioProntaEntregaPage() {
     return mapa;
   }, [employees]);
 
+  function alterarManual(employeeId: string, weekday: number) {
+    setAssignments((prev) => {
+      const novo = new Map(prev ?? []);
+      novo.set(employeeId, weekday);
+      return novo;
+    });
+  }
+
   function sortear() {
     const pessoas = employees
       .map((e) => ({ id: e.id, jobFunctionId: e.functions.find((f) => f.role === "PRINCIPAL")?.jobFunction.id ?? "" }))
@@ -181,11 +189,35 @@ export default function SorteioProntaEntregaPage() {
       </p>
 
       <div className="card mb-4 space-y-2">
+        <p className="text-xs text-carvao-500">
+          Sorteia automático, ou escolhe o dia de cada pessoa aqui embaixo na mão — os dois jeitos só
+          viram real quando você clicar em "Atribuir".
+        </p>
         <div className="space-y-3 border-l-2 border-crosta-100 pl-2">
           {Array.from(porPraca.entries()).map(([praca, emps]) => (
             <div key={praca}>
               <p className="mb-1 text-[11px] font-semibold text-carvao-500">{praca}</p>
-              <p className="text-sm text-carvao-700">{emps.map((e) => e.fullName).join(", ")}</p>
+              <div className="space-y-1.5">
+                {emps.map((e) => (
+                  <div key={e.id} className="flex items-center gap-2">
+                    <p className="flex-1 text-sm text-carvao-700">{e.fullName}</p>
+                    <select
+                      className="field-input w-36 py-1.5 text-sm"
+                      value={assignments?.get(e.id) ?? ""}
+                      onChange={(ev) => alterarManual(e.id, Number(ev.target.value))}
+                    >
+                      <option value="" disabled>
+                        Escolher
+                      </option>
+                      {DIAS_SIMULACAO.map((dia) => (
+                        <option key={dia} value={dia}>
+                          {DIAS_SEMANA_LABEL[dia]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
           {employees.length === 0 && (
@@ -193,21 +225,8 @@ export default function SorteioProntaEntregaPage() {
           )}
         </div>
         <button onClick={sortear} disabled={employees.length === 0} className="btn-primary w-full text-sm">
-          {assignments ? "Sortear de novo" : "Sortear"}
+          {assignments ? "Sortear de novo (substitui as escolhas manuais)" : "Sortear"}
         </button>
-        {assignments && (
-          <div className="space-y-1 pt-1">
-            {employees.map((e) => {
-              const dia = assignments.get(e.id);
-              if (dia === undefined) return null;
-              return (
-                <p key={e.id} className="text-sm text-carvao-700">
-                  {e.fullName} — {DIAS_SEMANA_LABEL[dia]}
-                </p>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {assignments && (
