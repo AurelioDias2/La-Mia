@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DIAS_SEMANA_LABEL, formatarDataComDiaSemana } from "@/lib/dias-semana";
 
 type LeaveEntry = {
   id: string;
@@ -135,6 +136,9 @@ export function AdminLeaveCalendar() {
   const [detalhesSorteioDomingo, setDetalhesSorteioDomingo] = useState<DetalheSorteio[] | null>(null);
   const [sorteandoSemanal, setSorteandoSemanal] = useState(false);
   const [resultadoSorteioSemanal, setResultadoSorteioSemanal] = useState<string | null>(null);
+  const [detalhesSorteioSemanal, setDetalhesSorteioSemanal] = useState<
+    { employeeId: string; nome: string; weeklyDayOff: number }[] | null
+  >(null);
   const [sorteandoComp, setSorteandoComp] = useState(false);
   const [resultadoSorteioComp, setResultadoSorteioComp] = useState<string | null>(null);
   const [detalhesSorteioComp, setDetalhesSorteioComp] = useState<DetalheSorteio[] | null>(null);
@@ -269,6 +273,7 @@ export function AdminLeaveCalendar() {
     }
     setSorteandoSemanal(true);
     setResultadoSorteioSemanal(null);
+    setDetalhesSorteioSemanal(null);
     const res = await fetch("/api/admin/employees/sortear-folga-semanal", { method: "POST" });
     setSorteandoSemanal(false);
     const data = await res.json();
@@ -283,6 +288,7 @@ export function AdminLeaveCalendar() {
             data.erros?.length > 0 ? ` ${data.erros.length} com erro (${data.erros.map((e: any) => e.nome).join(", ")}).` : ""
           }`
     );
+    setDetalhesSorteioSemanal(data.detalhes?.length > 0 ? data.detalhes : null);
     loadEmployees();
   }
 
@@ -564,7 +570,7 @@ export function AdminLeaveCalendar() {
             <div key={d.leaveRequestId} className="rounded-card border border-carvao-100 bg-crosta-50 p-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm text-carvao-900">
-                  {d.nome} — {d.date.split("-").reverse().slice(0, 2).join("/")}
+                  {d.nome} — {formatarDataComDiaSemana(d.date)}
                 </p>
                 {changingDateId !== d.leaveRequestId && (
                   <div className="flex shrink-0 gap-2">
@@ -631,6 +637,15 @@ export function AdminLeaveCalendar() {
         {sorteandoSemanal ? "Sorteando…" : "Sortear folga semanal (quem falta)"}
       </button>
       {resultadoSorteioSemanal && <p className="mt-2 text-sm text-carvao-700">{resultadoSorteioSemanal}</p>}
+      {detalhesSorteioSemanal && (
+        <div className="mt-2 space-y-1">
+          {detalhesSorteioSemanal.map((d) => (
+            <p key={d.employeeId} className="text-sm text-carvao-700">
+              {d.nome} — {DIAS_SEMANA_LABEL[d.weeklyDayOff]}
+            </p>
+          ))}
+        </div>
+      )}
 
       <button
         onClick={sortearCompensatoria}
@@ -646,7 +661,7 @@ export function AdminLeaveCalendar() {
             <div key={d.leaveRequestId} className="rounded-card border border-carvao-100 bg-crosta-50 p-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm text-carvao-900">
-                  {d.nome} — {d.date.split("-").reverse().slice(0, 2).join("/")}
+                  {d.nome} — {formatarDataComDiaSemana(d.date)}
                 </p>
                 {changingDateId !== d.leaveRequestId && (
                   <div className="flex shrink-0 gap-2">

@@ -195,6 +195,19 @@ export default function SorteioProntaEntregaPage() {
         <button onClick={sortear} disabled={employees.length === 0} className="btn-primary w-full text-sm">
           {assignments ? "Sortear de novo" : "Sortear"}
         </button>
+        {assignments && (
+          <div className="space-y-1 pt-1">
+            {employees.map((e) => {
+              const dia = assignments.get(e.id);
+              if (dia === undefined) return null;
+              return (
+                <p key={e.id} className="text-sm text-carvao-700">
+                  {e.fullName} — {DIAS_SEMANA_LABEL[dia]}
+                </p>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {assignments && (
@@ -273,6 +286,13 @@ export default function SorteioProntaEntregaPage() {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="card mb-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">
+              Lista completa — {monthLabel}
+            </p>
+            <pre className="whitespace-pre-wrap font-sans text-sm text-carvao-900">{gerarListaCopia()}</pre>
           </div>
 
           <div className="space-y-2">

@@ -16,8 +16,12 @@ export default function FolgaSemanalPage() {
   const [salvoId, setSalvoId] = useState<string | null>(null);
   const [sorteando, setSorteando] = useState(false);
   const [resultadoSorteio, setResultadoSorteio] = useState<string | null>(null);
+  const [detalhesSorteio, setDetalhesSorteio] = useState<{ employeeId: string; nome: string; weeklyDayOff: number }[] | null>(null);
   const [sorteandoSetor, setSorteandoSetor] = useState<string | null>(null);
   const [resultadoSorteioSetor, setResultadoSorteioSetor] = useState<Record<string, string>>({});
+  const [detalhesSorteioSetor, setDetalhesSorteioSetor] = useState<
+    Record<string, { employeeId: string; nome: string; weeklyDayOff: number }[]>
+  >({});
   const [fechamentos, setFechamentos] = useState<Record<string, number | null>>({});
   const [limpandoSetor, setLimpandoSetor] = useState<string | null>(null);
   const [resultadoLimpeza, setResultadoLimpeza] = useState<Record<string, string>>({});
@@ -90,6 +94,7 @@ export default function FolgaSemanalPage() {
     }
     setSorteando(true);
     setResultadoSorteio(null);
+    setDetalhesSorteio(null);
     const res = await fetch("/api/admin/employees/sortear-folga-semanal", { method: "POST" });
     setSorteando(false);
     const data = await res.json();
@@ -104,6 +109,7 @@ export default function FolgaSemanalPage() {
             data.erros?.length > 0 ? ` ${data.erros.length} com erro (${data.erros.map((e: any) => e.nome).join(", ")}).` : ""
           }`
     );
+    setDetalhesSorteio(data.detalhes?.length > 0 ? data.detalhes : null);
     load();
   }
 
@@ -117,6 +123,7 @@ export default function FolgaSemanalPage() {
     }
     setSorteandoSetor(setor);
     setResultadoSorteioSetor((prev) => ({ ...prev, [setor]: "" }));
+    setDetalhesSorteioSetor((prev) => ({ ...prev, [setor]: [] }));
     const res = await fetch("/api/admin/employees/sortear-folga-semanal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -134,6 +141,7 @@ export default function FolgaSemanalPage() {
         data.erros?.length > 0 ? ` ${data.erros.length} com erro (${data.erros.map((e: any) => e.nome).join(", ")}).` : ""
       }`,
     }));
+    setDetalhesSorteioSetor((prev) => ({ ...prev, [setor]: data.detalhes ?? [] }));
     load();
   }
 
@@ -162,6 +170,15 @@ export default function FolgaSemanalPage() {
           {sorteando ? "Sorteando…" : "Sortear folga semanal (quem falta)"}
         </button>
         {resultadoSorteio && <p className="mt-2 text-sm text-carvao-700">{resultadoSorteio}</p>}
+        {detalhesSorteio && (
+          <div className="mt-2 space-y-1">
+            {detalhesSorteio.map((d) => (
+              <p key={d.employeeId} className="text-sm text-carvao-700">
+                {d.nome} — {DIAS_SEMANA_LABEL[d.weeklyDayOff]}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="space-y-4">
@@ -183,6 +200,15 @@ export default function FolgaSemanalPage() {
             </div>
             {resultadoSorteioSetor[setor] && (
               <p className="mb-2 text-xs text-carvao-700">{resultadoSorteioSetor[setor]}</p>
+            )}
+            {detalhesSorteioSetor[setor]?.length > 0 && (
+              <div className="mb-2 space-y-0.5">
+                {detalhesSorteioSetor[setor].map((d) => (
+                  <p key={d.employeeId} className="text-xs text-carvao-700">
+                    {d.nome} — {DIAS_SEMANA_LABEL[d.weeklyDayOff]}
+                  </p>
+                ))}
+              </div>
             )}
             {temFechamentoFixo && algueDoSetorComFolga && (
               <div className="mb-3 rounded-card border border-crosta-200 bg-crosta-50 p-2">
