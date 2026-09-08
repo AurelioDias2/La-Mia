@@ -128,8 +128,8 @@ export function LeaveCalendar({
     <div className="card">
       {effectiveType === "DOMINGO_MES_SUBSTITUTO" && (
         <p className="mb-3 rounded-card border border-crosta-200 bg-crosta-50 p-2 text-xs text-carvao-700">
-          Como sua folga semanal já é aos domingos, aqui você escolhe 1 dia de segunda a sábado no
-          mês — é a sua folga referente ao domingo do mês.
+          Como sua folga semanal já é aos domingos, aqui você escolhe 1 dia de terça a sexta no mês
+          — é a sua folga referente ao domingo do mês.
         </p>
       )}
       {motivoUnico && (

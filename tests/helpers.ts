@@ -85,5 +85,7 @@ export async function garantirSettings(overrides: Partial<{
 export const SEGUNDA_FEIRA = new Date(Date.UTC(2026, 7, 17)); // 17/08/2026 é segunda
 export const TERCA_FEIRA = new Date(Date.UTC(2026, 7, 18));
 export const QUARTA_FEIRA = new Date(Date.UTC(2026, 7, 19));
+export const SEXTA_FEIRA = new Date(Date.UTC(2026, 7, 21));
+export const SABADO = new Date(Date.UTC(2026, 7, 22));
 export const DOMINGO = new Date(Date.UTC(2026, 7, 16)); // 16/08/2026 é domingo
 export const PROXIMO_DOMINGO = new Date(Date.UTC(2026, 7, 23));

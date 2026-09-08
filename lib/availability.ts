@@ -24,6 +24,12 @@ export type AvailabilityReasonCode =
 // equipe justamente nesses dias.
 const DIAS_ALTA_DEMANDA_COMPENSATORIA = [0, 5, 6];
 
+// Dias em que o substituto do domingo do mês NÃO pode cair (0=domingo,
+// 1=segunda, 6=sábado): domingo porque já é a folga semanal normal dessa
+// pessoa, segunda e sábado por decisão da Direção (dias de escala mais
+// apertada). Sobra terça a sexta como opção de verdade.
+const DIAS_BLOQUEADOS_SUBSTITUTO = [0, 1, 6];
+
 export interface AvailabilityResult {
   disponivel: boolean;
   motivo: AvailabilityReasonCode;
@@ -145,8 +151,8 @@ export async function verificarDisponibilidade(
 
   // DOMINGO_MES_SUBSTITUTO: existe só pra quem já folga toda semana no
   // domingo. Pra esse grupo, o direito ao "domingo do mês" vira 1 dia de
-  // semana (segunda a sábado) no mês — nunca um domingo de verdade, porque
-  // domingo já é a folga semanal normal dela.
+  // terça a sexta no mês — nunca domingo (já é a folga semanal dela) nem
+  // segunda ou sábado (bloqueados pela Direção).
   if (params.type === LeaveType.DOMINGO_MES_SUBSTITUTO) {
     if (employee.weeklyDayOff !== 0) {
       return fail(
@@ -154,10 +160,10 @@ export async function verificarDisponibilidade(
         "Esse tipo de folga é só pra quem folga aos domingos toda semana."
       );
     }
-    if (data.getUTCDay() === 0) {
+    if (DIAS_BLOQUEADOS_SUBSTITUTO.includes(data.getUTCDay())) {
       return fail(
         "DIA_INVALIDO",
-        "Escolha um dia de segunda a sábado — domingo já é sua folga semanal."
+        "Escolha um dia de terça a sexta — domingo já é sua folga semanal, e segunda/sábado não estão disponíveis pra esse tipo de folga."
       );
     }
   }

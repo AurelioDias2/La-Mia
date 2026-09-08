@@ -35,7 +35,8 @@ function diasDoMesPorFiltro(year: number, month: number, filtro: (weekday: numbe
 //
 // Quem já folga toda semana no domingo (weeklyDayOff = 0) não entra no
 // sorteio dos domingos — pra ela, o direito vira DOMINGO_MES_SUBSTITUTO,
-// sorteado à parte entre os dias de segunda a sábado do mês.
+// sorteado à parte entre terça e sexta do mês (segunda e sábado ficam de
+// fora por decisão da Direção).
 export async function POST(req: Request) {
   const { session, error } = await requireDirector();
   if (error) return NextResponse.json({ error }, { status: 401 });
@@ -47,7 +48,9 @@ export async function POST(req: Request) {
 
   const [year, month] = body.month.split("-").map(Number);
   const domingos = diasDoMesPorFiltro(year, month, (w) => w === 0);
-  const diasDeSemana = diasDoMesPorFiltro(year, month, (w) => w !== 0);
+  // Substituto: só terça a sexta (2,3,4,5) — domingo é a folga semanal dela,
+  // segunda e sábado ficam de fora por decisão da Direção.
+  const diasDeSemana = diasDoMesPorFiltro(year, month, (w) => w >= 2 && w <= 5);
   if (domingos.length === 0) {
     return NextResponse.json({ error: "Mês inválido." }, { status: 400 });
   }

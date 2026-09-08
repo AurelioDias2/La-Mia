@@ -55,10 +55,11 @@ export async function GET(req: Request) {
   const days = [];
   for (let day = 1; day <= daysInMonth; day++) {
     const date = new Date(Date.UTC(year, m - 1, day));
-    // DOMINGO_MES só mostra domingos; o substituto só mostra dias de
-    // segunda a sábado (domingo já é a folga semanal normal dessa pessoa).
+    // DOMINGO_MES só mostra domingos; o substituto só mostra terça a sexta
+    // (domingo já é a folga semanal normal dessa pessoa; segunda e sábado
+    // não estão disponíveis pra esse tipo de folga).
     if (effectiveType === "DOMINGO_MES" && date.getUTCDay() !== 0) continue;
-    if (effectiveType === "DOMINGO_MES_SUBSTITUTO" && date.getUTCDay() === 0) continue;
+    if (effectiveType === "DOMINGO_MES_SUBSTITUTO" && [0, 1, 6].includes(date.getUTCDay())) continue;
 
     const result = await verificarDisponibilidade(prisma, {
       employeeId,

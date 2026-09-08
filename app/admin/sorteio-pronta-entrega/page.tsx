@@ -156,7 +156,7 @@ export default function SorteioProntaEntregaPage() {
       const [, mm, dd] = iso.split("-");
       const weekday = new Date(`${iso}T00:00:00.000Z`).getUTCDay();
       const nomesDoDia = entriesPorDia.get(iso)!.map((e) => primeiroNome(e.nome));
-      linhas.push(`${dd}/${mm} (${DIAS_SEMANA_LABEL[weekday]}) – ${juntarNomes(nomesDoDia)}`);
+      linhas.push(`${dd}/${mm} (${DIAS_SEMANA_LABEL[weekday].toLowerCase()}) ${juntarNomes(nomesDoDia)} folga semanal`);
     }
     return `Simulação de folga semanal — Pronta Entrega — ${monthLabel}:\n\n${linhas.join("\n")}`;
   }

@@ -91,6 +91,20 @@ const ORDEM_RELATORIO: LeaveEntry["type"][] = [
   "DOMINGO_MES_SUBSTITUTO",
 ];
 
+// Nome do tipo em minúsculo, pra colar no fim de cada linha do relatório
+// (ex: "09/09 (segunda-feira) Aurélio folga semanal").
+const TIPO_RELATORIO_MINUSCULO: Record<LeaveEntry["type"], string> = {
+  DOMINGO_MES: "domingo do mês",
+  DOMINGO_MES_SUBSTITUTO: "folga referente ao domingo do mês",
+  COMPENSATORIA: "folga compensatória",
+  EXTRA: "folga extra",
+  FOLGA_SEMANAL: "folga semanal",
+};
+
+const DIAS_SEMANA_LABEL_RELATORIO = [
+  "domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado",
+];
+
 function primeiroNome(nomeCompleto: string): string {
   return nomeCompleto.trim().split(/\s+/)[0];
 }
@@ -370,7 +384,8 @@ export function AdminLeaveCalendar() {
       texto += `${TITULO_RELATORIO[tipo]}\n`;
       for (const data of Array.from(porData.keys()).sort()) {
         const [, mes, dia] = data.split("-");
-        texto += `${dia}/${mes} – ${juntarNomes(porData.get(data)!)}\n`;
+        const weekday = new Date(`${data}T00:00:00.000Z`).getUTCDay();
+        texto += `${dia}/${mes} (${DIAS_SEMANA_LABEL_RELATORIO[weekday]}) ${juntarNomes(porData.get(data)!)} ${TIPO_RELATORIO_MINUSCULO[tipo]}\n`;
       }
       texto += "\n";
     }

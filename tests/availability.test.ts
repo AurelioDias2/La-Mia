@@ -10,6 +10,8 @@ import {
   SEGUNDA_FEIRA,
   TERCA_FEIRA,
   QUARTA_FEIRA,
+  SEXTA_FEIRA,
+  SABADO,
 } from "./helpers";
 import { verificarDisponibilidade } from "../lib/availability";
 
@@ -437,7 +439,51 @@ describe("verificarDisponibilidade", () => {
     const result = await verificarDisponibilidade(prisma, {
       employeeId: employee.id,
       jobFunctionId: funcao.id,
+      date: QUARTA_FEIRA,
+      type: "DOMINGO_MES_SUBSTITUTO",
+    });
+
+    expect(result).toEqual({ disponivel: true, motivo: "DISPONIVEL", mensagem: "Disponível." });
+  });
+
+  it("recusa DOMINGO_MES_SUBSTITUTO numa segunda-feira", async () => {
+    const funcao = await criarFuncao({ followsStoreClosure: false });
+    const { employee } = await criarFuncionario({ jobFunctionId: funcao.id, weeklyDayOff: 0 });
+
+    const result = await verificarDisponibilidade(prisma, {
+      employeeId: employee.id,
+      jobFunctionId: funcao.id,
       date: SEGUNDA_FEIRA,
+      type: "DOMINGO_MES_SUBSTITUTO",
+    });
+
+    expect(result.disponivel).toBe(false);
+    expect(result.motivo).toBe("DIA_INVALIDO");
+  });
+
+  it("recusa DOMINGO_MES_SUBSTITUTO num sábado", async () => {
+    const funcao = await criarFuncao({ followsStoreClosure: false });
+    const { employee } = await criarFuncionario({ jobFunctionId: funcao.id, weeklyDayOff: 0 });
+
+    const result = await verificarDisponibilidade(prisma, {
+      employeeId: employee.id,
+      jobFunctionId: funcao.id,
+      date: SABADO,
+      type: "DOMINGO_MES_SUBSTITUTO",
+    });
+
+    expect(result.disponivel).toBe(false);
+    expect(result.motivo).toBe("DIA_INVALIDO");
+  });
+
+  it("libera DOMINGO_MES_SUBSTITUTO numa sexta-feira", async () => {
+    const funcao = await criarFuncao({ followsStoreClosure: false });
+    const { employee } = await criarFuncionario({ jobFunctionId: funcao.id, weeklyDayOff: 0 });
+
+    const result = await verificarDisponibilidade(prisma, {
+      employeeId: employee.id,
+      jobFunctionId: funcao.id,
+      date: SEXTA_FEIRA,
       type: "DOMINGO_MES_SUBSTITUTO",
     });
 

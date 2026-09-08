@@ -86,8 +86,8 @@ export default function FuncionarioHome() {
           </button>
           {summary.domingoSubstituto && (
             <p className="-mt-1 text-xs text-carvao-500">
-              Sua folga semanal já é aos domingos — aqui você escolhe 1 dia de segunda a sábado no
-              mês no lugar do domingo do mês.
+              Sua folga semanal já é aos domingos — aqui você escolhe 1 dia de terça a sexta no mês
+              no lugar do domingo do mês.
             </p>
           )}
           <button
