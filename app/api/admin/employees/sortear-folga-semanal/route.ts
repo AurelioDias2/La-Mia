@@ -46,6 +46,18 @@ export async function POST(req: Request) {
     doSetor = employees.filter((e) => idsSet.has(e.id));
   } else if (body.sector) {
     doSetor = employees.filter((e) => e.functions[0]?.jobFunction.sector === body.sector);
+  } else {
+    // Ação rápida "quem falta", sem setor escolhido: nunca mexe em setor que
+    // ainda está no modelo de fechamento compartilhado (SectorClosedWeekday
+    // definido) — lá todo mundo já folga junto no mesmo dia, então folga
+    // semanal individual não faz sentido ainda (ex: Pronta Entrega antes de
+    // passar a abrir todos os dias). Só entra aqui quem já está no modelo de
+    // escala individual (setor sem dia de fechamento fixo).
+    const fechamentos = await prisma.sectorClosedWeekday.findMany();
+    const setoresComFechamento = new Set(
+      fechamentos.filter((f) => f.closedWeekday !== null).map((f) => f.sector)
+    );
+    doSetor = employees.filter((e) => !setoresComFechamento.has(e.functions[0]?.jobFunction.sector ?? ""));
   }
 
   const sobrescrever = Boolean(body.employeeIds?.length) || Boolean(body.sobrescrever);

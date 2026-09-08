@@ -117,12 +117,24 @@ export function LeaveCalendar({
     cells.push(daysByDate.get(iso) ?? null);
   }
 
+  // Se TODO dia do mês está bloqueado pelo mesmo motivo, avisa isso direto
+  // no topo em vez de deixar o calendário inteiro cinza sem explicação — o
+  // motivo mais comum é já ter usado esse direito no mês (só passar o mouse
+  // em cada dia pra descobrir isso é confuso).
+  const motivoUnico =
+    days.length > 0 && days.every((d) => !d.disponivel && d.motivo === days[0].motivo) ? days[0] : null;
+
   return (
     <div className="card">
       {effectiveType === "DOMINGO_MES_SUBSTITUTO" && (
         <p className="mb-3 rounded-card border border-crosta-200 bg-crosta-50 p-2 text-xs text-carvao-700">
           Como sua folga semanal já é aos domingos, aqui você escolhe 1 dia de segunda a sábado no
           mês — é a sua folga referente ao domingo do mês.
+        </p>
+      )}
+      {motivoUnico && (
+        <p className="mb-3 rounded-card border border-crosta-200 bg-crosta-50 p-2 text-xs text-carvao-700">
+          {motivoEmoji[motivoUnico.motivo] ?? "🔒"} {motivoUnico.mensagem}
         </p>
       )}
       <div className="mb-3 flex items-center justify-between">

@@ -18,15 +18,50 @@ export default function FolgaSemanalPage() {
   const [resultadoSorteio, setResultadoSorteio] = useState<string | null>(null);
   const [sorteandoSetor, setSorteandoSetor] = useState<string | null>(null);
   const [resultadoSorteioSetor, setResultadoSorteioSetor] = useState<Record<string, string>>({});
+  const [fechamentos, setFechamentos] = useState<Record<string, number | null>>({});
+  const [limpandoSetor, setLimpandoSetor] = useState<string | null>(null);
+  const [resultadoLimpeza, setResultadoLimpeza] = useState<Record<string, string>>({});
 
   async function load() {
     const res = await fetch("/api/employees?status=ATIVO");
     setEmployees(await res.json());
   }
 
+  async function loadFechamentos() {
+    const res = await fetch("/api/admin/sector-closed-weekday");
+    const data = (await res.json()) as { sector: string; closedWeekday: number | null }[];
+    setFechamentos(Object.fromEntries(data.map((d) => [d.sector, d.closedWeekday])));
+  }
+
   useEffect(() => {
     load();
+    loadFechamentos();
   }, []);
+
+  async function limparSetor(setor: string) {
+    if (
+      !confirm(
+        `Zerar a folga semanal individual de TODO MUNDO da ${setor}? Esse setor ainda folga junto no dia de fechamento fixo — isso tira qualquer dia individual que tenha sido definido/sorteado por engano. Não mexe no fechamento da loja, só na folga de cada pessoa.`
+      )
+    ) {
+      return;
+    }
+    setLimpandoSetor(setor);
+    setResultadoLimpeza((prev) => ({ ...prev, [setor]: "" }));
+    const res = await fetch("/api/admin/employees/limpar-folga-semanal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sector: setor }),
+    });
+    setLimpandoSetor(null);
+    const data = await res.json();
+    if (!res.ok) {
+      setResultadoLimpeza((prev) => ({ ...prev, [setor]: data.error ?? "Não foi possível limpar." }));
+      return;
+    }
+    setResultadoLimpeza((prev) => ({ ...prev, [setor]: `${data.limpos} pessoa${data.limpos === 1 ? "" : "s"} zerada${data.limpos === 1 ? "" : "s"}.` }));
+    load();
+  }
 
   async function alterar(employeeId: string, value: string) {
     setSalvandoId(employeeId);
@@ -130,7 +165,10 @@ export default function FolgaSemanalPage() {
       </div>
 
       <div className="space-y-4">
-        {Array.from(porSetor.entries()).map(([setor, porPraca]) => (
+        {Array.from(porSetor.entries()).map(([setor, porPraca]) => {
+          const temFechamentoFixo = fechamentos[setor] != null;
+          const algueDoSetorComFolga = Array.from(porPraca.values()).flat().some((e) => e.weeklyDayOff !== null);
+          return (
           <div key={setor} className="card">
             <div className="mb-3 flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">{setor}</p>
@@ -145,6 +183,26 @@ export default function FolgaSemanalPage() {
             </div>
             {resultadoSorteioSetor[setor] && (
               <p className="mb-2 text-xs text-carvao-700">{resultadoSorteioSetor[setor]}</p>
+            )}
+            {temFechamentoFixo && algueDoSetorComFolga && (
+              <div className="mb-3 rounded-card border border-crosta-200 bg-crosta-50 p-2">
+                <p className="text-xs text-carvao-700">
+                  Esse setor ainda folga junto no dia de fechamento fixo (Configurações), mas tem gente
+                  com folga semanal individual definida abaixo — isso não deveria acontecer nesse
+                  modelo. Se foi um sorteio feito sem querer, pode zerar tudo de uma vez.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => limparSetor(setor)}
+                  disabled={limpandoSetor === setor}
+                  className="mt-2 text-xs font-semibold text-vinho-500 hover:underline"
+                >
+                  {limpandoSetor === setor ? "Zerando…" : "Zerar folga semanal individual do setor"}
+                </button>
+                {resultadoLimpeza[setor] && (
+                  <p className="mt-1 text-xs text-carvao-700">{resultadoLimpeza[setor]}</p>
+                )}
+              </div>
             )}
             <div className="space-y-3 border-l-2 border-crosta-100 pl-2">
               {Array.from(porPraca.entries()).map(([praca, emps]) => (
@@ -175,7 +233,8 @@ export default function FolgaSemanalPage() {
               ))}
             </div>
           </div>
-        ))}
+          );
+        })}
         {employees.length === 0 && <p className="text-sm text-carvao-500">Nenhum funcionário ativo.</p>}
       </div>
     </div>
