@@ -210,12 +210,12 @@ export default function FolgaSemanalPage() {
                 ))}
               </div>
             )}
-            {temFechamentoFixo && algueDoSetorComFolga && (
+            {algueDoSetorComFolga && (
               <div className="mb-3 rounded-card border border-crosta-200 bg-crosta-50 p-2">
                 <p className="text-xs text-carvao-700">
-                  Esse setor ainda folga junto no dia de fechamento fixo (Configurações), mas tem gente
-                  com folga semanal individual definida abaixo — isso não deveria acontecer nesse
-                  modelo. Se foi um sorteio feito sem querer, pode zerar tudo de uma vez.
+                  {temFechamentoFixo
+                    ? 'Esse setor ainda folga junto no dia de fechamento fixo (Configurações), mas tem gente com folga semanal individual definida abaixo — isso não deveria acontecer nesse modelo. Se foi um sorteio feito sem querer, pode zerar tudo de uma vez.'
+                    : "Tem gente desse setor com folga semanal individual definida abaixo. Se quiser tirar o dia de todo mundo de uma vez (ex: pra voltar pro fechamento fixo da loja), use o botão abaixo."}
                 </p>
                 <button
                   type="button"
