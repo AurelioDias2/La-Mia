@@ -14,6 +14,16 @@ const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
 const origemLabel = (o: string) => (ORIGENS_PEDIDO as Record<string, string>)[o] ?? o;
 const tipoErro = (t: string) => (TIPOS_ERRO as Record<string, string>)[t] ?? t;
 
+type Conf = NonNullable<Resumo["motoboys"][number]["conferenciaSite"]>;
+function textoConferencia(c: Conf): string {
+  const l = c.leitura;
+  if (c.estado === "SEM_FOTO") return "SEM FOTO do relatório do site";
+  if (c.estado === "NAO_LIDO") return "foto enviada, mas não consegui ler — conferir a foto";
+  const lido = `${l!.entregas ?? "?"} entregas · ${fmt(l!.totalCents)}`;
+  if (c.estado === "CONFERE") return `CONFERE: ${lido}`;
+  return `DIFERENTE: a foto mostra ${lido} (digitado ${c.diferencaCents! > 0 ? "a mais" : "a menos"}: ${fmt(Math.abs(c.diferencaCents!))}${c.diferencaEntregas ? `, ${Math.abs(c.diferencaEntregas)} entrega(s) de diferença` : ""})`;
+}
+
 export function docResumoDia(r: Resumo): Documento {
   const g = r.geral;
   const secoes: Secao[] = [];
@@ -30,7 +40,7 @@ export function docResumoDia(r: Resumo): Documento {
     const ifood = contadas.filter((e) => e.origem === "IFOOD");
     const manual = contadas.filter((e) => e.origem !== "IFOOD");
     return {
-      nome: m.nome, d, entregas, ifoodQtd: ifood.length, manualQtd: manual.length,
+      nome: m.nome, d, entregas, conf: m.conferenciaSite, ifoodQtd: ifood.length, manualQtd: manual.length,
       ifoodCents: ifood.reduce((a, e) => a + (e.lojaCents ?? 0), 0), manualCents: manual.reduce((a, e) => a + (e.lojaCents ?? 0), 0),
       fotoIfoodCents: ifood.reduce((a, e) => a + (e.ifoodCents ?? 0), 0), temFotoIfood: ifood.some((e) => e.ifoodCents != null),
     };
@@ -123,10 +133,6 @@ export function docResumoDia(r: Resumo): Documento {
       colunas: [{ titulo: "Pedido", peso: 1 }, { titulo: "Cliente", peso: 1.6 }, { titulo: "Bairro", peso: 1.8 }, { titulo: "Motoboy", peso: 1.2 }, { titulo: "Pago", peso: 1, dinheiro: true }, { titulo: "Tabela", peso: 1, dinheiro: true }, { titulo: "Motivo", peso: 2 }],
       linhas: g.valoresParaAnalisar.map((v) => [v.numero ?? "", v.cliente ?? "", v.bairro ?? "", v.motoboy, { c: v.pagoCents ?? 0 }, v.tabelaCents != null ? { c: v.tabelaCents } : "—", `${v.motivo}${v.conferido ? " (conferido)" : ""}`]),
     });
-    secoes.push({
-      tipo: "fotos", titulo: "Fotos dos valores para analisar",
-      itens: g.valoresParaAnalisar.map((v) => ({ legenda: `${v.numero ? `#${v.numero} · ` : ""}${v.cliente ?? "sem nome"} · ${v.bairro ?? ""} · ${v.motoboy} · pago ${fmt(v.pagoCents)} · tabela ${v.tabelaCents != null ? fmt(v.tabelaCents) : "não tem"}${v.fotoIfoodCents != null ? ` · foto do iFood ${fmt(v.fotoIfoodCents)}` : ""} — ${v.motivo}`, evidenceId: v.evidenceId })),
-    });
   }
 
   // ---- 5. reclamações ----
@@ -181,7 +187,8 @@ export function docResumoDia(r: Resumo): Documento {
       { rotulo: `Entregas iFood (${m.ifoodQtd})`, valor: { c: m.ifoodCents } },
       ...(m.temFotoIfood ? [{ rotulo: "  Valor de entrega que aparece nas fotos do iFood (só informativo)", valor: { c: m.fotoIfoodCents } }] : []),
       { rotulo: `Entregas manuais (${m.manualQtd})`, valor: { c: m.manualCents } },
-      { rotulo: `Feito no site próprio / sistema${f ? ` (${f.siteCount} entregas)` : ""}`, valor: f ? { c: f.siteCents } : "ainda não fechado" },
+      { rotulo: `Feito no site próprio / sistema${f ? ` — digitado no fechamento (${f.siteCount} entregas)` : ""}`, valor: f ? { c: f.siteCents } : "ainda não fechado" },
+      ...(m.conf ? [{ rotulo: "  Foto do relatório do site (lida pelo sistema)", valor: textoConferencia(m.conf) }] : []),
       { rotulo: "Reentregas", valor: { c: m.d.calculo.reentregaCents } },
       { rotulo: "Retornos", valor: { c: m.d.calculo.retornoCents } },
       { rotulo: "Taxas extras", valor: { c: m.d.calculo.extrasCents } },
@@ -243,8 +250,8 @@ export function docResumoDia(r: Resumo): Documento {
   const fim: Secao[] = [
     {
       tipo: "tabela", titulo: "Quanto cada motoboy fez no dia",
-      colunas: [{ titulo: "Motoboy", peso: 1.8 }, { titulo: "Entregas", peso: 0.8 }, { titulo: "iFood + manuais", peso: 1.3, dinheiro: true }, { titulo: "Site próprio", peso: 1.2, dinheiro: true }, { titulo: "Reenvios/retornos", peso: 1.3, dinheiro: true }, { titulo: "Taxas extras", peso: 1.1, dinheiro: true }, { titulo: "Ajuda combustível", peso: 1.3, dinheiro: true }, { titulo: "TOTAL", peso: 1.2, dinheiro: true }],
-      linhas: porMotoboy.map((m) => [m.nome, m.ifoodQtd + m.manualQtd + (m.d.fechamento?.siteCount ?? 0), { c: m.ifoodCents + m.manualCents }, { c: m.d.fechamento?.siteCents ?? 0 }, { c: m.d.calculo.reentregaCents + m.d.calculo.retornoCents }, { c: m.d.calculo.extrasCents }, { c: m.d.calculo.ajudaCombustivelCents }, { c: m.d.totalDiaCents }]),
+      colunas: [{ titulo: "Motoboy", peso: 1.8 }, { titulo: "Entregas", peso: 0.8 }, { titulo: "iFood", peso: 1.1, dinheiro: true }, { titulo: "Manuais", peso: 1.1, dinheiro: true }, { titulo: "Site próprio", peso: 1.2, dinheiro: true }, { titulo: "Reenvios/retornos", peso: 1.3, dinheiro: true }, { titulo: "Taxas extras", peso: 1.1, dinheiro: true }, { titulo: "Ajuda combustível", peso: 1.3, dinheiro: true }, { titulo: "TOTAL", peso: 1.2, dinheiro: true }],
+      linhas: porMotoboy.map((m) => [m.nome, m.ifoodQtd + m.manualQtd + (m.d.fechamento?.siteCount ?? 0), { c: m.ifoodCents }, { c: m.manualCents }, { c: m.d.fechamento?.siteCents ?? 0 }, { c: m.d.calculo.reentregaCents + m.d.calculo.retornoCents }, { c: m.d.calculo.extrasCents }, { c: m.d.calculo.ajudaCombustivelCents }, { c: m.d.totalDiaCents }]),
     },
     {
       tipo: "linhas", titulo: "Total que a loja vai pagar de entregas neste dia",
@@ -258,9 +265,25 @@ export function docResumoDia(r: Resumo): Documento {
       ],
     },
   ];
+  // ---- foto do relatório do site de cada motoboy: prova do que ele fez no site (com a leitura do sistema) ----
+  const fotosSite: Secao[] = [];
+  const itensSite = porMotoboy.filter((m) => m.d.fechamento?.siteEvidenceId).map((m) => ({
+    legenda: `${m.nome} · digitado: ${m.d.fechamento!.siteCount} entregas, ${fmt(m.d.fechamento!.siteCents)}${m.conf ? ` · ${textoConferencia(m.conf)}` : ""}`,
+    evidenceId: m.d.fechamento!.siteEvidenceId!,
+  }));
+  if (itensSite.length > 0) fotosSite.push({ tipo: "fotos", titulo: "Fotos do relatório do site de cada motoboy (prova do que fez no site)", itens: itensSite });
+  const semFotoSite = porMotoboy.filter((m) => m.conf?.estado === "SEM_FOTO" && (m.d.fechamento?.siteCount ?? 0) > 0).map((m) => m.nome);
+  const diferentes = porMotoboy.filter((m) => m.conf?.estado === "DIFERENTE").map((m) => m.nome);
+  if (semFotoSite.length > 0 || diferentes.length > 0) {
+    fotosSite.unshift({ tipo: "texto", titulo: "Atenção: relatório do site", paragrafos: [
+      ...(diferentes.length > 0 ? [`O valor digitado é diferente do que aparece na foto: ${diferentes.join(", ")}.`] : []),
+      ...(semFotoSite.length > 0 ? [`Fechado sem foto do relatório do site: ${semFotoSite.join(", ")}.`] : []),
+    ] });
+  }
+
   // ordem: resumo → caixa → pedidos errados (prejuízo, quem errou, fotos) → o resto → quanto cada um fez → detalhe por motoboy
   const abertura = secoes.splice(0, secoes.length);
-  secoes.push(abertura[0], ...cx, ...abertura.slice(1), ...fim, ...detalhe);
+  secoes.push(abertura[0], ...cx, ...abertura.slice(1), ...fim, ...fotosSite, ...detalhe);
 
   return { titulo: "Resumo completo do dia", subtitulo: `Dia ${br(r.dataISO)}`, secoes, nomeArquivo: `resumo-do-dia-${r.dataISO}` };
 }

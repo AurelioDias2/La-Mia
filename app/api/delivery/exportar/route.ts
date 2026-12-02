@@ -6,6 +6,7 @@ import { dataDoExpediente } from "@/lib/delivery-date";
 import { analisarErros, analisarPeriodo } from "@/lib/delivery-analises";
 import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
 import { resumoDetalhadoDoDia } from "@/lib/delivery-resumo-dia";
+import { lerRelatoriosSiteDoDia } from "@/lib/delivery-leitura-relatorio";
 import { docResumoDia } from "@/lib/exportacao-resumo-dia";
 import { reclamacoesDoPeriodo } from "@/lib/delivery-reclamacoes";
 import { periodoDoCiclo, resumoPagamentos, type Ciclo } from "@/lib/delivery-pagamentos";
@@ -52,6 +53,8 @@ export async function GET(req: Request) {
       // Resumo completo de um dia (hoje, ou o dia escolhido em ?data=AAAA-MM-DD).
       const shift = await prisma.deliveryShift.findUnique({ where: { businessDate: dia(q.get("data")) ?? hoje } });
       if (!shift) return erro(409, "Não há expediente nesse dia.", "SEM_EXPEDIENTE");
+      // Antes de montar: lê as fotos do relatório do site que ainda não foram lidas (uma vez só; fica guardado).
+      await lerRelatoriosSiteDoDia(prisma, shift.id);
       doc = docResumoDia(await resumoDetalhadoDoDia(prisma, shift.id));
     } else if (relatorio === "pagamentos") {
       if (!gerente) return erro(403, "Esse relatório é da Administração e do responsável pelo setor.", "ACESSO_NAO_AUTORIZADO");

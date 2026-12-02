@@ -5,6 +5,7 @@ import { fechamentoAtivo } from "@/lib/delivery-caixa";
 import { analisarErros } from "@/lib/delivery-analises";
 import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
 import { ehSaidaExcepcional } from "@/lib/delivery-labels";
+import { conferirRelatorioSite, type LeituraRelatorioSite } from "@/lib/relatorio-site-ia";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -29,7 +30,14 @@ export async function resumoDetalhadoDoDia(tx: Tx, shiftId: string) {
   const motoboys = [];
   for (const m of geral.motoboys) {
     const rel = await relatorioMotoboy(tx, { motoboyId: m.motoboyId, de: dia, ate: dia, comPagamentos: false });
-    motoboys.push({ motoboyId: m.motoboyId, nome: m.nome, dia: rel.dias[0] ?? null });
+    // Foto do relatório do site: o que foi digitado no fechamento × o que a IA leu na foto.
+    const f = rel.dias[0]?.fechamento ?? null;
+    let conferenciaSite = null;
+    if (f && (f.siteEvidenceId || f.siteCount > 0 || f.siteCents > 0)) {
+      const ev = f.siteEvidenceId ? await tx.evidence.findUnique({ where: { id: f.siteEvidenceId }, select: { aiRead: true } }) : null;
+      conferenciaSite = conferirRelatorioSite({ count: f.siteCount, cents: f.siteCents, temFoto: !!f.siteEvidenceId }, (ev?.aiRead as unknown as LeituraRelatorioSite | null) ?? null);
+    }
+    motoboys.push({ motoboyId: m.motoboyId, nome: m.nome, dia: rel.dias[0] ?? null, conferenciaSite });
   }
 
   return {

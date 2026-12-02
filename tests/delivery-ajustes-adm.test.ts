@@ -4,6 +4,10 @@ import { criarDiretor } from "./helpers";
 import { salvarEvidencia } from "../lib/storage";
 import { abrirExpediente } from "../lib/delivery-shift";
 import { readFileSync } from "node:fs";
+import { lerRelatoriosSiteDoDia } from "../lib/delivery-leitura-relatorio";
+import { resumoDetalhadoDoDia } from "../lib/delivery-resumo-dia";
+import { docResumoDia } from "../lib/exportacao-resumo-dia";
+import { interpretarRelatorioSite, conferirRelatorioSite } from "../lib/relatorio-site-ia";
 import { registrarReenvio } from "../lib/delivery-ocorrencias";
 import { criarRota } from "../lib/delivery-pedidos";
 import { docRelatorioMotoboy } from "../lib/exportacao-relatorios";
@@ -252,5 +256,54 @@ describe("relatório completo: ajuda retroativa e ocorrências", () => {
     expect(txt).toContain("R$ 40,00");
     const fotos = doc.secoes.filter((x) => x.tipo === "fotos").flatMap((x) => (x as any).itens);
     expect(fotos.some((i: any) => i.evidenceId === evId && i.legenda.includes("Red Ninho"))).toBe(true);
+  });
+});
+
+describe("leitura da foto do relatório do site", () => {
+  beforeEach(resetDb);
+
+  it("interpreta a resposta da IA e compara com o digitado", () => {
+    expect(interpretarRelatorioSite({ deliveryCount: 3, totalFees: "R$ 30,00", totalWasPrinted: true, courierName: null, photoQuality: "boa" })).toMatchObject({ status: "LIDO", entregas: 3, totalCents: 3000 });
+    expect(interpretarRelatorioSite({ deliveryCount: null, totalFees: "30,00", totalWasPrinted: false, courierName: null, photoQuality: "ruim" }).status).toBe("PARCIAL");
+    expect(interpretarRelatorioSite("lixo").status).toBe("FALHOU");
+    const lida = interpretarRelatorioSite({ deliveryCount: 3, totalFees: "30,00", totalWasPrinted: true, courierName: null, photoQuality: "boa" });
+    expect(conferirRelatorioSite({ count: 3, cents: 3000, temFoto: true }, lida).estado).toBe("CONFERE");
+    expect(conferirRelatorioSite({ count: 3, cents: 3500, temFoto: true }, lida)).toMatchObject({ estado: "DIFERENTE", diferencaCents: 500 });
+    expect(conferirRelatorioSite({ count: 3, cents: 3000, temFoto: false }, null).estado).toBe("SEM_FOTO");
+    expect(conferirRelatorioSite({ count: 3, cents: 3000, temFoto: true }, null).estado).toBe("NAO_LIDO");
+  });
+
+  it("o Relatório do dia mostra, por motoboy, iFood, site digitado e o que a foto mostra (confere ou diferente), sem foto das comandas a analisar", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, 1200, "1"); // valor diferente da tabela → vai pra "analisar"
+    await c.pedir(c.beto.id, null, "2");
+    const fotoSiteZe = await foto(c.atendente.id, "RELATORIO_SITE");
+    const fotoSiteBeto = await foto(c.atendente.id, "RELATORIO_SITE");
+    await fechar(c, c.ze.id, 1200 + 3000 + 2000, { siteCount: 3, siteFeesCents: 3000, semEntregasSite: false, siteReportEvidenceId: fotoSiteZe });
+    await fechar(c, c.beto.id, 800 + 4000 + 2000, { siteCount: 5, siteFeesCents: 4000, semEntregasSite: false, siteReportEvidenceId: fotoSiteBeto });
+
+    let chamadas = 0;
+    const executor = async (img: { base64: string }) => {
+      chamadas++;
+      // a foto do Zé mostra o mesmo que foi digitado; a do Beto mostra menos
+      const zé = Buffer.from(img.base64, "base64").equals(Buffer.from((await prisma.evidence.findUniqueOrThrow({ where: { id: fotoSiteZe } })).data));
+      return zé ? { deliveryCount: 3, totalFees: "R$ 30,00", totalWasPrinted: true, courierName: "Zé", photoQuality: "boa" } : { deliveryCount: 4, totalFees: "R$ 32,00", totalWasPrinted: true, courierName: null, photoQuality: "boa" };
+    };
+    expect(await lerRelatoriosSiteDoDia(prisma, c.shift.id, executor as any)).toEqual({ lidos: 2 });
+    expect(await lerRelatoriosSiteDoDia(prisma, c.shift.id, executor as any)).toEqual({ lidos: 0 }); // já lidas: não paga de novo
+    expect(chamadas).toBe(2);
+
+    const doc = docResumoDia(await resumoDetalhadoDoDia(prisma, c.shift.id));
+    const txt = paraTexto(doc).replace(/\u00a0/g, " ");
+    expect(txt).toContain("CONFERE: 3 entregas · R$ 30,00");
+    expect(txt).toContain("DIFERENTE: a foto mostra 4 entregas · R$ 32,00 (digitado a mais: R$ 8,00, 1 entrega(s) de diferença)");
+    expect(txt).toContain("Atenção: relatório do site");
+    expect(txt).toContain("Entregas iFood (1)");
+    const fotos = doc.secoes.filter((x) => x.tipo === "fotos");
+    expect(fotos.map((x) => x.titulo)).not.toContain("Fotos dos valores para analisar");
+    const site = fotos.find((x) => x.titulo?.startsWith("Fotos do relatório do site")) as any;
+    expect(site.itens.map((i: any) => i.evidenceId).sort()).toEqual([fotoSiteZe, fotoSiteBeto].sort());
+    // a tabela dos valores para analisar continua (só sem as fotos)
+    expect(txt).toContain("Valores para analisar");
   });
 });
