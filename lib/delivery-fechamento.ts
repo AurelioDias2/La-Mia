@@ -3,6 +3,7 @@ import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo, reabrirCaixa } from "@/lib/delivery-caixa";
 import { ehSaidaExcepcional } from "@/lib/delivery-labels";
+import { reclamacoesDoExpediente } from "@/lib/delivery-reclamacoes";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -231,6 +232,9 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
     saidasExcepcionais: { qtd: excepcionais.length, totalCents: excepcionais.reduce((a, m) => a + m.amountCents, 0) },
     pendencias: { pedidos: pedidosPend, ocorrencias: ocorrPend[0] + ocorrPend[1] },
     encerramento: { pendencias: await pendenciasDoEncerramento(tx, shiftId), encerradoEm: shift.closedAt, nota: shift.closingNote },
+    reclamacoes: await reclamacoesDoExpediente(tx, shiftId),
+    valoresParaAnalisar: await valoresParaAnalisar(tx, shiftId),
+    errosDoDia: await errosDoDia(tx, shiftId),
   };
 }
 
@@ -239,11 +243,12 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
  * (Pedido esperando conferência da Administração NÃO trava: a Administração confere depois.)
  */
 export async function pendenciasDoEncerramento(tx: Tx, shiftId: string): Promise<string[]> {
-  const [shift, fechados, maquininhas, pedidos] = await Promise.all([
+  const [shift, fechados, maquininhas, pedidos, reclamacoes] = await Promise.all([
     tx.deliveryShift.findUnique({ where: { id: shiftId }, include: { motoboys: { include: { motoboy: { select: { fullName: true, nickname: true } } } } } }),
     tx.motoboyClosing.findMany({ where: { shiftId, status: "ATIVO" }, select: { motoboyId: true } }),
     tx.cardMachineAssignment.findMany({ where: { shiftId, returnedAt: null }, include: { machine: { select: { label: true } }, motoboy: { select: { fullName: true, nickname: true } } } }),
     tx.deliveryOrder.groupBy({ by: ["motoboyId"], where: { shiftId, status: "ATIVO" }, _count: true }),
+    tx.complaint.findMany({ where: { shiftId, status: "ATIVO", OR: [{ resolution: null }, { customerMood: null }] }, select: { customerName: true, orderNumber: true } }),
   ]);
   if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
   const feitos = new Set(fechados.map((f) => f.motoboyId));
@@ -255,6 +260,7 @@ export async function pendenciasDoEncerramento(tx: Tx, shiftId: string): Promise
     const trabalhou = comEntrega.has(sm.motoboyId) || c.reentregaCents + c.retornoCents + c.extrasCents > 0;
     if (trabalhou) out.push(`${sm.motoboy.nickname || sm.motoboy.fullName} ainda não foi fechado`);
   }
+  for (const r of reclamacoes) out.push(`Reclamação${r.customerName ? ` de ${r.customerName}` : ""}${r.orderNumber ? ` (pedido #${r.orderNumber})` : ""} ainda sem resposta: foi solucionado? o cliente ficou tranquilo?`);
   for (const m of maquininhas) out.push(`A maquininha ${m.machine.label} ainda está com ${m.motoboy.nickname || m.motoboy.fullName}`);
   return out;
 }
@@ -313,17 +319,44 @@ export async function listarDias(tx: Tx, limite = 20) {
   }));
 }
 
+/**
+ * Valores que a Administração analisa ao FECHAR o caixa: entrega de bairro que não está na tabela, ou com valor
+ * diferente do da tabela (o valor do iFood na foto é menor que o pago ao motoboy e NÃO entra aqui: só fica guardado).
+ */
+export async function valoresParaAnalisar(tx: Tx, shiftId: string) {
+  const pedidos = await tx.deliveryOrder.findMany({
+    where: { shiftId, status: "ATIVO", OR: [{ feeProvisional: true }, { reviewReasons: { hasSome: ["TAXA_DIFERENTE_DA_TABELA", "BAIRRO_NAO_CADASTRADO"] } }] },
+    include: { neighborhood: { select: { internalFeeCents: true } }, motoboy: { select: { fullName: true, nickname: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return pedidos.map((o) => ({
+    id: o.id, numero: o.orderNumber, cliente: o.customerName, bairro: o.neighborhoodRaw, motoboy: o.motoboy.nickname || o.motoboy.fullName,
+    pagoCents: o.internalFeeCents, tabelaCents: o.neighborhood?.internalFeeCents ?? null, fotoIfoodCents: o.ifoodFeeCents,
+    motivo: o.neighborhoodId ? "Valor diferente da tabela" : "Bairro fora da tabela", conferido: o.reviewStatus === "APROVADO", evidenceId: o.evidenceId,
+  }));
+}
+
+/** Pedidos errados do dia (vão no relatório do fechamento). */
+export async function errosDoDia(tx: Tx, shiftId: string) {
+  const incs = await tx.wrongOrderIncident.findMany({ where: { shiftId, status: "ATIVO" }, include: { products: true, motoboy: { select: { fullName: true, nickname: true } } }, orderBy: { createdAt: "asc" } });
+  return incs.map((i) => ({
+    id: i.id, numero: i.originalOrderNumber, cliente: i.customerName, motoboyReenvio: i.motoboy.nickname || i.motoboy.fullName, qtdCookies: i.products.reduce((a, x) => a + x.qtyAffected, 0),
+    quemErrou: i.involvedName, taxaCents: i.reentregaFeeCents, prejuizoCents: i.totalCents, evidenceId: i.evidenceId,
+  }));
+}
+
 /** O que seria apagado (só contagem, nada é alterado): mostrado antes da confirmação. */
 export async function previaApagarExpediente(tx: Tx, shiftId: string) {
   const shift = await tx.deliveryShift.findUnique({ where: { id: shiftId } });
   if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
   const where = { shiftId };
-  const [entregas, erros, retornos, extras, movimentos, fechamentosCaixa, fechamentosMotoboy, pagamentos] = await Promise.all([
+  const [entregas, erros, retornos, extras, movimentos, fechamentosCaixa, fechamentosMotoboy, pagamentos, reclamacoes] = await Promise.all([
     tx.deliveryOrder.count({ where }), tx.wrongOrderIncident.count({ where }), tx.motoboyReturn.count({ where }), tx.extraFee.count({ where }),
     tx.cashMovement.count({ where }), tx.cashClosing.count({ where }), tx.motoboyClosing.count({ where }),
     tx.motoboyPayment.count({ where: { cashMovement: { shiftId } } }),
+    tx.complaint.count({ where }),
   ]);
-  return { data: shift.businessDate.toISOString().slice(0, 10), status: shift.status, entregas, pedidosErrados: erros, retornos, taxasExtras: extras, movimentosCaixa: movimentos, fechamentosCaixa, fechamentosMotoboy, pagamentosEmDinheiro: pagamentos };
+  return { data: shift.businessDate.toISOString().slice(0, 10), status: shift.status, entregas, pedidosErrados: erros, retornos, taxasExtras: extras, movimentosCaixa: movimentos, fechamentosCaixa, fechamentosMotoboy, pagamentosEmDinheiro: pagamentos, reclamacoes };
 }
 
 /**
@@ -344,7 +377,7 @@ export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shift
     throw new RegraDeliveryError("TEM_PAGAMENTO", "Esse dia tem pagamento a motoboy em dinheiro. Estorne o pagamento (aba Pagamentos) antes de apagar o dia.");
   }
 
-  const [closings, fechamentos, extras, retornos, erros, pedidos, rotas, atribuicoes] = await Promise.all([
+  const [closings, fechamentos, extras, retornos, erros, pedidos, rotas, atribuicoes, reclamacoes] = await Promise.all([
     tx.cashClosing.findMany({ where, select: { id: true, evidenceId: true } }),
     tx.motoboyClosing.findMany({ where, select: { id: true, siteReportEvidenceId: true, cardReportEvidenceId: true } }),
     tx.extraFee.findMany({ where, select: { id: true, evidenceId: true } }),
@@ -353,15 +386,17 @@ export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shift
     tx.deliveryOrder.findMany({ where, select: { id: true, evidenceId: true } }),
     tx.deliveryRoute.findMany({ where, select: { id: true } }),
     tx.cardMachineAssignment.findMany({ where, select: { id: true } }),
+    tx.complaint.findMany({ where, select: { id: true, evidenceId: true } }),
   ]);
   const evidencias = [
     shift.openingEvidenceId, ...movs.map((m) => m.evidenceId), ...closings.map((c) => c.evidenceId),
     ...fechamentos.flatMap((f) => [f.siteReportEvidenceId, f.cardReportEvidenceId]), ...extras.map((e) => e.evidenceId),
-    ...retornos.map((r) => r.evidenceId), ...erros.map((e) => e.evidenceId), ...pedidos.map((o) => o.evidenceId),
+    ...retornos.map((r) => r.evidenceId), ...erros.map((e) => e.evidenceId), ...pedidos.map((o) => o.evidenceId), ...reclamacoes.map((c) => c.evidenceId),
   ].filter((x): x is string => !!x);
-  const alvos = [...pedidos, ...erros, ...retornos, ...extras, ...movs].map((x) => x.id);
+  const alvos = [...pedidos, ...erros, ...retornos, ...extras, ...movs, ...reclamacoes].map((x) => x.id);
 
   // Ordem respeita as chaves estrangeiras.
+  await tx.complaint.deleteMany({ where });
   await tx.motoboyClosing.deleteMany({ where });
   await tx.extraFee.deleteMany({ where });
   await tx.motoboyReturn.deleteMany({ where });
@@ -377,7 +412,7 @@ export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shift
 
   const contagens = {
     entregas: pedidos.length, pedidosErrados: erros.length, retornos: retornos.length, taxasExtras: extras.length, movimentosCaixa: movs.length,
-    fechamentosCaixa: closings.length, fechamentosMotoboy: fechamentos.length, rotas: rotas.length, maquininhas: atribuicoes.length, fotos: evidencias.length,
+    fechamentosCaixa: closings.length, fechamentosMotoboy: fechamentos.length, rotas: rotas.length, maquininhas: atribuicoes.length, reclamacoes: reclamacoes.length, fotos: evidencias.length,
   };
   await logAudit(tx, {
     actorId: p.userId, action: "SHIFT_DELETED_TEST", targetType: "DeliveryShift", targetId: p.shiftId,

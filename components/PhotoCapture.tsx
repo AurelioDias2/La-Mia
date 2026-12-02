@@ -21,7 +21,7 @@ export function PhotoCapture({
   label,
   onChange,
 }: {
-  kind: "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "CAIXA_FECHAMENTO" | "COMANDA" | "COMANDA_REENVIO" | "RETORNO" | "TAXA_EXTRA" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA" | "PAGAMENTO_MOTOBOY";
+  kind: "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "CAIXA_FECHAMENTO" | "COMANDA" | "COMANDA_REENVIO" | "RETORNO" | "TAXA_EXTRA" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA" | "PAGAMENTO_MOTOBOY" | "RECLAMACAO";
   label: string;
   /** Recebe o id da foto já guardada no servidor (ou null se removida/falhou). */
   onChange: (evidenceId: string | null) => void;

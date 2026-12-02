@@ -92,3 +92,15 @@ export const ROTULO_RESPONSABILIDADE: Record<string, string> = {
   CONFIRMADA: "Responsabilidade confirmada",
   DESCARTADA: "Responsabilidade descartada",
 };
+
+export const TIPOS_RECLAMACAO = {
+  PRODUTO_ERRADO: "Cookie / produto errado",
+  CORPO_ESTRANHO: "Cabelo ou corpo estranho no produto",
+  QUALIDADE: "Problema de qualidade",
+  ATRASO: "Atraso na entrega",
+  ATENDIMENTO: "Atendimento",
+  EMBALAGEM: "Embalagem / produto danificado",
+  OUTRA: "Outra reclamação",
+} as const;
+export const RESOLUCAO_RECLAMACAO = { SOLUCIONADO: "Solucionado", NAO_SOLUCIONADO: "Não solucionado" } as const;
+export const HUMOR_CLIENTE = { TRANQUILO: "Cliente ficou tranquilo", CHATEADO: "Cliente ficou chateado" } as const;

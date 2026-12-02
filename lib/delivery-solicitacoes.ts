@@ -5,6 +5,7 @@ import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { cancelarPedido } from "@/lib/delivery-pedidos";
 import { estornarMovimento } from "@/lib/delivery-caixa";
 import { cancelarReenvio, cancelarRetorno, cancelarTaxaExtra } from "@/lib/delivery-ocorrencias";
+import { cancelarReclamacao } from "@/lib/delivery-reclamacoes";
 import { ROTULO_CATEGORIA } from "@/lib/delivery-labels";
 import { formatBRL } from "@/lib/money";
 
@@ -16,6 +17,7 @@ export const TIPOS_SOLICITACAO = {
   CANCELAR_REENVIO: { alvo: "WrongOrderIncident", rotulo: "Cancelar pedido errado/reenvio" },
   CANCELAR_RETORNO: { alvo: "MotoboyReturn", rotulo: "Cancelar retorno" },
   CANCELAR_TAXA_EXTRA: { alvo: "ExtraFee", rotulo: "Cancelar taxa extra" },
+  CANCELAR_RECLAMACAO: { alvo: "Complaint", rotulo: "Cancelar reclamação" },
   OUTRO: { alvo: "OUTRO", rotulo: "Outro pedido" },
 } as const;
 export type TipoSolicitacao = keyof typeof TIPOS_SOLICITACAO;
@@ -58,6 +60,12 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
       if (!o) throw naoAchou();
       if (o.status !== "ATIVO") throw jaFoi();
       return `Taxa extra${o.orderRef ? ` do pedido ${o.orderRef}` : ""} · ${await moto(o.motoboyId)} · ${formatBRL(o.registeredCents)}`;
+    }
+    case "CANCELAR_RECLAMACAO": {
+      const o = await tx.complaint.findUnique({ where: { id } });
+      if (!o) throw naoAchou();
+      if (o.status !== "ATIVO") throw jaFoi();
+      return `Reclamação${o.customerName ? ` de ${o.customerName}` : ""}${o.orderNumber ? ` (pedido #${o.orderNumber})` : ""} · ${o.description.slice(0, 80)}`;
     }
     default:
       throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
@@ -111,6 +119,7 @@ export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: stri
       case "CANCELAR_REENVIO": await cancelarReenvio(tx, { ...dados, id: s.targetId }); break;
       case "CANCELAR_RETORNO": await cancelarRetorno(tx, { ...dados, id: s.targetId }); break;
       case "CANCELAR_TAXA_EXTRA": await cancelarTaxaExtra(tx, { ...dados, id: s.targetId }); break;
+      case "CANCELAR_RECLAMACAO": await cancelarReclamacao(tx, { ...dados, id: s.targetId }); break;
       default: break; // OUTRO: a Administração resolve por fora e registra aqui
     }
   }

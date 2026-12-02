@@ -2,6 +2,7 @@
 export const GRUPOS_FOTO = {
   ENTREGAS: "Notas das entregas",
   ERROS: "Pedidos errados",
+  RECLAMACOES: "Reclamações (prints)",
   OCORRENCIAS: "Retornos e taxas extras",
   CAIXA: "Caixa (abertura, saídas, fechamento)",
   SITE: "Relatório do site próprio",

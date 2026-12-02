@@ -167,7 +167,7 @@ export const pagamentoSchema = z.object({
 });
 
 export const solicitacaoSchema = z.object({
-  kind: z.enum(["CANCELAR_PEDIDO", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "OUTRO"]),
+  kind: z.enum(["CANCELAR_PEDIDO", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "CANCELAR_RECLAMACAO", "OUTRO"]),
   targetId: z.string().optional().nullable(),
   message: z.string().default(""),
   summary: z.string().optional().nullable(),
@@ -187,3 +187,16 @@ export const reenvioRapidoSchema = z.object({
   sector: z.string().optional().nullable(),
 });
 export const ajusteSchema = z.object({ message: z.string().default("") });
+
+export const reclamacaoSchema = z.object({
+  type: z.string().min(1, "Escolha o tipo da reclamação."),
+  description: z.string().default(""),
+  customerName: z.string().optional().nullable(),
+  orderNumber: z.string().optional().nullable(),
+  evidenceId: z.string().optional().nullable(),
+});
+export const respostaReclamacaoSchema = z.object({
+  resolution: z.string().min(1, "Diga se foi solucionado ou não."),
+  customerMood: z.string().min(1, "Diga se o cliente ficou tranquilo ou chateado."),
+  note: z.string().optional().nullable(),
+});

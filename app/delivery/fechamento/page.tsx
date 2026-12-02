@@ -21,6 +21,8 @@ type Resumo = {
   saidasExcepcionais: { qtd: number; totalCents: number };
   pendencias: { pedidos: number; ocorrencias: number };
   encerramento: { pendencias: string[]; encerradoEm: string | null; nota: string | null };
+  valoresParaAnalisar: { id: string; numero: string | null; cliente: string | null; bairro: string | null; motoboy: string; pagoCents: number | null; tabelaCents: number | null; fotoIfoodCents: number | null; motivo: string; conferido: boolean; evidenceId: string }[];
+  errosDoDia: { id: string; numero: string | null; cliente: string | null; motoboyReenvio: string; qtdCookies: number; quemErrou: string | null; taxaCents: number; prejuizoCents: number; evidenceId: string }[];
 };
 
 const VAZIO = { siteCount: "", siteFees: "", cardTotal: "", reported: "", divergenceReason: "", cashHanded: "", notes: "" };
@@ -136,6 +138,32 @@ export default function FechamentoPage() {
         {r.faltamFechar.length > 0 && <p className="text-xs text-carvao-700">Falta fechar: {r.faltamFechar.join(", ")}.</p>}
         {r.faltamFechar.length === 0 && r.motoboys.length > 0 && <p className="text-xs font-semibold text-oliva-500">Todos os motoboys do dia foram fechados.</p>}
       </div>
+
+      {r.valoresParaAnalisar.length > 0 && (
+        <div className="card space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Valores para analisar ao fechar o caixa</p>
+          <p className="text-[11px] text-carvao-500">Bairro fora da tabela ou valor diferente do da tabela. O valor da foto do iFood é menor que o pago ao motoboy e só fica guardado.</p>
+          {r.valoresParaAnalisar.map((v) => (
+            <div key={v.id} className="border-t border-carvao-100 pt-2 first:border-0 first:pt-0">
+              <p className="text-sm font-semibold text-carvao-900">{v.numero ? `#${v.numero} · ` : ""}{v.cliente ?? "sem nome"} · {v.bairro}</p>
+              <p className="text-xs text-carvao-500">{v.motoboy} · pago {v.pagoCents != null ? formatBRL(v.pagoCents) : "—"} · tabela {v.tabelaCents != null ? formatBRL(v.tabelaCents) : "não tem"}{v.fotoIfoodCents != null ? ` · foto do iFood ${formatBRL(v.fotoIfoodCents)}` : ""}</p>
+              <p className={`text-xs font-semibold ${v.conferido ? "text-oliva-500" : "text-vinho-500"}`}>{v.motivo}{v.conferido ? " — conferido" : ""} · <a href={`/api/delivery/evidence/${v.evidenceId}`} target="_blank" rel="noreferrer" className="underline">ver foto</a></p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {r.errosDoDia.length > 0 && (
+        <div className="card space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Pedidos errados do dia · prejuízo {formatBRL(r.errosDoDia.reduce((a, e) => a + e.prejuizoCents, 0))}</p>
+          {r.errosDoDia.map((e) => (
+            <div key={e.id} className="border-t border-carvao-100 pt-2 first:border-0 first:pt-0">
+              <p className="text-sm font-semibold text-carvao-900">{e.numero ? `#${e.numero} · ` : ""}{e.cliente ?? "sem nome"} · {formatBRL(e.prejuizoCents)}</p>
+              <p className="text-xs text-carvao-500">{e.qtdCookies} cookie(s) · reenvio: {e.motoboyReenvio} · taxa {formatBRL(e.taxaCents)} · quem errou: {e.quemErrou ?? "não identificado"} · <a href={`/api/delivery/evidence/${e.evidenceId}`} target="_blank" rel="noreferrer" className="underline">ver nota</a></p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <ExportarBotoes params={{ relatorio: "dia" }} rotulo="Enviar / baixar o fechamento do dia" />
 

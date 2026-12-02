@@ -4,7 +4,7 @@ import { pedirTexto, avisar } from "@/lib/dialogo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
-import { ORIGENS_PEDIDO } from "@/lib/delivery-labels";
+import { HUMOR_CLIENTE, ORIGENS_PEDIDO, RESOLUCAO_RECLAMACAO, TIPOS_RECLAMACAO } from "@/lib/delivery-labels";
 import { GerenciarDia } from "@/components/GerenciarDia";
 
 type Reenvio = {
@@ -19,7 +19,9 @@ type Motoboy = {
 };
 type Caixa = { aberturaCents: number; fotoAbertura: string; esperadoCents: number; fechado: boolean; contadoCents: number | null; divergenciaCents: number | null; motivo: string | null; fotoFechamento: string | null };
 type Item = { id: string; titulo: string; estado: string; detalhe?: string; href?: string; acao?: string };
-type Dados = { data: string; expediente: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" } | null; reenvios: Reenvio[]; motoboys: Motoboy[]; caixa: Caixa | null; maquininhasPendentes: string[]; pendencias: Item[] } | null;
+type Rec = { id: string; hora: string; tipo: string; descricao: string; cliente: string | null; pedido: string | null; evidenceId: string; resolucao: string | null; humor: string | null; observacao: string | null; respondida: boolean };
+type Valor = { id: string; numero: string | null; cliente: string | null; bairro: string | null; motoboy: string; pagoCents: number | null; tabelaCents: number | null; fotoIfoodCents: number | null; motivo: string; conferido: boolean; evidenceId: string };
+type Dados = { data: string; reclamacoes: Rec[]; valores: Valor[]; expediente: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" } | null; reenvios: Reenvio[]; motoboys: Motoboy[]; caixa: Caixa | null; maquininhasPendentes: string[]; pendencias: Item[] } | null;
 
 const hora = (d: string) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const foto = (id: string | null, rotulo: string) => id && <a href={`/api/delivery/evidence/${id}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">{rotulo}</a>;
@@ -132,6 +134,34 @@ export default function OperacaoPage() {
           </div>
         ))}
       </div>
+
+      {d.valores.length > 0 && (
+        <div className="card space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Valores para analisar ao fechar o caixa</p>
+          {d.valores.map((v) => (
+            <div key={v.id} className="border-t border-carvao-100 pt-2 first:border-0 first:pt-0">
+              <p className="text-sm font-semibold text-carvao-900">{v.numero ? `#${v.numero} · ` : ""}{v.cliente ?? "sem nome"} · {v.bairro}</p>
+              <p className="text-xs text-carvao-500">{v.motoboy} · pago {v.pagoCents != null ? formatBRL(v.pagoCents) : "—"} · tabela {v.tabelaCents != null ? formatBRL(v.tabelaCents) : "não tem"}{v.fotoIfoodCents != null ? ` · foto do iFood ${formatBRL(v.fotoIfoodCents)}` : ""} · <span className={v.conferido ? "text-oliva-500" : "text-vinho-500"}>{v.motivo}{v.conferido ? " (conferido)" : ""}</span> · {foto(v.evidenceId, "ver foto")}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {d.reclamacoes.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Reclamações do dia ({d.reclamacoes.length})</p>
+          {d.reclamacoes.map((c) => (
+            <div key={c.id} className="card space-y-1">
+              <p className="text-sm font-semibold text-carvao-900">{hora(c.hora)} · {c.cliente ?? "cliente"}{c.pedido && ` · pedido #${c.pedido}`} · {(TIPOS_RECLAMACAO as Record<string, string>)[c.tipo] ?? c.tipo}</p>
+              <p className="text-sm text-carvao-700">{c.descricao}</p>
+              <p className={`text-xs font-semibold ${!c.respondida ? "text-vinho-500" : c.resolucao === "SOLUCIONADO" && c.humor === "TRANQUILO" ? "text-oliva-500" : "text-vinho-500"}`}>
+                {c.respondida ? `${(RESOLUCAO_RECLAMACAO as Record<string, string>)[c.resolucao!]} · ${(HUMOR_CLIENTE as Record<string, string>)[c.humor!]}${c.observacao ? ` — ${c.observacao}` : ""}` : "Ainda sem resposta do fim do dia"}
+              </p>
+              {foto(c.evidenceId, "Ver print da conversa")}
+            </div>
+          ))}
+        </div>
+      )}
 
       {d.motoboys.length > 0 && (
         <div className="space-y-2">

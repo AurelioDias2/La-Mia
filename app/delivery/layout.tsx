@@ -10,6 +10,7 @@ const nav = [
   { href: "/delivery/checklist", label: "Checklist do dia" },
   { href: "/delivery/entregas", label: "Entregas" },
   { href: "/delivery/ocorrencias", label: "Pedido errado" },
+  { href: "/delivery/reclamacoes", label: "Reclamações" },
   { href: "/delivery/caixa", label: "Caixa" },
   { href: "/delivery/fechamento", label: "Fechamento" },
   { href: "/delivery/relatorio", label: "Relatório do motoboy" },

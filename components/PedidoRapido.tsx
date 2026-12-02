@@ -38,7 +38,6 @@ export function PedidoRapido({
   const [bairro, setBairro] = useState<Bairro | null>(null);
   const [bairroTexto, setBairroTexto] = useState("");
   const [sugestoes, setSugestoes] = useState<Bairro[]>([]);
-  const [valorBairro, setValorBairro] = useState("");
   const [novoNome, setNovoNome] = useState<string | null>(null); // não-nulo = digitando motoboy novo
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -98,7 +97,7 @@ export function PedidoRapido({
   const foraDaTabela = precisaBairro && bairroTexto.trim().length > 1 && sugestoes.length === 0;
   const pronto =
     !!motoboyId && !!fotoId && !lendo && cliente.trim().length >= 2 &&
-    (!!bairro || (bairroTexto.trim().length > 1 && (!foraDaTabela || valorBairro.trim().length > 0)));
+    (!!bairro || (bairroTexto.trim().length > 1 && (!foraDaTabela || valor.trim().length > 0)));
 
   async function adicionarMotoboy() {
     if (!novoNome || novoNome.trim().length < 2) return;
@@ -119,14 +118,14 @@ export function PedidoRapido({
         body: JSON.stringify({
           motoboyId, routeId, source: "IFOOD", evidenceId: fotoId,
           orderNumber: "", customerName: cliente, address: c?.address ?? "", dateTime: c?.dateTime ?? "",
-          neighborhoodId: bairro?.id ?? null, neighborhoodRaw: bairroTexto, ifoodFee: valor, typedFee: foraDaTabela ? valorBairro : "",
+          neighborhoodId: bairro?.id ?? null, neighborhoodRaw: bairroTexto, ifoodFee: "", typedFee: valor,
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? "Não foi possível registrar.");
       try { localStorage.setItem(CHAVE_MOTOBOY, motoboyId); } catch { /* ok */ }
       const m = motoboys.find((x) => x.id === motoboyId);
       setOk(`Salvo: ${cliente.trim()} · ${m ? nome(m) : ""} · ${formatBRL(parseBRL(valor) ?? 0)}`);
-      setCliente(""); setValor(""); setBairro(null); setBairroTexto(""); setSugestoes([]); setFotoId(null); setFotoKey((k) => k + 1); clienteTocado.current = false; setValorBairro("");
+      setCliente(""); setValor(""); setBairro(null); setBairroTexto(""); setSugestoes([]); setFotoId(null); setFotoKey((k) => k + 1); clienteTocado.current = false;
       onSalvo();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Não foi possível registrar.");
@@ -157,11 +156,6 @@ export function PedidoRapido({
         <p className="rounded-card bg-crosta-50 p-2 text-xs font-semibold text-vinho-500">Essa comanda parece ser do site próprio, não do iFood. Confira antes de enviar, pra não contar em dobro.</p>
       )}
 
-      <div>
-        <label className="field-label">Valor da entrega (R$) — opcional</label>
-        <input className="field-input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex: 8,50" />
-      </div>
-
       {(
         <div>
           <label className="field-label">Bairro</label>
@@ -176,15 +170,22 @@ export function PedidoRapido({
             </div>
           )}
           {bairro && <p className="mt-1 text-xs font-semibold text-oliva-500">Valor do bairro pro motoboy (tabela): {formatBRL(bairro.internalFeeCents)}</p>}
-          {foraDaTabela && (
-            <div className="mt-2">
-              <label className="field-label">Bairro fora da tabela — valor pro motoboy (R$)</label>
-              <input className="field-input" inputMode="decimal" value={valorBairro} onChange={(e) => setValorBairro(e.target.value)} />
-              <p className="mt-1 text-xs text-carvao-500">Fica marcado como valor provisório pra Administração avaliar.</p>
-            </div>
-          )}
         </div>
       )}
+
+      {(() => {
+        const digitado = parseBRL(valor);
+        const diferente = !!bairro && digitado !== null && digitado !== bairro.internalFeeCents;
+        return (
+          <div>
+            <label className="field-label">{foraDaTabela ? "Valor da entrega (R$) — bairro fora da tabela" : "Valor da entrega (R$)"}{foraDaTabela ? "" : " — se não digitar, vale a tabela"}</label>
+            <input className="field-input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder={bairro ? `Tabela: ${formatBRL(bairro.internalFeeCents)}` : "Ex: 8,00"} />
+            {foraDaTabela && <p className="mt-1 text-xs text-carvao-500">Esse bairro não está na tabela: o valor digitado fica marcado pra Administração analisar ao fechar o caixa.</p>}
+            {diferente && <p className="mt-1 text-xs font-semibold text-vinho-500">Diferente da tabela ({formatBRL(bairro!.internalFeeCents)}): vai pra análise ao fechar o caixa.</p>}
+            <p className="mt-1 text-[11px] text-carvao-500">É o valor que a loja paga ao motoboy. O valor que aparece na foto do iFood é lido à parte e só fica guardado.</p>
+          </div>
+        );
+      })()}
 
       <div>
         <label className="field-label">Motoboy</label>

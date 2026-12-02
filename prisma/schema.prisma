@@ -468,6 +468,7 @@ model Evidence {
 
   closingSiteReport MotoboyClosing? @relation("ClosingSiteReport")
   closingCardReport MotoboyClosing? @relation("ClosingCardReport")
+  complaint         Complaint?
   motoboyPayment    MotoboyPayment?
 
   @@index([kind, createdAt])
@@ -507,6 +508,7 @@ model DeliveryShift {
   extraFees   ExtraFee[]
 
   motoboyClosings MotoboyClosing[]
+  complaints      Complaint[]
 
   @@map("delivery_shifts")
 }
@@ -1104,4 +1106,61 @@ model DeliveryChangeRequest {
 
   @@index([status, createdAt])
   @@map("delivery_change_requests")
+}
+
+// ---------------------------------------------------------------------------
+// RECLAMAÇÕES DO DIA — cliente reclamou (cookie errado, cabelo, atraso…). O PRINT da conversa é
+// obrigatório e sai no relatório; no fim do dia a equipe responde: foi solucionado? o cliente ficou tranquilo?
+// ---------------------------------------------------------------------------
+
+enum ComplaintType {
+  PRODUTO_ERRADO
+  CORPO_ESTRANHO // cabelo, etc.
+  QUALIDADE
+  ATRASO
+  ATENDIMENTO
+  EMBALAGEM
+  OUTRA
+}
+
+enum ComplaintResolution {
+  SOLUCIONADO
+  NAO_SOLUCIONADO
+}
+
+enum CustomerMood {
+  TRANQUILO
+  CHATEADO
+}
+
+model Complaint {
+  id           String        @id @default(cuid())
+  shiftId      String
+  shift        DeliveryShift @relation(fields: [shiftId], references: [id])
+  type         ComplaintType
+  description  String
+  customerName String?
+  orderNumber  String?
+
+  // Print da conversa com o cliente (obrigatório).
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  // Resposta do fim do dia.
+  resolution     ComplaintResolution?
+  customerMood   CustomerMood?
+  resolutionNote String?
+  resolvedAt     DateTime?
+  resolvedById   String?
+
+  status        DeliveryOrderStatus @default(ATIVO)
+  cancelReason  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([shiftId, createdAt])
+  @@map("complaints")
 }

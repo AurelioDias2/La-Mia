@@ -151,8 +151,14 @@ export async function registrarPedido(
   let internalFeeCents: number | null = null;
   let feeProvisional = false;
   if (p.source === "IFOOD") {
-    if (bairro) internalFeeCents = bairro.internalFeeCents;
-    else {
+    if (bairro) {
+      // O valor que a atendente digita é o que a loja paga ao motoboy (o do iFood é menor porque a loja paga a taxa do iFood).
+      // Se ela não digitar, vale a tabela; se digitar diferente da tabela, vai pra análise ao fechar o caixa.
+      if (p.typedFeeCents != null && p.typedFeeCents >= 0) {
+        internalFeeCents = p.typedFeeCents;
+        if (p.typedFeeCents !== bairro.internalFeeCents) reasons.push("TAXA_DIFERENTE_DA_TABELA");
+      } else internalFeeCents = bairro.internalFeeCents;
+    } else {
       // Bairro fora da tabela: a atendente informa o valor do bairro (a foto da comanda já é
       // obrigatória). Fica como taxa provisória pra Direção avaliar nas Análises.
       if (p.typedFeeCents == null || p.typedFeeCents < 0) {
@@ -179,11 +185,7 @@ export async function registrarPedido(
     // Campo que a IA não conseguiu ler não é problema: a pessoa digita nome e bairro, e número/endereço/valor são opcionais.
     if (leitura.status !== "FALHOU" && p.source === "IFOOD" && leitura.origemSugerida === "SITE_PROPRIO") reasons.push("PARECE_SITE_PROPRIO");
     if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");
-    // O valor digitado é o que vale; se a IA leu OUTRO valor de entrega na foto, a divergência fica registrada (a mais/a menos).
-    const daFoto = leitura.campos.ifoodFeeCents;
-    if (p.source === "IFOOD" && leitura.status !== "FALHOU" && daFoto != null && p.ifoodFeeCents != null && daFoto !== p.ifoodFeeCents) {
-      reasons.push(`VALOR_DIVERGENTE_FOTO:${p.ifoodFeeCents}:${daFoto}`);
-    }
+    // O valor lido na foto do iFood (menor que o pago ao motoboy) só fica guardado como informação: não gera divergência.
     // Bairro que a IA leu aponta pra um bairro cadastrado diferente do escolhido?
     if (leitura.campos.neighborhood) {
       const todos = await tx.neighborhood.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } });

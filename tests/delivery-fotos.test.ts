@@ -37,21 +37,21 @@ describe("conferência das fotos (Administração)", () => {
     expect(e.titulo).toContain("#10");
     expect(e.titulo).toContain("Maria");
     expect(e.motoboy).toBe("Zé");
-    expect(e.valorCents).toBe(900);
+    expect(e.valorCents).toBe(800); // o que a loja paga ao motoboy (tabela)
     // com IA ligada nos testes, "IA_NAO_TENTADA" é o único motivo: pedido digitado na mão
     expect(r.itens.some((i) => i.kind === "CAIXA_ABERTURA")).toBe(true);
   });
 
-  it("alerta: valor da entrega bem diferente da taxa do bairro, bairro fora da tabela e foto repetida", async () => {
+  it("alerta: valor digitado diferente da tabela, bairro fora da tabela e foto repetida", async () => {
     const c = await cenario();
     const igual = bytes();
-    await registrarPedido(prisma, { userId: c.u.id, shiftId: c.shift.id, motoboyId: c.ze.id, neighborhoodId: c.farol.id, source: "IFOOD", evidenceId: await foto(c.u.id, "COMANDA", igual), orderNumber: "20", ifoodFeeCents: 2000 });
+    await registrarPedido(prisma, { userId: c.u.id, shiftId: c.shift.id, motoboyId: c.ze.id, neighborhoodId: c.farol.id, source: "IFOOD", evidenceId: await foto(c.u.id, "COMANDA", igual), orderNumber: "20", typedFeeCents: 2000 });
     await registrarPedido(prisma, { userId: c.u.id, shiftId: c.shift.id, motoboyId: c.ze.id, source: "IFOOD", evidenceId: await foto(c.u.id, "COMANDA", igual), orderNumber: "21", neighborhoodRaw: "Bairro Novo", ifoodFeeCents: 1000, typedFeeCents: 900 });
     const r = await listarFotos(prisma, { de: hoje(), ate: hoje() });
     const a = r.itens.find((i) => i.titulo.includes("#20"))!;
     const b = r.itens.find((i) => i.titulo.includes("#21"))!;
     expect(a.atencao).toBe(true);
-    expect(a.flags.map((f) => f.texto).join("|")).toContain("bem diferente da taxa do bairro");
+    expect(a.flags.map((f) => f.texto).join("|")).toContain("Valor diferente da taxa da tabela");
     expect(a.flags.map((f) => f.texto).join("|")).toContain("Mesma foto usada em 2 lançamentos");
     expect(b.flags.map((f) => f.texto).join("|")).toMatch(/fora da tabela/i);
     expect(r.resumo.atencao).toBeGreaterThanOrEqual(2);

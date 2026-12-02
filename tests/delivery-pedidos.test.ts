@@ -6,6 +6,7 @@ import { abrirExpediente } from "../lib/delivery-shift";
 import { criarBairro, criarMotoboy, editarBairro } from "../lib/delivery-cadastros";
 import { interpretarResposta, lerComanda, type LeituraComanda } from "../lib/comanda-ia";
 import { rotuloMotivo } from "../lib/comanda-campos";
+import { valoresParaAnalisar } from "../lib/delivery-fechamento";
 import { aprovarPedido, cancelarPedido, criarRota, registrarPedido, registrarRetornoRota } from "../lib/delivery-pedidos";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
@@ -277,24 +278,37 @@ describe("leitura por IA desligada (tudo manual, a foto é a prova)", () => {
   });
 });
 
-describe("valor digitado x foto (a IA confere, o digitado vale)", () => {
+describe("valor da entrega: o digitado vale, a tabela confere, o valor do iFood na foto só fica guardado", () => {
   beforeEach(resetDb);
 
-  it("valor digitado diferente do lido na foto registra a divergência (a mais / a menos), mas o digitado é o que vale", async () => {
+  it("valor do iFood na foto diferente NÃO gera divergência (a loja paga a taxa do iFood, então o valor dele é menor)", async () => {
     const { u, zeId, farol, shift } = await cenario();
-    const lido = (cents: number | null) => LEITURA_OK({ ifoodFeeCents: cents });
-    const mais = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, lido(800)), orderNumber: "D1", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
-    expect(mais.ifoodFeeCents).toBe(1000); // vale o digitado
-    expect(mais.reviewStatus).toBe("PENDENTE");
-    expect(mais.reviewReasons).toContain("VALOR_DIVERGENTE_FOTO:1000:800");
-    expect(rotuloMotivo("VALOR_DIVERGENTE_FOTO:1000:800").replace(/\u00a0/g, " ")).toContain("R$ 2,00 a mais");
-    const menos = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, lido(1200)), orderNumber: "D2", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
-    expect(rotuloMotivo(menos.reviewReasons.find((r) => r.startsWith("VALOR_DIVERGENTE"))!)).toContain("a menos");
-    // igual à foto, ou foto sem o valor legível: sem divergência
-    const igual = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, lido(1000)), orderNumber: "D3", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
-    expect(igual.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
-    const semLeitura = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ ifoodFeeCents: null })), orderNumber: "D4", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
-    expect(semLeitura.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
+    const p = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ ifoodFeeCents: 600 })), orderNumber: "D1", customerName: "Maria Souza", neighborhoodId: farol.id });
+    expect(p.ifoodFeeCents).toBe(600); // guardado como informação
+    expect(p.internalFeeCents).toBe(800); // sem digitar: vale a tabela
+    expect(p.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
+    expect(p.reviewStatus).toBe("OK");
+  });
+
+  it("atendente digita o valor: ele é o que vale; igual à tabela não pede análise", async () => {
+    const { u, zeId, farol, shift } = await cenario();
+    const p = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK()), orderNumber: "D2", customerName: "Maria Souza", neighborhoodId: farol.id, typedFeeCents: 800 });
+    expect(p.internalFeeCents).toBe(800);
+    expect(p.reviewReasons).not.toContain("TAXA_DIFERENTE_DA_TABELA");
+  });
+
+  it("valor digitado diferente da tabela vale, mas vai pra análise ao fechar o caixa; bairro fora da tabela também", async () => {
+    const { u, zeId, farol, shift } = await cenario();
+    const dif = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK()), orderNumber: "D3", customerName: "Maria Souza", neighborhoodId: farol.id, typedFeeCents: 1000 });
+    expect(dif.internalFeeCents).toBe(1000); // o digitado é o que vale
+    expect(dif.reviewReasons).toContain("TAXA_DIFERENTE_DA_TABELA");
+    expect(dif.reviewStatus).toBe("PENDENTE");
+    const fora = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK()), orderNumber: "D4", customerName: "Maria Souza", neighborhoodRaw: "Bairro Novo", typedFeeCents: 900 });
+    expect(fora.reviewReasons).toEqual(expect.arrayContaining(["BAIRRO_NAO_CADASTRADO", "TAXA_PROVISORIA"]));
+    const lista = await valoresParaAnalisar(prisma, shift.id);
+    expect(lista.map((v) => v.numero).sort()).toEqual(["D3", "D4"]);
+    expect(lista.find((v) => v.numero === "D3")).toMatchObject({ pagoCents: 1000, tabelaCents: 800, motivo: "Valor diferente da tabela" });
+    expect(lista.find((v) => v.numero === "D4")).toMatchObject({ tabelaCents: null, motivo: "Bairro fora da tabela" });
   });
 });
 

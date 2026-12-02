@@ -12,7 +12,11 @@ export type Secao =
   | { tipo: "linhas"; titulo?: string; linhas: { rotulo: string; valor: Celula; destaque?: boolean }[] }
   | { tipo: "tabela"; titulo?: string; colunas: { titulo: string; peso?: number; dinheiro?: boolean }[]; linhas: Celula[][] }
   | { tipo: "barras"; titulo?: string; barras: { rotulo: string; centavos: number }[] }
-  | { tipo: "texto"; titulo?: string; paragrafos: string[] };
+  | { tipo: "texto"; titulo?: string; paragrafos: string[] }
+  | { tipo: "fotos"; titulo?: string; itens: { legenda: string; evidenceId: string }[] };
+
+/** Fotos já reduzidas (JPEG leve), por id de comprovante. Montadas por lib/exportacao-fotos.ts. */
+export type FotosPreparadas = Map<string, { jpeg: Buffer; largura: number; altura: number }>;
 
 export type Documento = { titulo: string; subtitulo?: string; secoes: Secao[]; nomeArquivo: string };
 
@@ -23,7 +27,7 @@ const limpar = (t: string) => t.replace(/ /g, " ");
 // ---------------------------------------------------------------------------
 // MENSAGEM (WhatsApp: *negrito*)
 // ---------------------------------------------------------------------------
-export function paraTexto(doc: Documento): string {
+export function paraTexto(doc: Documento, opcoes: { baseUrl?: string } = {}): string {
   const out: string[] = [`*La Mia Dolce Vita — Delivery*`, `*${doc.titulo}*`];
   if (doc.subtitulo) out.push(doc.subtitulo);
   for (const s of doc.secoes) {
@@ -37,6 +41,10 @@ export function paraTexto(doc: Documento): string {
     } else if (s.tipo === "barras") {
       const max = Math.max(1, ...s.barras.map((b) => Math.abs(b.centavos)));
       for (const b of s.barras) out.push(`${b.rotulo}: ${"█".repeat(Math.max(1, Math.round((Math.abs(b.centavos) / max) * 10)))} ${formatBRL(b.centavos)}`);
+    } else if (s.tipo === "fotos") {
+      if (s.itens.length === 0) out.push("(nenhuma)");
+      for (const f of s.itens) out.push(`• ${f.legenda}${opcoes.baseUrl ? `\n  Foto: ${opcoes.baseUrl}/api/delivery/evidence/${f.evidenceId}` : ""}`);
+      if (opcoes.baseUrl && s.itens.length > 0) out.push("(os links de foto abrem com o seu login no site)");
     } else {
       out.push(...s.paragrafos);
     }
@@ -74,7 +82,7 @@ function quebrar(texto: string, fonte: PDFFont, tamanho: number, largura: number
   return linhas.length ? linhas : [""];
 }
 
-export async function paraPdf(doc: Documento): Promise<Uint8Array> {
+export async function paraPdf(doc: Documento, fotos: FotosPreparadas = new Map()): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const normal = await pdf.embedFont(StandardFonts.Helvetica);
   const negrito = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -150,6 +158,30 @@ export async function paraPdf(doc: Documento): Promise<Uint8Array> {
         escrever(v, W - M - normal.widthOfTextAtSize(v, 9), 9, normal);
         y -= 15;
       }
+    } else if (s.tipo === "fotos") {
+      if (s.itens.length === 0) { escrever("(nenhuma)", M, 9, normal, cinza); y -= 13; }
+      const colunaL = (util - 14) / 2;
+      for (let i = 0; i < s.itens.length; i += 2) {
+        const par = s.itens.slice(i, i + 2);
+        // medidas de cada foto (cabe numa coluna, no máximo 230pt de altura)
+        const blocos = await Promise.all(par.map(async (it) => {
+          const f = fotos.get(it.evidenceId);
+          let img: Awaited<ReturnType<typeof pdf.embedJpg>> | null = null;
+          if (f) { try { img = await pdf.embedJpg(f.jpeg); } catch { img = null; } }
+          const esc = img ? Math.min(colunaL / img.width, 230 / img.height) : 1;
+          const w = img ? img.width * esc : 0, h = img ? img.height * esc : 40;
+          return { it, img, w, h, legenda: quebrar(it.legenda, normal, 8, colunaL) };
+        }));
+        const alt = Math.max(...blocos.map((b) => b.h + 12 + b.legenda.length * 10)) + 8;
+        garantir(alt);
+        blocos.forEach((b, k) => {
+          const x = M + k * (colunaL + 14);
+          if (b.img) page.drawImage(b.img, { x, y: y - b.h, width: b.w, height: b.h });
+          else page.drawText("(foto indisponível)", { x, y: y - 14, size: 8, font: normal, color: cinza });
+          b.legenda.forEach((l, n) => page.drawText(l, { x, y: y - b.h - 11 - n * 10, size: 8, font: normal, color: rgb(0.1, 0.1, 0.1) }));
+        });
+        y -= alt;
+      }
     } else {
       for (const p of s.paragrafos) for (const l of quebrar(p, normal, 10, util)) { garantir(14); escrever(l, M, 10, normal); y -= 13; }
     }
@@ -170,7 +202,7 @@ export async function paraPdf(doc: Documento): Promise<Uint8Array> {
 // ---------------------------------------------------------------------------
 const FORMATO_REAL = '"R$" #,##0.00';
 
-export async function paraExcel(doc: Documento): Promise<Buffer> {
+export async function paraExcel(doc: Documento, fotos: FotosPreparadas = new Map()): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "La Mia Dolce Vita";
   wb.created = new Date();
@@ -209,6 +241,21 @@ export async function paraExcel(doc: Documento): Promise<Buffer> {
       const cab = ws.addRow(["Item", "Valor"]);
       cab.font = negrito;
       for (const b of s.barras) { const r = ws.addRow([b.rotulo, null]); preencher(r.getCell(2), { c: b.centavos }); }
+    } else if (s.tipo === "fotos") {
+      if (s.itens.length === 0) ws.addRow(["(nenhuma)"]);
+      for (const it of s.itens) {
+        const cab = ws.addRow([it.legenda]);
+        cab.font = negrito;
+        cab.alignment = { wrapText: true, vertical: "top" };
+        const f = fotos.get(it.evidenceId);
+        if (!f) { ws.addRow(["(foto indisponível)"]); continue; }
+        const w = Math.min(360, f.largura), h = Math.round((f.altura / f.largura) * w);
+        const idImg = wb.addImage({ buffer: f.jpeg as unknown as ExcelJS.Buffer, extension: "jpeg" });
+        const linhaInicial = ws.rowCount; // a imagem começa logo abaixo da legenda
+        ws.addImage(idImg, { tl: { col: 0, row: linhaInicial }, ext: { width: w, height: h } });
+        const linhas = Math.ceil(h / 20) + 1;
+        for (let k = 0; k < linhas; k++) ws.addRow([]);
+      }
     } else {
       for (const p of s.paragrafos) ws.addRow([p]);
     }

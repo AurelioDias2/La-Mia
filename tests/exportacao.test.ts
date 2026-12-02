@@ -11,7 +11,9 @@ import { fecharMotoboy, resumoGeral } from "../lib/delivery-fechamento";
 import { relatorioMotoboy } from "../lib/delivery-relatorio-motoboy";
 import { analisarErros, analisarPeriodo } from "../lib/delivery-analises";
 import { resumoPagamentos, periodoDoCiclo } from "../lib/delivery-pagamentos";
+import sharp from "sharp";
 import { paraExcel, paraPdf, paraTexto, type Documento } from "../lib/exportacao";
+import { idsDeFotos, limitarFotos, prepararFotos } from "../lib/exportacao-fotos";
 import { docAnalisePeriodo, docFechamentoDia, docPagamentos, docRelatorioMotoboy } from "../lib/exportacao-relatorios";
 
 const doc: Documento = {
@@ -97,5 +99,51 @@ describe("relatórios reais exportados", () => {
       expect(Buffer.from((await paraPdf(d)).slice(0, 4)).toString()).toBe("%PDF");
       expect((await paraExcel(d)).length).toBeGreaterThan(1000);
     }
+  });
+});
+
+describe("fotos dentro dos relatórios (valores para analisar e pedidos errados)", () => {
+  const png = async (cor: string) => sharp({ create: { width: 900, height: 1200, channels: 3, background: cor } }).jpeg().toBuffer();
+  const docFotos: Documento = {
+    titulo: "Fechamento do dia", nomeArquivo: "f",
+    secoes: [
+      { tipo: "fotos", titulo: "Fotos dos valores para analisar", itens: [{ legenda: "#10 · Maria · Calhau · pago R$ 10,00 · tabela R$ 8,00 — Valor diferente da tabela", evidenceId: "a1" }] },
+      { tipo: "fotos", titulo: "Fotos dos pedidos errados", itens: [{ legenda: "#11 · 2 cookies · prejuízo R$ 40,00", evidenceId: "a2" }, { legenda: "sem foto salva", evidenceId: "a3" }] },
+    ],
+  };
+
+  it("prepara as fotos (reduz e ignora a que não abre)", async () => {
+    const mapa: Record<string, Buffer | null> = { a1: await png("#cc0000"), a2: await png("#0000cc"), a3: Buffer.from("isso não é uma imagem") };
+    const f = await prepararFotos(idsDeFotos(docFotos), async (id) => mapa[id] ?? null);
+    expect(f.size).toBe(2);
+    expect(f.get("a1")!.largura).toBe(560);
+    expect(f.get("a1")!.jpeg.length).toBeLessThan(30000);
+  });
+
+  it("PDF e Excel levam as fotos dentro; a foto que falhou aparece como indisponível", async () => {
+    const f = await prepararFotos(["a1", "a2"], async () => png("#00aa00"));
+    const pdf = await paraPdf(docFotos, f);
+    expect(Buffer.from(pdf.slice(0, 4)).toString()).toBe("%PDF");
+    expect(pdf.length).toBeGreaterThan(3000); // tem imagem dentro
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await paraExcel(docFotos, f)) as unknown as ArrayBuffer);
+    expect(wb.getWorksheet("Relatório")!.getImages().length).toBe(2);
+    const sem = await paraPdf(docFotos); // sem fotos: não quebra
+    expect(Buffer.from(sem.slice(0, 4)).toString()).toBe("%PDF");
+  });
+
+  it("mensagem traz as legendas e o link de cada foto", () => {
+    const t = paraTexto(docFotos, { baseUrl: "https://exemplo.test" });
+    expect(t).toContain("*Fotos dos valores para analisar*");
+    expect(t).toContain("Valor diferente da tabela");
+    expect(t).toContain("Foto: https://exemplo.test/api/delivery/evidence/a1");
+    expect(t).toContain("abrem com o seu login");
+  });
+
+  it("limita a quantidade de fotos e avisa quantas ficaram de fora", () => {
+    const muitas: Documento = { titulo: "x", nomeArquivo: "x", secoes: [{ tipo: "fotos", itens: Array.from({ length: 30 }, (_, i) => ({ legenda: `f${i}`, evidenceId: `id${i}` })) }] };
+    const lim = limitarFotos(muitas, 24);
+    expect(idsDeFotos(lim)).toHaveLength(24);
+    expect(JSON.stringify(lim)).toContain("6 foto(s) não couberam");
   });
 });

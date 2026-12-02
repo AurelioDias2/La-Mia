@@ -4,12 +4,30 @@ import type { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
 import type { analisarPeriodo, analisarErros } from "@/lib/delivery-analises";
 import type { resumoGeral } from "@/lib/delivery-fechamento";
 import type { resumoPagamentos } from "@/lib/delivery-pagamentos";
-import { TIPOS_ERRO } from "@/lib/delivery-labels";
+import { HUMOR_CLIENTE, RESOLUCAO_RECLAMACAO, TIPOS_ERRO, TIPOS_RECLAMACAO } from "@/lib/delivery-labels";
+import type { ReclamacaoLinha } from "@/lib/delivery-reclamacoes";
 import { slugArquivo } from "@/lib/exportacao";
 
 const br = (iso: string) => iso.split("-").reverse().join("/");
 const periodo = (de: string, ate: string) => (de === ate ? br(de) : `${br(de)} a ${br(ate)}`);
 const hora = (d: Date | string) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+const fmt = (c: number | null) => (c == null ? "—" : `R$ ${(c / 100).toFixed(2).replace(".", ",")}`);
+/** Reclamações (tabela + prints): onde há print da conversa, a Administração confere se foi bem resolvido. */
+function secoesReclamacoes(lista: (ReclamacaoLinha & { data?: string })[]): Secao[] {
+  if (lista.length === 0) return [];
+  const tipo = (t: string) => (TIPOS_RECLAMACAO as Record<string, string>)[t] ?? t;
+  const situacao = (r: ReclamacaoLinha) => (r.respondida ? `${(RESOLUCAO_RECLAMACAO as Record<string, string>)[r.resolucao!]} · ${(HUMOR_CLIENTE as Record<string, string>)[r.humor!]}${r.observacao ? ` — ${r.observacao}` : ""}` : "SEM RESPOSTA ainda");
+  const quando = (r: ReclamacaoLinha & { data?: string }) => (r.data ? br(r.data) : hora(r.hora));
+  return [
+    {
+      tipo: "tabela", titulo: `Reclamações (${lista.length})`,
+      colunas: [{ titulo: "Quando", peso: 0.9 }, { titulo: "Cliente", peso: 1.4 }, { titulo: "Pedido", peso: 0.8 }, { titulo: "Tipo", peso: 1.6 }, { titulo: "O que o cliente disse", peso: 2.6 }, { titulo: "Situação", peso: 2.4 }],
+      linhas: lista.map((r) => [quando(r), r.cliente ?? "", r.pedido ?? "", tipo(r.tipo), r.descricao, situacao(r)]),
+    },
+    { tipo: "fotos", titulo: "Prints das conversas com os clientes", itens: lista.map((r) => ({ legenda: `${quando(r)} · ${r.cliente ?? "cliente"}${r.pedido ? ` · pedido #${r.pedido}` : ""} · ${tipo(r.tipo)} · ${situacao(r)}`, evidenceId: r.evidenceId })) },
+  ];
+}
+
 const origem = (o: string) => (o === "IFOOD" ? "iFood" : o === "SITE_PROPRIO" ? "Site próprio" : "Manual");
 
 type Rel = Awaited<ReturnType<typeof relatorioMotoboy>>;
@@ -70,6 +88,19 @@ export function docRelatorioMotoboy(r: Rel): Documento {
       linhas: fech.map((d) => [br(d.data), d.fechamento!.siteCount, { c: d.fechamento!.siteCents }, { c: d.fechamento!.cartaoCents }, { c: d.totalDiaCents }, { c: d.fechamento!.informadoCents }, { c: d.fechamento!.divergenciaCents }, d.fechamento!.motivo ?? ""]),
     });
   }
+  const analisar: { legenda: string; evidenceId: string }[] = [];
+  const errados: { legenda: string; evidenceId: string }[] = [];
+  for (const d of r.dias) {
+    for (const p of [...d.rotas.flatMap((x) => x.pedidos), ...d.soltos]) {
+      if (p.status === "ATIVO" && p.motivos.some((m) => ["TAXA_DIFERENTE_DA_TABELA", "BAIRRO_NAO_CADASTRADO", "TAXA_PROVISORIA"].includes(m))) {
+        analisar.push({ legenda: `${br(d.data)} · ${p.numero ? `#${p.numero} · ` : ""}${p.cliente ?? "sem nome"} · ${p.bairro ?? ""} · pago ${fmt(p.lojaCents)}${p.ifoodCents != null ? ` · foto do iFood ${fmt(p.ifoodCents)}` : ""}`, evidenceId: p.evidenceId });
+      }
+    }
+    for (const x of d.reentregas) errados.push({ legenda: `${br(d.data)} · ${x.papel === "reenvio" ? "Reenvio" : "Retorno"}${x.numero ? ` #${x.numero}` : ""}${x.cliente ? ` · ${x.cliente}` : ""} · taxa ${fmt(x.taxaCents)}`, evidenceId: x.evidenceId });
+  }
+  if (analisar.length > 0) secoes.push({ tipo: "fotos", titulo: "Fotos dos valores para analisar", itens: analisar });
+  if (errados.length > 0) secoes.push({ tipo: "fotos", titulo: "Fotos dos pedidos errados / retornos", itens: errados });
+
   const semFech = r.dias.filter((d) => d.semFechamento).map((d) => br(d.data));
   if (semFech.length > 0) secoes.push({ tipo: "texto", titulo: "Atenção", paragrafos: [`Dias sem o fechamento do motoboy (site próprio e extrato ainda não entraram na conta): ${semFech.join(", ")}.`] });
 
@@ -81,7 +112,7 @@ export function docRelatorioMotoboy(r: Rel): Documento {
 }
 
 /** Todos os motoboys no período + pedidos errados e prejuízo. */
-export function docAnalisePeriodo(a: Analise, e: Erros): Documento {
+export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (ReclamacaoLinha & { data?: string })[] = []): Documento {
   const t = a.totais;
   const secoes: Secao[] = [
     {
@@ -133,6 +164,19 @@ export function docAnalisePeriodo(a: Analise, e: Erros): Documento {
       linhas: a.taxasManuais.map((x) => [br(x.data), x.motoboyNome, x.bairro ?? "", x.numero ?? "", { c: x.valorCents ?? 0 }, x.tabelaCents != null ? { c: x.tabelaCents } : "—"]),
     });
   }
+  if (a.taxasManuais.length > 0) {
+    secoes.push({
+      tipo: "fotos", titulo: "Fotos dos valores para analisar",
+      itens: a.taxasManuais.map((x) => ({ legenda: `${br(x.data)} · ${x.motoboyNome} · ${x.bairro ?? ""}${x.numero ? ` · #${x.numero}` : ""} · pago ${fmt(x.valorCents)} · tabela ${x.tabelaCents != null ? fmt(x.tabelaCents) : "não tem"}${x.ifoodCents != null ? ` · foto do iFood ${fmt(x.ifoodCents)}` : ""}`, evidenceId: x.evidenceId })),
+    });
+  }
+  if (e.lista.length > 0) {
+    secoes.push({
+      tipo: "fotos", titulo: "Fotos dos pedidos errados",
+      itens: e.lista.map((x) => ({ legenda: `${br(x.data)} · ${x.numero ? `#${x.numero} · ` : ""}${x.cliente ?? "sem nome"} · ${(TIPOS_ERRO as Record<string, string>)[x.tipoErro] ?? x.tipoErro} · reenvio ${x.motoboyReenvio} · prejuízo ${fmt(x.prejuizoCents)} · quem errou: ${x.envolvido ?? "não identificado"}`, evidenceId: x.evidenceId })),
+    });
+  }
+  secoes.push(...secoesReclamacoes(reclamacoes));
   return { titulo: "Análise dos motoboys", subtitulo: `Período: ${periodo(a.de, a.ate)} · ${a.expedientes} expediente(s)`, secoes, nomeArquivo: `analise-motoboys-${a.de}${a.de === a.ate ? "" : `-a-${a.ate}`}` };
 }
 
@@ -158,6 +202,33 @@ export function docFechamentoDia(g: Geral, dataISO: string): Documento {
       linhas: g.motoboys.map((m) => [m.nome, m.fechamento ? "fechado" : "em aberto", { c: m.fechamento?.calculatedCents ?? 0 }, { c: m.fechamento?.reportedCents ?? 0 }, { c: m.fechamento?.divergenceCents ?? 0 }, { c: m.fechamento?.siteFeesCents ?? 0 }, { c: m.fechamento?.cardTotalCents ?? 0 }]),
     },
   ];
+  if (g.valoresParaAnalisar.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: "Valores para analisar (fora da tabela ou diferentes dela)",
+      colunas: [{ titulo: "Pedido", peso: 1 }, { titulo: "Cliente", peso: 1.6 }, { titulo: "Bairro", peso: 1.8 }, { titulo: "Motoboy", peso: 1.2 }, { titulo: "Pago", peso: 1, dinheiro: true }, { titulo: "Tabela", peso: 1, dinheiro: true }, { titulo: "Motivo", peso: 2 }],
+      linhas: g.valoresParaAnalisar.map((v) => [v.numero ?? "", v.cliente ?? "", v.bairro ?? "", v.motoboy, { c: v.pagoCents ?? 0 }, v.tabelaCents != null ? { c: v.tabelaCents } : "—", `${v.motivo}${v.conferido ? " (conferido)" : ""}`]),
+    });
+  }
+  if (g.errosDoDia.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: `Pedidos errados do dia (prejuízo ${(g.errosDoDia.reduce((a, e) => a + e.prejuizoCents, 0) / 100).toFixed(2).replace(".", ",")})`,
+      colunas: [{ titulo: "Pedido", peso: 1 }, { titulo: "Cliente", peso: 1.6 }, { titulo: "Reenvio por", peso: 1.3 }, { titulo: "Cookies", peso: 0.8 }, { titulo: "Quem errou", peso: 1.6 }, { titulo: "Taxa", peso: 1, dinheiro: true }, { titulo: "Prejuízo", peso: 1.1, dinheiro: true }],
+      linhas: g.errosDoDia.map((e) => [e.numero ?? "", e.cliente ?? "", e.motoboyReenvio, e.qtdCookies, e.quemErrou ?? "não identificado", { c: e.taxaCents }, { c: e.prejuizoCents }]),
+    });
+  }
+  if (g.valoresParaAnalisar.length > 0) {
+    secoes.push({
+      tipo: "fotos", titulo: "Fotos dos valores para analisar",
+      itens: g.valoresParaAnalisar.map((v) => ({ legenda: `${v.numero ? `#${v.numero} · ` : ""}${v.cliente ?? "sem nome"} · ${v.bairro ?? ""} · ${v.motoboy} · pago ${fmt(v.pagoCents)} · tabela ${v.tabelaCents != null ? fmt(v.tabelaCents) : "não tem"}${v.fotoIfoodCents != null ? ` · foto do iFood ${fmt(v.fotoIfoodCents)}` : ""} — ${v.motivo}`, evidenceId: v.evidenceId })),
+    });
+  }
+  if (g.errosDoDia.length > 0) {
+    secoes.push({
+      tipo: "fotos", titulo: "Fotos dos pedidos errados",
+      itens: g.errosDoDia.map((e) => ({ legenda: `${e.numero ? `#${e.numero} · ` : ""}${e.cliente ?? "sem nome"} · ${e.qtdCookies} cookie(s) · reenvio ${e.motoboyReenvio} · taxa ${fmt(e.taxaCents)} · prejuízo ${fmt(e.prejuizoCents)} · quem errou: ${e.quemErrou ?? "não identificado"}`, evidenceId: e.evidenceId })),
+    });
+  }
+  secoes.push(...secoesReclamacoes(g.reclamacoes));
   const pend: string[] = [...g.encerramento.pendencias];
   if (g.pendencias.pedidos + g.pendencias.ocorrencias > 0) pend.push(`${g.pendencias.pedidos} entrega(s) e ${g.pendencias.ocorrencias} ocorrência(s) aguardando conferência da Administração.`);
   if (pend.length > 0) secoes.push({ tipo: "texto", titulo: "Pendências", paragrafos: pend });

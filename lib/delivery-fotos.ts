@@ -1,6 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { rotuloMotivo } from "@/lib/comanda-campos";
-import { ROTULO_CATEGORIA, TIPOS_ERRO, ehSaidaExcepcional } from "@/lib/delivery-labels";
+import { ROTULO_CATEGORIA, TIPOS_ERRO, TIPOS_RECLAMACAO, ehSaidaExcepcional } from "@/lib/delivery-labels";
 import { formatBRL } from "@/lib/money";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
@@ -10,7 +10,7 @@ import type { GRUPOS_FOTO } from "@/lib/delivery-fotos-labels";
 export type GrupoFoto = keyof typeof GRUPOS_FOTO;
 
 const GRUPO_DO_TIPO: Record<string, GrupoFoto> = {
-  COMANDA: "ENTREGAS", COMANDA_REENVIO: "ERROS", RETORNO: "OCORRENCIAS", TAXA_EXTRA: "OCORRENCIAS",
+  COMANDA: "ENTREGAS", COMANDA_REENVIO: "ERROS", RECLAMACAO: "RECLAMACOES", RETORNO: "OCORRENCIAS", TAXA_EXTRA: "OCORRENCIAS",
   CAIXA_ABERTURA: "CAIXA", CAIXA_MOVIMENTO: "CAIXA", CAIXA_FECHAMENTO: "CAIXA", RELATORIO_SITE: "SITE", EXTRATO_MAQUININHA: "MAQUININHA", PAGAMENTO_MOTOBOY: "PAGAMENTOS",
 };
 
@@ -55,6 +55,7 @@ export async function listarFotos(tx: Tx, p: { de: string; ate: string; limite?:
       wrongOrder: { select: { errorType: true, description: true, totalCents: true, status: true, cancelReason: true, reviewStatus: true, reviewReasons: true, originalOrderNumber: true, customerName: true, sector: true, involvedName: true, motoboy: motoSel } },
       motoboyReturn: { select: { amountCents: true, description: true, status: true, orderNumber: true, motoboy: motoSel } },
       extraFee: { select: { registeredCents: true, requestedCents: true, description: true, status: true, reviewStatus: true, reviewReasons: true, orderRef: true, motoboy: motoSel } },
+      complaint: { select: { type: true, description: true, customerName: true, orderNumber: true, resolution: true, customerMood: true, resolutionNote: true, status: true } },
       closingSiteReport: { select: { siteCount: true, siteFeesCents: true, divergenceCents: true, divergenceReason: true, status: true, motoboy: motoSel } },
       closingCardReport: { select: { cardTotalCents: true, divergenceCents: true, divergenceReason: true, status: true, motoboy: motoSel } },
       motoboyPayment: { select: { kind: true, method: true, amountCents: true, status: true, reversalReason: true, motoboy: motoSel } },
@@ -85,14 +86,11 @@ export async function listarFotos(tx: Tx, p: { de: string; ate: string; limite?:
     if (e.deliveryOrder) {
       const o = e.deliveryOrder;
       titulo = `Entrega ${o.source === "IFOOD" ? "iFood" : "manual"}${o.orderNumber ? ` #${o.orderNumber}` : ""} · ${o.customerName ?? "sem nome"}`;
-      detalhe = `${o.neighborhoodRaw ?? "sem bairro"} · digitado: entrega ${o.ifoodFeeCents != null ? formatBRL(o.ifoodFeeCents) : "—"} · motoboy recebe ${o.internalFeeCents != null ? formatBRL(o.internalFeeCents) : "—"}${o.feeProvisional ? "*" : ""}`;
-      valorCents = o.ifoodFeeCents ?? o.internalFeeCents;
+      detalhe = `${o.neighborhoodRaw ?? "sem bairro"} · valor da entrega (pago ao motoboy) ${o.internalFeeCents != null ? formatBRL(o.internalFeeCents) : "—"}${o.feeProvisional ? "*" : ""}${o.ifoodFeeCents != null ? ` · foto do iFood ${formatBRL(o.ifoodFeeCents)}` : ""}`;
+      valorCents = o.internalFeeCents ?? o.ifoodFeeCents;
       motoboy = nomeMoto(o.motoboy);
       if (o.status === "CANCELADO") { cancelado = true; info(`Cancelado: ${o.cancelReason ?? ""}`); }
       if (o.status === "ATIVO" && o.reviewStatus === "PENDENTE") motivos(o.reviewReasons);
-      if (o.ifoodFeeCents != null && o.internalFeeCents != null && Math.abs(o.ifoodFeeCents - o.internalFeeCents) > 500) {
-        grave(`Valor da entrega digitado (${formatBRL(o.ifoodFeeCents)}) bem diferente da taxa do bairro (${formatBRL(o.internalFeeCents)})`);
-      }
       if (o.alreadyInOwnSite) grave("Marcada como já contada no relatório do site próprio (risco de contar em dobro)");
     } else if (e.wrongOrder) {
       const o = e.wrongOrder;
@@ -104,6 +102,18 @@ export async function listarFotos(tx: Tx, p: { de: string; ate: string; limite?:
       info(`Prejuízo estimado ${formatBRL(o.totalCents)}`);
       if (o.status === "CANCELADO") { cancelado = true; info(`Cancelado: ${o.cancelReason ?? ""}`); }
       if (o.status === "ATIVO" && o.reviewStatus === "PENDENTE") motivos(o.reviewReasons);
+    } else if (e.complaint) {
+      const c = e.complaint;
+      erro = false;
+      titulo = `Reclamação${c.customerName ? ` de ${c.customerName}` : ""}${c.orderNumber ? ` · pedido #${c.orderNumber}` : ""} (print da conversa)`;
+      detalhe = `${(TIPOS_RECLAMACAO as Record<string, string>)[c.type] ?? c.type}: ${c.description}`;
+      if (c.status === "CANCELADO") { cancelado = true; info("Cancelada"); }
+      else if (!c.resolution || !c.customerMood) grave("Reclamação ainda sem resposta do fim do dia");
+      else {
+        if (c.resolution === "NAO_SOLUCIONADO") grave(`Não solucionada${c.resolutionNote ? ` — ${c.resolutionNote}` : ""}`);
+        if (c.customerMood === "CHATEADO") grave(`Cliente ficou chateado${c.resolutionNote ? ` — ${c.resolutionNote}` : ""}`);
+        if (c.resolution === "SOLUCIONADO" && c.customerMood === "TRANQUILO") info("Solucionada, cliente tranquilo");
+      }
     } else if (e.motoboyReturn) {
       const o = e.motoboyReturn;
       titulo = `Retorno${o.orderNumber ? ` do pedido #${o.orderNumber}` : ""}`;

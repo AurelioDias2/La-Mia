@@ -6,9 +6,11 @@ import { dataDoExpediente } from "@/lib/delivery-date";
 import { analisarErros, analisarPeriodo } from "@/lib/delivery-analises";
 import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
 import { resumoGeral } from "@/lib/delivery-fechamento";
+import { reclamacoesDoPeriodo } from "@/lib/delivery-reclamacoes";
 import { periodoDoCiclo, resumoPagamentos, type Ciclo } from "@/lib/delivery-pagamentos";
 import { docAnalisePeriodo, docFechamentoDia, docPagamentos, docRelatorioMotoboy } from "@/lib/exportacao-relatorios";
 import { paraExcel, paraPdf, paraTexto, type Documento } from "@/lib/exportacao";
+import { idsDeFotos, limitarFotos, prepararFotos } from "@/lib/exportacao-fotos";
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const dia = (t: string | null) => (t && DATA.test(t) ? new Date(`${t}T00:00:00.000Z`) : null);
@@ -44,7 +46,7 @@ export async function GET(req: Request) {
     } else if (relatorio === "periodo") {
       if (!gerente) return erro(403, "Esse relatório é da Administração e do responsável pelo setor.", "ACESSO_NAO_AUTORIZADO");
       const [a, e] = await Promise.all([analisarPeriodo(prisma, de, ate), analisarErros(prisma, de, ate)]);
-      doc = docAnalisePeriodo(a, e);
+      doc = docAnalisePeriodo(a, e, await reclamacoesDoPeriodo(prisma, de, ate));
     } else if (relatorio === "dia") {
       const shift = await prisma.deliveryShift.findUnique({ where: { businessDate: hoje } });
       if (!shift) return erro(409, "Não há expediente hoje.", "SEM_EXPEDIENTE");
@@ -58,11 +60,17 @@ export async function GET(req: Request) {
       return erro(400, "Relatório inválido.");
     }
 
-    if (formato === "texto") return NextResponse.json({ texto: paraTexto(doc), titulo: doc.titulo });
+    doc = limitarFotos(doc);
+    if (formato === "texto") return NextResponse.json({ texto: paraTexto(doc, { baseUrl: new URL(req.url).origin }), titulo: doc.titulo });
+    // PDF e Excel levam as fotos dentro (reduzidas)
+    const fotos = await prepararFotos(idsDeFotos(doc), async (id) => {
+      const ev = await prisma.evidence.findUnique({ where: { id }, select: { data: true } });
+      return ev ? Buffer.from(ev.data) : null;
+    });
     if (formato === "pdf") {
-      return new NextResponse(Buffer.from(await paraPdf(doc)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.pdf"`, "Cache-Control": "private, no-store" } });
+      return new NextResponse(Buffer.from(await paraPdf(doc, fotos)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.pdf"`, "Cache-Control": "private, no-store" } });
     }
-    return new NextResponse(new Uint8Array(await paraExcel(doc)), {
+    return new NextResponse(new Uint8Array(await paraExcel(doc, fotos)), {
       headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.xlsx"`, "Cache-Control": "private, no-store" },
     });
   } catch (e) {
