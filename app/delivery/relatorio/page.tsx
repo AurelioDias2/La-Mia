@@ -15,11 +15,11 @@ type Dia = {
   retornos: { id: string; numero: string | null; motivo: string; valorCents: number; evidenceId: string }[];
   extras: { id: string; pedido: string | null; motivo: string; valorCents: number; evidenceId: string }[];
   fechamento: { siteCount: number; siteCents: number; cartaoCents: number; informadoCents: number; divergenciaCents: number; motivo: string | null; dinheiroEntregueCents: number; siteEvidenceId: string | null; cartaoEvidenceId: string | null } | null;
-  calculo: { ifoodCents: number; manualCents: number; reentregaCents: number; retornoCents: number; extrasCents: number };
+  calculo: { ifoodCents: number; manualCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number };
 };
 type Rel = {
   motoboy: { id: string; nome: string }; de: string; ate: string; dias: Dia[];
-  totais: { divergenciaCents: number; diasComDivergencia: number; entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; cartaoCents: number; totalCents: number };
+  totais: { divergenciaCents: number; diasComDivergencia: number; entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; diasTrabalhados: number; cartaoCents: number; totalCents: number };
   pagamentos: { id: string; tipo: string; forma: string; valorCents: number; de: string; ate: string; status: string; evidenceId: string }[] | null; pagoCents: number | null;
 };
 
@@ -116,6 +116,7 @@ export default function RelatorioMotoboyPage() {
             <p className="flex justify-between"><span>Site próprio ({rel.totais.siteQtd})</span><span>{formatBRL(rel.totais.siteCents)}</span></p>
             <p className="flex justify-between"><span>Reentregas + retornos</span><span>{formatBRL(rel.totais.reentregaCents + rel.totais.retornoCents)}</span></p>
             <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(rel.totais.extrasCents)}</span></p>
+            <p className="flex justify-between"><span>Ajuda de combustível ({rel.totais.diasTrabalhados} dia{rel.totais.diasTrabalhados === 1 ? "" : "s"} x R$ 20,00)</span><span>{formatBRL(rel.totais.ajudaCombustivelCents)}</span></p>
             <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold text-vinho-500"><span>Total que o motoboy fez</span><span>{formatBRL(rel.totais.totalCents)}</span></p>
             {rel.totais.diasComDivergencia > 0 && (
               <p className="rounded-card bg-crosta-50 p-2 text-xs font-semibold text-vinho-500">
@@ -161,6 +162,7 @@ export default function RelatorioMotoboyPage() {
                 <div className="border-t border-carvao-100 pt-2 text-sm">
                   <p className="flex justify-between"><span>Site próprio ({d.fechamento.siteCount})</span><span>{formatBRL(d.fechamento.siteCents)}</span></p>
                   {d.fechamento.cartaoCents > 0 && <p className="flex justify-between text-xs text-carvao-500"><span>Extrato da maquininha</span><span>{formatBRL(d.fechamento.cartaoCents)}</span></p>}
+                  {d.calculo.ajudaCombustivelCents > 0 && <p className="flex justify-between text-xs text-carvao-500"><span>Ajuda de combustível</span><span>{formatBRL(d.calculo.ajudaCombustivelCents)}</span></p>}
                   <p className="flex justify-between"><span>O sistema calculou</span><span>{formatBRL(d.totalDiaCents)}</span></p>
                   <p className="flex justify-between"><span>Motoboy informou</span><span>{formatBRL(d.fechamento.informadoCents)}</span></p>
                   {d.fechamento.divergenciaCents !== 0 && (

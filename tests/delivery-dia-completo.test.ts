@@ -7,6 +7,9 @@ import { abrirExpediente } from "../lib/delivery-shift";
 import { criarAcessoDelivery } from "../lib/delivery-acessos";
 import { criarBairro, criarMotoboy } from "../lib/delivery-cadastros";
 import { criarRota, registrarPedido } from "../lib/delivery-pedidos";
+import { resumoDetalhadoDoDia } from "../lib/delivery-resumo-dia";
+import { docResumoDia } from "../lib/exportacao-resumo-dia";
+import { idsDeFotos, prepararFotos } from "../lib/exportacao-fotos";
 import { registrarReenvio, registrarRetorno, registrarTaxaExtra } from "../lib/delivery-ocorrencias";
 import { criarMaquininha, devolverMaquininha, entregarMaquininha } from "../lib/delivery-maquininhas";
 import { fecharCaixa, registrarMovimento, saldoDoCaixa } from "../lib/delivery-caixa";
@@ -17,7 +20,7 @@ import { periodoDoCiclo, registrarPagamento, resumoPagamentos, saldoDoPeriodo } 
 import { criarSolicitacao, resolverSolicitacao } from "../lib/delivery-solicitacoes";
 import { checklistDoDia } from "../lib/delivery-checklist";
 import { listarFotos } from "../lib/delivery-fotos";
-import { paraTexto } from "../lib/exportacao";
+import { paraExcel, paraPdf, paraTexto } from "../lib/exportacao";
 import { docAnalisePeriodo, docPagamentos, docRelatorioMotoboy } from "../lib/exportacao-relatorios";
 
 const CAB = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
@@ -85,9 +88,9 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
     // ---- fechamento dos motoboys
     await fecharMotoboy(prisma, {
       userId: U, shiftId: shift.id, motoboyId: ze.id, siteCount: 5, siteFeesCents: 4000, siteReportEvidenceId: await foto("RELATORIO_SITE"), cardTotalCents: 9000, cardReportEvidenceId: await foto("EXTRATO_MAQUININHA"),
-      reportedCents: 8300, divergenceReason: "Motoboy contou mais uma entrega do site", cashHandedCents: 3000, cashEvidenceId: await foto("CAIXA_MOVIMENTO"),
+      reportedCents: 10300, divergenceReason: "Motoboy contou mais uma entrega do site", cashHandedCents: 3000, cashEvidenceId: await foto("CAIXA_MOVIMENTO"),
     });
-    await fecharMotoboy(prisma, { userId: U, shiftId: shift.id, motoboyId: beto.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 });
+    await fecharMotoboy(prisma, { userId: U, shiftId: shift.id, motoboyId: beto.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 4400 });
     await devolverMaquininha(prisma, { userId: U, machineId: maq.id });
 
     // ---- caixa: esperado = 20000 − 2000 − 1500 + 3000 (dinheiro do Zé) = 19500
@@ -110,7 +113,7 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
     expect(ck.itens.find((i) => i.id === "adm-conferir")!.estado).toBe("pendente"); // bairro novo etc. esperam a Administração
 
     // ---- OS NÚMEROS BATEM ENTRE AS TELAS
-    // Zé: pedidos 800+800+700 + reenvio 800 + taxa extra 1000 + site 4000 = 8100 · Beto: 1000+800 + retorno 600 = 2400
+    // Zé: pedidos 800+800+700 + reenvio 800 + taxa extra 1000 + site 4000 + combustível 2000 = 10100 · Beto: 1000+800 + retorno 600 + combustível 2000 = 4400
     const [relZe, relBeto, analise, erros, geral] = await Promise.all([
       relatorioMotoboy(prisma, { motoboyId: ze.id, de: hoje, ate: hoje, comPagamentos: true }),
       relatorioMotoboy(prisma, { motoboyId: beto.id, de: hoje, ate: hoje, comPagamentos: true }),
@@ -119,13 +122,13 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
       resumoGeral(prisma, shift.id),
     ]);
     const nomeA = (nome: string) => analise.motoboys.find((m) => m.nome === nome)!;
-    expect(relZe.totais.totalCents).toBe(8100);
-    expect(relBeto.totais.totalCents).toBe(2400);
-    expect(nomeA("Zé").totalCents).toBe(8100);
-    expect(nomeA("Beto").totalCents).toBe(2400);
-    expect(analise.totais.totalCents).toBe(10500);
-    expect(analise.porDia.reduce((a, d) => a + d.totalCents, 0)).toBe(10500);
-    expect(geral.totais.calculadoCents).toBe(10500); // soma dos fechamentos congelados
+    expect(relZe.totais.totalCents).toBe(10100);
+    expect(relBeto.totais.totalCents).toBe(4400);
+    expect(nomeA("Zé").totalCents).toBe(10100);
+    expect(nomeA("Beto").totalCents).toBe(4400);
+    expect(analise.totais.totalCents).toBe(14500);
+    expect(analise.porDia.reduce((a, d) => a + d.totalCents, 0)).toBe(14500);
+    expect(geral.totais.calculadoCents).toBe(14500); // soma dos fechamentos congelados
     expect(geral.totais.divergenciaCents).toBe(200);
     expect(geral.totais.cartaoCents).toBe(9000);
     expect(geral.totais.dinheiroEntregueCents).toBe(3000);
@@ -136,28 +139,47 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
     expect(erros.taxasPorMotoboy).toEqual([{ nome: "Zé", qtd: 1, taxaCents: 800 }]); // a taxa vai pra quem fez o reenvio
 
     // ---- exportações com os mesmos números
-    expect(paraTexto(docRelatorioMotoboy(relZe))).toContain("TOTAL que o motoboy fez: R$ 81,00");
-    expect(paraTexto(docAnalisePeriodo(analise, erros))).toContain("TOTAL pros motoboys: R$ 105,00");
+    expect(paraTexto(docRelatorioMotoboy(relZe))).toContain("TOTAL que o motoboy fez: R$ 101,00");
+    expect(paraTexto(docAnalisePeriodo(analise, erros))).toContain("TOTAL pros motoboys: R$ 145,00");
+
+    // ---- resumo completo do dia: cada motoboy, cada entrega, pedidos errados, quem errou e prejuízo
+    const resumo = docResumoDia(await resumoDetalhadoDoDia(prisma, shift.id));
+    const txt = paraTexto(resumo);
+    expect(txt).toContain("Resumo completo do dia");
+    expect(txt).toContain("Motoboy: Zé — R$ 101,00");
+    expect(txt).toContain("Motoboy: Beto — R$ 44,00");
+    expect(txt).toContain("Entregas de Zé");
+    expect(txt).toContain("iFood #1");
+    expect(txt).toContain("Feito no site próprio / sistema (5 entregas): R$ 40,00");
+    expect(txt).toContain("Ajuda de combustível");
+    expect(txt).toContain("PREJUÍZO TOTAL do dia com erros: R$ 40,00");
+    expect(txt).toContain("Quem errou (equipe)");
+    expect(txt).toContain("Pronta Entrega");
+    expect(txt).toContain("Cada pedido errado");
+    expect(idsDeFotos(resumo).length).toBeGreaterThan(0);
+    const fotosResumo = await prepararFotos(idsDeFotos(resumo), async (id) => { const ev = await prisma.evidence.findUnique({ where: { id }, select: { data: true } }); return ev ? Buffer.from(ev.data) : null; });
+    expect(Buffer.from((await paraPdf(resumo, fotosResumo)).slice(0, 4)).toString()).toBe("%PDF");
+    expect((await paraExcel(resumo, fotosResumo)).length).toBeGreaterThan(1000);
 
     // ---- pagamentos (admin): ganho = o mesmo total; parcial por Pix; não passa do saldo; dinheiro só com o dia aberto
     const { de, ate } = periodoDoCiclo("SEMANA", hoje);
-    expect((await saldoDoPeriodo(prisma, ze.id, de, ate)).ganhoCents).toBe(8100);
+    expect((await saldoDoPeriodo(prisma, ze.id, de, ate)).ganhoCents).toBe(10100);
     const pagar = async (extra: Record<string, unknown>) => registrarPagamento(prisma, { userId: adm.id, motoboyId: ze.id, kind: "PAGAMENTO", cycle: "SEMANA", refDate: hoje, evidenceId: (await salvarEvidencia(prisma, { kind: "PAGAMENTO_MOTOBOY", data: bytes(), uploadedById: adm.id })).id, ...extra } as any);
     await pagar({ amountCents: 5000, method: "PIX" });
-    await expect(pagar({ amountCents: 4000, method: "PIX" })).rejects.toMatchObject({ codigo: "PAGAMENTO_MAIOR_QUE_SALDO" });
+    await expect(pagar({ amountCents: 6000, method: "PIX" })).rejects.toMatchObject({ codigo: "PAGAMENTO_MAIOR_QUE_SALDO" });
     await expect(pagar({ amountCents: 1000, method: "DINHEIRO" })).rejects.toMatchObject({ codigo: "EXPEDIENTE_FECHADO" });
     const pg = await resumoPagamentos(prisma, de, ate);
-    expect(pg.motoboys.find((m) => m.nome === "Zé")).toMatchObject({ ganhoCents: 8100, pagoCents: 5000, saldoCents: 3100, situacao: "PARCIAL" });
-    expect(pg.motoboys.find((m) => m.nome === "Beto")).toMatchObject({ ganhoCents: 2400, saldoCents: 2400 });
-    expect(paraTexto(docPagamentos(pg))).toContain("A PAGAR (saldo): R$ 55,00");
+    expect(pg.motoboys.find((m) => m.nome === "Zé")).toMatchObject({ ganhoCents: 10100, pagoCents: 5000, saldoCents: 5100, situacao: "PARCIAL" });
+    expect(pg.motoboys.find((m) => m.nome === "Beto")).toMatchObject({ ganhoCents: 4400, saldoCents: 4400 });
+    expect(paraTexto(docPagamentos(pg))).toContain("A PAGAR (saldo): R$ 95,00");
 
     // ---- correção: operador pede, Administração aprova; os totais se ajustam em todas as telas
     const s = await criarSolicitacao(prisma, { userId: U, kind: "CANCELAR_PEDIDO", targetId: manual.id, message: "Esse pedido manual foi lançado por engano" });
     await resolverSolicitacao(prisma, { adminId: adm.id, id: s.id, decisao: "APROVAR" });
     const analise2 = await analisarPeriodo(prisma, hoje, hoje);
-    expect(analise2.totais.totalCents).toBe(9700);
-    expect(analise2.porDia.reduce((a, d) => a + d.totalCents, 0)).toBe(9700);
-    expect((await saldoDoPeriodo(prisma, beto.id, de, ate)).ganhoCents).toBe(1600);
+    expect(analise2.totais.totalCents).toBe(13700);
+    expect(analise2.porDia.reduce((a, d) => a + d.totalCents, 0)).toBe(13700);
+    expect((await saldoDoPeriodo(prisma, beto.id, de, ate)).ganhoCents).toBe(3600);
 
     // ---- fotos: tudo que foi enviado aparece, e o que pede atenção está marcado
     const fotos = await listarFotos(prisma, { de: hoje.toISOString().slice(0, 10), ate: hoje.toISOString().slice(0, 10) });

@@ -78,22 +78,23 @@ describe("relatórios reais exportados", () => {
     const shift = await abrirExpediente(prisma, { userId: u.id, businessDate: HOJE, openingCashCents: 5000, evidenceId: await foto(u.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id] });
     const rota = await criarRota(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id });
     await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, routeId: rota.id, neighborhoodId: farol.id, source: "IFOOD", evidenceId: await foto(u.id, "COMANDA"), orderNumber: "3085", customerName: "Maria", ifoodFeeCents: 900 });
-    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 10, siteFeesCents: 12300, siteReportEvidenceId: await foto(u.id, "RELATORIO_SITE"), reportedCents: 13500, divergenceReason: "Motoboy contou outra entrega" });
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 10, siteFeesCents: 12300, siteReportEvidenceId: await foto(u.id, "RELATORIO_SITE"), reportedCents: 15500, divergenceReason: "Motoboy contou outra entrega" });
 
     const rel = docRelatorioMotoboy(await relatorioMotoboy(prisma, { motoboyId: ze.id, de: HOJE, ate: HOJE, comPagamentos: true }));
     const t = paraTexto(rel);
     expect(t).toContain("Relatório do motoboy: Zé");
-    expect(t).toContain("TOTAL que o motoboy fez: R$ 131,00"); // 123 do site + 8 do iFood
+    expect(t).toContain("TOTAL que o motoboy fez: R$ 151,00"); // 123 do site + 8 do iFood + 20 de combustível
+    expect(t).toContain("Ajuda de combustível (1 dia(s) trabalhado(s) x R$ 20,00): R$ 20,00");
     expect(t).toContain("#3085");
     expect(t).toContain("Divergência no valor informado");
 
     const analise = docAnalisePeriodo(await analisarPeriodo(prisma, HOJE, HOJE), await analisarErros(prisma, HOJE, HOJE));
-    expect(paraTexto(analise)).toContain("TOTAL pros motoboys: R$ 131,00");
+    expect(paraTexto(analise)).toContain("TOTAL pros motoboys: R$ 151,00");
     const dia = docFechamentoDia(await resumoGeral(prisma, shift.id), "2026-12-01");
     expect(paraTexto(dia)).toContain("Dia 01/12/2026");
     const { de, ate } = periodoDoCiclo("PERSONALIZADO", HOJE, { de: HOJE, ate: HOJE });
     const pg = docPagamentos(await resumoPagamentos(prisma, de, ate));
-    expect(paraTexto(pg)).toContain("A PAGAR (saldo): R$ 131,00");
+    expect(paraTexto(pg)).toContain("A PAGAR (saldo): R$ 151,00");
 
     for (const d of [rel, analise, dia, pg]) {
       expect(Buffer.from((await paraPdf(d)).slice(0, 4)).toString()).toBe("%PDF");

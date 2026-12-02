@@ -5,10 +5,11 @@ import { naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { analisarErros, analisarPeriodo } from "@/lib/delivery-analises";
 import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
-import { resumoGeral } from "@/lib/delivery-fechamento";
+import { resumoDetalhadoDoDia } from "@/lib/delivery-resumo-dia";
+import { docResumoDia } from "@/lib/exportacao-resumo-dia";
 import { reclamacoesDoPeriodo } from "@/lib/delivery-reclamacoes";
 import { periodoDoCiclo, resumoPagamentos, type Ciclo } from "@/lib/delivery-pagamentos";
-import { docAnalisePeriodo, docFechamentoDia, docPagamentos, docRelatorioMotoboy } from "@/lib/exportacao-relatorios";
+import { docAnalisePeriodo, docPagamentos, docRelatorioMotoboy } from "@/lib/exportacao-relatorios";
 import { paraExcel, paraPdf, paraTexto, type Documento } from "@/lib/exportacao";
 import { idsDeFotos, limitarFotos, prepararFotos } from "@/lib/exportacao-fotos";
 
@@ -48,9 +49,10 @@ export async function GET(req: Request) {
       const [a, e] = await Promise.all([analisarPeriodo(prisma, de, ate), analisarErros(prisma, de, ate)]);
       doc = docAnalisePeriodo(a, e, await reclamacoesDoPeriodo(prisma, de, ate));
     } else if (relatorio === "dia") {
-      const shift = await prisma.deliveryShift.findUnique({ where: { businessDate: hoje } });
-      if (!shift) return erro(409, "Não há expediente hoje.", "SEM_EXPEDIENTE");
-      doc = docFechamentoDia(await resumoGeral(prisma, shift.id), hoje.toISOString().slice(0, 10));
+      // Resumo completo de um dia (hoje, ou o dia escolhido em ?data=AAAA-MM-DD).
+      const shift = await prisma.deliveryShift.findUnique({ where: { businessDate: dia(q.get("data")) ?? hoje } });
+      if (!shift) return erro(409, "Não há expediente nesse dia.", "SEM_EXPEDIENTE");
+      doc = docResumoDia(await resumoDetalhadoDoDia(prisma, shift.id));
     } else if (relatorio === "pagamentos") {
       if (!gerente) return erro(403, "Esse relatório é da Administração e do responsável pelo setor.", "ACESSO_NAO_AUTORIZADO");
       const ciclo = CICLOS.includes(q.get("ciclo") as Ciclo) ? (q.get("ciclo") as Ciclo) : "SEMANA";

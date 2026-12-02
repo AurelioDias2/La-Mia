@@ -24,15 +24,19 @@ export function PhotoCapture({
   kind,
   label,
   onChange,
+  permitirGaleria = false,
 }: {
   kind: "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "CAIXA_FECHAMENTO" | "COMANDA" | "COMANDA_REENVIO" | "RETORNO" | "TAXA_EXTRA" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA" | "PAGAMENTO_MOTOBOY" | "RECLAMACAO";
   label: string;
   /** Recebe o id da foto já guardada no servidor (ou null se removida/falhou). */
   onChange: (evidenceId: string | null) => void;
+  /** Só a Administração: foto que chegou por WhatsApp (ex: extrato da maquininha de quem já foi pra casa) pode vir da galeria. */
+  permitirGaleria?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const galeriaRef = useRef<HTMLInputElement>(null);
-  const galeria = ACEITA_GALERIA.includes(kind);
+  const galeria = permitirGaleria || ACEITA_GALERIA.includes(kind);
+  const ehPrint = ACEITA_GALERIA.includes(kind);
   const [estado, setEstado] = useState<"vazio" | "enviando" | "ok" | "erro">("vazio");
   const [previa, setPrevia] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -75,7 +79,7 @@ export function PhotoCapture({
       {galeria ? (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => galeriaRef.current?.click()} disabled={estado === "enviando"} className="btn-primary">
-            {estado === "enviando" ? "Enviando…" : estado === "ok" ? "Trocar print" : "Anexar print da galeria"}
+            {estado === "enviando" ? "Enviando…" : estado === "ok" ? (ehPrint ? "Trocar print" : "Trocar foto") : ehPrint ? "Anexar print da galeria" : "Anexar da galeria"}
           </button>
           <button type="button" onClick={() => inputRef.current?.click()} disabled={estado === "enviando"} className="btn-secondary">Tirar foto</button>
         </div>

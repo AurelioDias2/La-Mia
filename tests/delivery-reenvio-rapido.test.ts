@@ -113,6 +113,6 @@ describe("reenvio rápido (botão na própria entrega)", () => {
     const op = (await operacaoDeHoje(prisma, c.hoje)) as any;
     expect(op.caixa).toMatchObject({ aberturaCents: 5000, fechado: false });
     const beto = op.motoboys.find((m: any) => m.nome === "Beto");
-    expect(beto).toMatchObject({ fechado: false, ifoodCents: 800, totalCents: 800 });
+    expect(beto).toMatchObject({ fechado: false, ifoodCents: 800, ajudaCombustivelCents: 2000, totalCents: 2800 });
   });
 });

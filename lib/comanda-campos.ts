@@ -25,6 +25,10 @@ export function rotuloMotivo(codigo: string): string {
     const dif = digitado - foto;
     return `Valor informado ${formatBRL(digitado)} diverge da foto (${formatBRL(foto)}): ${formatBRL(Math.abs(dif))} a ${dif > 0 ? "mais" : "menos"}`;
   }
+  if (codigo.startsWith("VALOR_ALTERADO_ADM:")) {
+    const [, antes, depois] = codigo.split(":").map(Number);
+    return `Valor alterado pela Administração: ${antes < 0 ? "sem valor" : formatBRL(antes)} → ${formatBRL(depois)}`;
+  }
   const [base, detalhe] = codigo.split(":");
   if (detalhe && base === "QUANTIDADE_MAIOR_QUE_NA_COMANDA") return `Quantidade informada de "${detalhe}" é maior que a da comanda`;
   if (detalhe && base === "PRECO_NAO_INFORMADO") return `Sem valor unitário de "${detalhe}"`;

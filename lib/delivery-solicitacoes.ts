@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
-import { cancelarPedido } from "@/lib/delivery-pedidos";
+import { cancelarPedido, alterarValorEntrega } from "@/lib/delivery-pedidos";
 import { estornarMovimento } from "@/lib/delivery-caixa";
 import { cancelarReenvio, cancelarRetorno, cancelarTaxaExtra } from "@/lib/delivery-ocorrencias";
 import { cancelarReclamacao } from "@/lib/delivery-reclamacoes";
@@ -13,6 +13,7 @@ type Tx = PrismaClient | Prisma.TransactionClient;
 
 export const TIPOS_SOLICITACAO = {
   CANCELAR_PEDIDO: { alvo: "DeliveryOrder", rotulo: "Cancelar entrega" },
+  ALTERAR_TAXA: { alvo: "DeliveryOrder", rotulo: "Alterar valor da entrega" },
   ESTORNAR_MOVIMENTO: { alvo: "CashMovement", rotulo: "Estornar lançamento do caixa" },
   CANCELAR_REENVIO: { alvo: "WrongOrderIncident", rotulo: "Cancelar pedido errado/reenvio" },
   CANCELAR_RETORNO: { alvo: "MotoboyReturn", rotulo: "Cancelar retorno" },
@@ -31,7 +32,8 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
     return m ? m.nickname || m.fullName : "—";
   };
   switch (kind) {
-    case "CANCELAR_PEDIDO": {
+    case "CANCELAR_PEDIDO":
+    case "ALTERAR_TAXA": {
       const o = await tx.deliveryOrder.findUnique({ where: { id } });
       if (!o) throw naoAchou();
       if (o.status !== "ATIVO") throw jaFoi();
@@ -73,7 +75,7 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
 }
 
 /** Qualquer pessoa com acesso ao Delivery pede; quem decide é só a Administração. */
-export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null }) {
+export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null }) {
   if (!(p.kind in TIPOS_SOLICITACAO)) throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
   const message = p.message.trim();
   if (message.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o que está errado (mínimo de 5 letras).");
@@ -91,8 +93,19 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
     if (ja) throw new RegraDeliveryError("SOLICITACAO_JA_ENVIADA", "Já existe um pedido de correção pendente pra esse lançamento. Aguarde a Administração.");
   }
 
+  // Pedido de mudança de valor: guarda o valor lançado agora, o que o motoboy diz que é, e a foto da entrega pra Administração conferir.
+  let extra: { currentCents?: number | null; requestedCents?: number | null; evidenceId?: string | null } = {};
+  if (p.kind === "ALTERAR_TAXA") {
+    const o = await tx.deliveryOrder.findUnique({ where: { id: targetId } });
+    if (!o || o.status !== "ATIVO") throw new RegraDeliveryError("NAO_ENCONTRADO", "Entrega não encontrada ou já cancelada.");
+    if (p.requestedCents == null || !Number.isInteger(p.requestedCents) || p.requestedCents < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Digite o valor que o motoboy diz que é.");
+    if (p.requestedCents === o.internalFeeCents) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor lançado.");
+    extra = { currentCents: o.internalFeeCents, requestedCents: p.requestedCents, evidenceId: o.evidenceId };
+    summary = `${summary} · o motoboy diz que o valor certo é ${formatBRL(p.requestedCents)}`;
+  }
+
   const s = await tx.deliveryChangeRequest.create({
-    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId },
+    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId, ...extra },
   });
   await logAudit(tx, { actorId: p.userId, action: "DELIVERY_CHANGE_REQUESTED", targetType: "DeliveryChangeRequest", targetId: s.id, metadata: { kind: p.kind, alvo: targetId } });
   return s;
@@ -115,6 +128,10 @@ export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: stri
     const dados = { userId: p.adminId, reason: motivo };
     switch (s.kind as TipoSolicitacao) {
       case "CANCELAR_PEDIDO": await cancelarPedido(tx, { ...dados, orderId: s.targetId }); break;
+      case "ALTERAR_TAXA":
+        if (s.requestedCents == null) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o valor novo.");
+        await alterarValorEntrega(tx, { userId: p.adminId, orderId: s.targetId, valueCents: s.requestedCents, reason: motivo });
+        break;
       case "ESTORNAR_MOVIMENTO": await estornarMovimento(tx, { ...dados, movementId: s.targetId }); break;
       case "CANCELAR_REENVIO": await cancelarReenvio(tx, { ...dados, id: s.targetId }); break;
       case "CANCELAR_RETORNO": await cancelarRetorno(tx, { ...dados, id: s.targetId }); break;

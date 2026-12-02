@@ -2,10 +2,11 @@
 
 import { pedirTexto, confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
+import { formatBRL } from "@/lib/money";
 
 type Sol = {
   id: string; rotulo: string; summary: string; message: string; status: "PENDENTE" | "APROVADA" | "RECUSADA";
-  solicitante: string; createdAt: string; resolvedAt: string | null; resolutionNote: string | null; resolvidoPor: string | null;
+  solicitante: string; kind: string; currentCents: number | null; requestedCents: number | null; evidenceId: string | null; createdAt: string; resolvedAt: string | null; resolutionNote: string | null; resolvidoPor: string | null;
 };
 
 const quando = (d: string) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -31,7 +32,7 @@ export default function SolicitacoesPage() {
     if (decisao === "RECUSAR") {
       note = await pedirTexto("Por que está recusando? (a pessoa vai ver)") ?? "";
       if (!note.trim()) return;
-    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}\n\nO lançamento continua guardado, marcado como cancelado/estornado.`)) return;
+    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}${s.kind === "ALTERAR_TAXA" ? `\n\nO valor muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "sem valor"} para ${formatBRL(s.requestedCents ?? 0)}. O valor antigo fica no histórico.` : "\n\nO lançamento continua guardado, marcado como cancelado/estornado."}`)) return;
     const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note }) });
     if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
     load();
@@ -79,11 +80,18 @@ export default function SolicitacoesPage() {
           <div key={s.id} className="card space-y-1">
             <p className="text-sm font-semibold text-carvao-900">{s.rotulo}</p>
             <p className="text-xs text-carvao-700">{s.summary}</p>
+            {s.kind === "ALTERAR_TAXA" && (
+              <div className="grid grid-cols-2 gap-2 text-center text-sm">
+                <div className="rounded-card bg-crosta-50 p-2"><p className="text-[11px] text-carvao-500">Valor lançado</p><p className="font-semibold text-carvao-900">{s.currentCents != null ? formatBRL(s.currentCents) : "—"}</p></div>
+                <div className="rounded-card bg-oliva-500/10 p-2"><p className="text-[11px] text-carvao-500">O motoboy diz que é</p><p className="font-semibold text-oliva-500">{formatBRL(s.requestedCents ?? 0)}</p></div>
+              </div>
+            )}
+            {s.evidenceId && <a href={`/api/delivery/evidence/${s.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 underline">Ver a foto da entrega</a>}
             <p className="rounded-card bg-crosta-50 p-2 text-sm text-carvao-900">“{s.message}”</p>
             <p className="text-xs text-carvao-500">{s.solicitante} · {quando(s.createdAt)}</p>
             {admin && (
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : "Aprovar e executar"}</button>
+                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : s.kind === "ALTERAR_TAXA" ? "Aprovar e mudar o valor" : "Aprovar e executar"}</button>
                 <button onClick={() => decidir(s, "RECUSAR")} className="btn-secondary text-sm">Recusar</button>
               </div>
             )}

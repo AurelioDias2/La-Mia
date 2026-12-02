@@ -80,5 +80,13 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 - Análises passam a incluir o site próprio dos fechamentos.
 - **Fica pra depois:** relatório diário da maquininha com leitura por IA.
 
+## Ajustes da Administração (dezembro)
+- **Ajuda de combustível:** R$ 20,00 por motoboy por dia trabalhado (valor fixo em `lib/delivery-regras.ts`). Entra no total do dia, fica congelada no fechamento (`fuelAidCents`) e aparece no relatório do motoboy, nas Análises, nos pagamentos e nos resumos.
+- **Extrato da maquininha depois do fechamento:** só a Administração anexa/troca (foto pode vir da galeria), mesmo com o dia encerrado; botão no Fechamento e na tela "Dias enviados". A troca guarda o anterior no histórico.
+- **Aprovar todas as entregas:** botão da Administração (Fechamento e Entregas) aprova de uma vez as pendentes do dia; fica registrado em lote.
+- **Alterar o valor da entrega:** só a Administração; guarda valor antigo/novo e o motivo, marca como conferida e, se o motoboy já foi fechado, refaz o total dele (a diferença vira divergência).
+- **Pedido da equipe para alterar a taxa:** "Pedir alterar valor" na entrega (valor que o motoboy diz + explicação). A Administração vê o valor lançado, o valor pedido e a foto da entrega em Solicitações; aprovar muda o valor, recusar exige motivo.
+- **Resumo completo do dia** (mensagem, PDF, Excel; também de dias anteriores em "Dias enviados"): resumo geral, cada motoboy com cada entrega e valor, total no iFood e no site próprio, pedidos errados (prejuízo = cookies + reenvio por outro motoboy + retornos + outras despesas), quem errou, fotos, valores para analisar, reclamações com prints, saídas do caixa fora do troco, pedidos de correção e pendências.
+
 ## Fase 6 — Administração
 Central de pendências, galeria de evidências, relatórios PDF/Excel, gráficos, checklist de expediente completo.

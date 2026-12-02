@@ -19,7 +19,8 @@ export type LinhaMotoboy = {
   reentregaCents: number;
   retornoCents: number;
   extrasCents: number;
-  totalCents: number; // site próprio + taxas internas + reentrega + retorno + extras
+  ajudaCombustivelCents: number; // ajuda de combustível dos dias fechados
+  totalCents: number; // site próprio + taxas internas + reentrega + retorno + extras + ajuda de combustível
   diferencaIfoodCents: number; // (taxa do iFood − taxa interna): só pra análise, NÃO é lucro automático
 };
 
@@ -68,7 +69,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   const linha = (id: string) => {
     let l = linhas.get(id);
     if (!l) {
-      l = { motoboyId: id, nome: nome.get(id) ?? "—", dias: 0, ifood: 0, manuais: 0, sitePropriaCents: 0, sitePropriaQtd: 0, cartaoCents: 0, taxasInternasCents: 0, taxasManuaisCents: 0, taxasManuaisQtd: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, totalCents: 0, diferencaIfoodCents: 0 };
+      l = { motoboyId: id, nome: nome.get(id) ?? "—", dias: 0, ifood: 0, manuais: 0, sitePropriaCents: 0, sitePropriaQtd: 0, cartaoCents: 0, taxasInternasCents: 0, taxasManuaisCents: 0, taxasManuaisQtd: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, ajudaCombustivelCents: 0, totalCents: 0, diferencaIfoodCents: 0 };
       linhas.set(id, l);
       dias.set(id, new Set());
     }
@@ -110,13 +111,14 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
     l.sitePropriaCents += c.siteFeesCents;
     l.sitePropriaQtd += c.siteCount;
     l.cartaoCents += c.cardTotalCents;
-    somaDia(c.shiftId, c.siteFeesCents);
+    l.ajudaCombustivelCents += c.fuelAidCents;
+    somaDia(c.shiftId, c.siteFeesCents + c.fuelAidCents);
     dias.get(c.motoboyId)!.add(c.shiftId);
   }
 
   for (const [id, l] of linhas) {
     l.dias = dias.get(id)!.size;
-    l.totalCents = l.sitePropriaCents + l.taxasInternasCents + l.reentregaCents + l.retornoCents + l.extrasCents;
+    l.totalCents = l.sitePropriaCents + l.taxasInternasCents + l.reentregaCents + l.retornoCents + l.extrasCents + l.ajudaCombustivelCents;
   }
   const lista = Array.from(linhas.values()).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const soma = (f: (l: LinhaMotoboy) => number) => lista.reduce((a, l) => a + f(l), 0);
@@ -127,7 +129,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
     porDia: shifts.map((sh) => ({ data: iso(sh.businessDate), totalCents: porDiaMap.get(sh.id) ?? 0 })).sort((a, b) => a.data.localeCompare(b.data)),
     totais: {
       sitePropriaCents: soma((l) => l.sitePropriaCents), cartaoCents: soma((l) => l.cartaoCents), taxasInternasCents: soma((l) => l.taxasInternasCents), taxasManuaisCents: soma((l) => l.taxasManuaisCents), taxasManuaisQtd: soma((l) => l.taxasManuaisQtd),
-      reentregaCents: soma((l) => l.reentregaCents), retornoCents: soma((l) => l.retornoCents), extrasCents: soma((l) => l.extrasCents), totalCents: soma((l) => l.totalCents),
+      reentregaCents: soma((l) => l.reentregaCents), retornoCents: soma((l) => l.retornoCents), extrasCents: soma((l) => l.extrasCents), ajudaCombustivelCents: soma((l) => l.ajudaCombustivelCents), totalCents: soma((l) => l.totalCents),
       diferencaIfoodCents: soma((l) => l.diferencaIfoodCents),
     },
   };

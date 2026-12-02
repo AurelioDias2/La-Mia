@@ -64,7 +64,7 @@ export async function operacaoDeHoje(tx: Tx, hoje: Date = dataDoExpediente()) {
     motoboys.push({
       motoboyId: sm.motoboyId, nome: nome.get(sm.motoboyId)!, fechado: !!c,
       consumerQtd: c?.siteCount ?? 0, consumerCents: site, ifoodCents: calc.ifoodFeesCents + calc.manualFeesCents, ifoodQtd: calc.ifoodCount + calc.manualCount,
-      reenviosCents: calc.reentregaCents, retornosCents: calc.retornoCents, extrasCents: calc.extrasCents, totalCents: totalCalculado(calc, site),
+      reenviosCents: calc.reentregaCents, retornosCents: calc.retornoCents, extrasCents: calc.extrasCents, ajudaCombustivelCents: c ? c.fuelAidCents : calc.ajudaCombustivelCents, totalCents: totalCalculado(calc, site, c ? c.fuelAidCents : calc.ajudaCombustivelCents),
       informadoCents: c?.reportedCents ?? null, divergenciaCents: c?.divergenceCents ?? null, motivo: c?.divergenceReason ?? null,
       cartaoCents: c?.cardTotalCents ?? 0, dinheiroEntregueCents: c?.cashHandedCents ?? 0,
       fotoConsumer: c?.siteReportEvidenceId ?? null, fotoExtrato: c?.cardReportEvidenceId ?? null, fotoDinheiro: c?.cashMovementId ? evDinheiro.get(c.cashMovementId) ?? null : null,

@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { prisma, resetDb } from "./db";
+import { criarDiretor } from "./helpers";
+import { salvarEvidencia } from "../lib/storage";
+import { abrirExpediente } from "../lib/delivery-shift";
+import { criarBairro, criarMotoboy } from "../lib/delivery-cadastros";
+import { alterarValorEntrega, aprovarTodosPedidos, cancelarPedido, registrarPedido } from "../lib/delivery-pedidos";
+import { anexarExtratoMaquininha, calcularMotoboyDoExpediente, encerrarExpediente, fecharMotoboy, listarDias } from "../lib/delivery-fechamento";
+import { fecharCaixa } from "../lib/delivery-caixa";
+import { criarSolicitacao, listarSolicitacoes, resolverSolicitacao } from "../lib/delivery-solicitacoes";
+import { analisarPeriodo } from "../lib/delivery-analises";
+import { relatorioMotoboy } from "../lib/delivery-relatorio-motoboy";
+import { rotuloMotivo } from "../lib/comanda-campos";
+import { AJUDA_COMBUSTIVEL_CENTS } from "../lib/delivery-regras";
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
+let n = 0;
+const HOJE = new Date(Date.UTC(2026, 11, 1));
+type K = "COMANDA" | "CAIXA_ABERTURA" | "CAIXA_FECHAMENTO" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA";
+const foto = async (u: string, kind: K) => (await salvarEvidencia(prisma, { kind, data: Buffer.concat([JPEG, Buffer.from(String(++n))]), uploadedById: u })).id;
+
+async function cenario() {
+  const adm = await criarDiretor();
+  const atendente = await criarDiretor();
+  const ze = await criarMotoboy(prisma, adm.id, { fullName: "Zé", modality: "FIXO" });
+  const beto = await criarMotoboy(prisma, adm.id, { fullName: "Beto", modality: "FIXO" });
+  const farol = await criarBairro(prisma, adm.id, { name: "Ponta do Farol", aliases: [], internalFeeCents: 800 });
+  const shift = await abrirExpediente(prisma, { userId: atendente.id, businessDate: HOJE, openingCashCents: 5000, evidenceId: await foto(atendente.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id, beto.id] });
+  const pedir = async (motoboyId: string, typedFeeCents: number | null, numero: string) =>
+    registrarPedido(prisma, { userId: atendente.id, shiftId: shift.id, motoboyId, neighborhoodId: farol.id, source: "IFOOD", evidenceId: await foto(atendente.id, "COMANDA"), orderNumber: numero, customerName: "Maria", typedFeeCents });
+  return { adm, atendente, ze, beto, farol, shift, pedir };
+}
+
+const fechar = (c: Awaited<ReturnType<typeof cenario>>, motoboyId: string, reportedCents: number, extra: Record<string, unknown> = {}) =>
+  fecharMotoboy(prisma, { userId: c.atendente.id, shiftId: c.shift.id, motoboyId, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents, ...extra } as any);
+
+describe("ajuda de combustível (R$ 20 por dia trabalhado)", () => {
+  beforeEach(resetDb);
+
+  it("entra no total de quem trabalhou, congela no fechamento e não entra pra quem não trabalhou", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, null, "1");
+    expect(AJUDA_COMBUSTIVEL_CENTS).toBe(2000);
+    expect((await calcularMotoboyDoExpediente(prisma, c.shift.id, c.ze.id)).ajudaCombustivelCents).toBe(2000);
+    expect((await calcularMotoboyDoExpediente(prisma, c.shift.id, c.beto.id)).ajudaCombustivelCents).toBe(0);
+
+    const f = await fechar(c, c.ze.id, 800 + 2000);
+    expect(f).toMatchObject({ fuelAidCents: 2000, calculatedCents: 2800, divergenceCents: 0 });
+    // quem só fez entregas do site próprio também trabalhou
+    const fb = await fechar(c, c.beto.id, 3000 + 2000, { siteCount: 2, siteFeesCents: 3000, semEntregasSite: false, siteReportEvidenceId: await foto(c.atendente.id, "RELATORIO_SITE") });
+    expect(fb).toMatchObject({ fuelAidCents: 2000, calculatedCents: 5000 });
+
+    const rel = await relatorioMotoboy(prisma, { motoboyId: c.ze.id, de: HOJE, ate: HOJE, comPagamentos: false });
+    expect(rel.totais).toMatchObject({ ajudaCombustivelCents: 2000, diasTrabalhados: 1, totalCents: 2800 });
+    const a = await analisarPeriodo(prisma, HOJE, HOJE);
+    expect(a.motoboys.find((m) => m.nome === "Zé")).toMatchObject({ ajudaCombustivelCents: 2000, totalCents: 2800 });
+    expect(a.totais.ajudaCombustivelCents).toBe(4000);
+  });
+});
+
+describe("aprovar todas as entregas", () => {
+  beforeEach(resetDb);
+
+  it("aprova de uma vez as pendentes, registra e não repete", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, 1000, "1"); // diferente da tabela → pendente
+    await c.pedir(c.beto.id, 900, "2");
+    await c.pedir(c.ze.id, null, "3"); // sem leitura da foto (IA) também espera conferência
+    const r = await aprovarTodosPedidos(prisma, { userId: c.adm.id, shiftId: c.shift.id });
+    expect(r.aprovados).toBe(3);
+    expect(await prisma.deliveryOrder.count({ where: { shiftId: c.shift.id, reviewStatus: "PENDENTE" } })).toBe(0);
+    expect(await prisma.deliveryOrder.count({ where: { shiftId: c.shift.id, reviewStatus: "APROVADO", reviewedById: c.adm.id } })).toBe(3);
+    await expect(aprovarTodosPedidos(prisma, { userId: c.adm.id, shiftId: c.shift.id })).rejects.toMatchObject({ codigo: "SEM_PENDENCIA" });
+    expect(await prisma.auditLog.count({ where: { action: "DELIVERY_ORDERS_APPROVED_ALL" } })).toBe(1);
+  });
+});
+
+describe("alterar o valor da entrega (Administração)", () => {
+  beforeEach(resetDb);
+
+  it("muda o valor, marca como conferida e guarda o antigo no histórico", async () => {
+    const c = await cenario();
+    const p = await c.pedir(c.ze.id, 1000, "1");
+    const up = await alterarValorEntrega(prisma, { userId: c.adm.id, orderId: p.id, valueCents: 1200, reason: "Motoboy mostrou na foto" });
+    expect(up).toMatchObject({ internalFeeCents: 1200, reviewStatus: "APROVADO", feeProvisional: false });
+    expect(up.reviewReasons.map(rotuloMotivo).join(" ").replace(/\u00a0/g, " ")).toContain("R$ 10,00 → R$ 12,00");
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "DELIVERY_ORDER_FEE_CHANGED", targetId: p.id } });
+    expect(log.metadata).toMatchObject({ antesCents: 1000, depoisCents: 1200 });
+    await expect(alterarValorEntrega(prisma, { userId: c.adm.id, orderId: p.id, valueCents: 1200 })).rejects.toMatchObject({ codigo: "SEM_MUDANCA" });
+    await expect(alterarValorEntrega(prisma, { userId: c.adm.id, orderId: p.id, valueCents: -5 })).rejects.toMatchObject({ codigo: "VALOR_INVALIDO" });
+    await cancelarPedido(prisma, { userId: c.adm.id, orderId: p.id, reason: "lançado por engano" });
+    await expect(alterarValorEntrega(prisma, { userId: c.adm.id, orderId: p.id, valueCents: 900 })).rejects.toMatchObject({ codigo: "JA_CANCELADO" });
+  });
+
+  it("se o motoboy já foi fechado, o total congelado é refeito e a diferença aparece na divergência", async () => {
+    const c = await cenario();
+    const p = await c.pedir(c.ze.id, 1000, "1");
+    const f = await fechar(c, c.ze.id, 1000 + 2000);
+    expect(f.divergenceCents).toBe(0);
+    await alterarValorEntrega(prisma, { userId: c.adm.id, orderId: p.id, valueCents: 1500 });
+    const depois = await prisma.motoboyClosing.findUniqueOrThrow({ where: { id: f.id } });
+    expect(depois).toMatchObject({ ifoodFeesCents: 1500, calculatedCents: 3500, reportedCents: 3000, divergenceCents: -500, fuelAidCents: 2000 });
+    expect(depois.divergenceReason).toContain("alterado pela Administração");
+  });
+});
+
+describe("pedido da equipe para alterar a taxa", () => {
+  beforeEach(resetDb);
+
+  it("guarda o valor lançado, o que o motoboy diz e a foto; aprovar muda o valor; recusar não mexe", async () => {
+    const c = await cenario();
+    const p = await c.pedir(c.ze.id, 800, "1");
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ALTERAR_TAXA", targetId: p.id, message: "O motoboy disse outro valor" })).rejects.toMatchObject({ codigo: "VALOR_INVALIDO" });
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ALTERAR_TAXA", targetId: p.id, message: "O motoboy disse outro valor", requestedCents: 800 })).rejects.toMatchObject({ codigo: "SEM_MUDANCA" });
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ALTERAR_TAXA", targetId: p.id, message: "O motoboy disse que a taxa é 10", requestedCents: 1000 });
+    expect(s).toMatchObject({ currentCents: 800, requestedCents: 1000, evidenceId: p.evidenceId });
+    expect(s.summary.replace(/\u00a0/g, " ")).toContain("o motoboy diz que o valor certo é R$ 10,00");
+    const lista = await listarSolicitacoes(prisma, { somentePendentes: true });
+    expect(lista[0]).toMatchObject({ rotulo: "Alterar valor da entrega", currentCents: 800, requestedCents: 1000 });
+
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "RECUSAR", note: "Conferi a foto: o valor está certo" });
+    expect((await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: p.id } })).internalFeeCents).toBe(800);
+
+    const s2 = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ALTERAR_TAXA", targetId: p.id, message: "Ele mostrou o app: é 10", requestedCents: 1000 });
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s2.id, decisao: "APROVAR" });
+    expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ internalFeeCents: 1000, reviewStatus: "APROVADO" });
+    expect((await prisma.deliveryChangeRequest.findUniqueOrThrow({ where: { id: s2.id } })).status).toBe("APROVADA");
+  });
+
+  it("se a entrega já foi cancelada, a aprovação falha e o pedido continua pendente", async () => {
+    const c = await cenario();
+    const p = await c.pedir(c.ze.id, 800, "1");
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ALTERAR_TAXA", targetId: p.id, message: "Valor certo é outro", requestedCents: 1000 });
+    await cancelarPedido(prisma, { userId: c.adm.id, orderId: p.id, reason: "lançado em duplicidade" });
+    await expect(resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "APROVAR" })).rejects.toMatchObject({ codigo: "JA_CANCELADO" });
+    expect((await prisma.deliveryChangeRequest.findUniqueOrThrow({ where: { id: s.id } })).status).toBe("PENDENTE");
+  });
+});
+
+describe("anexar o extrato da maquininha depois do fechamento", () => {
+  beforeEach(resetDb);
+
+  it("a Administração anexa a foto e o total depois, mesmo com o dia encerrado; fica no histórico e nas Análises", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, null, "1");
+    const f = await fechar(c, c.ze.id, 800 + 2000); // foi pra casa: sem extrato ainda
+    expect(f.cardReportEvidenceId).toBeNull();
+    await fecharCaixa(prisma, { userId: c.atendente.id, shiftId: c.shift.id, countedCents: 5000, evidenceId: await foto(c.atendente.id, "CAIXA_FECHAMENTO") });
+    await encerrarExpediente(prisma, { userId: c.atendente.id, shiftId: c.shift.id, confirmarPendencias: true, note: "Beto não trabalhou, extrato do Zé chega depois" });
+
+    // foto de outro tipo ou sem valor: recusa
+    await expect(anexarExtratoMaquininha(prisma, { userId: c.adm.id, closingId: f.id, cardTotalCents: 15000, evidenceId: await foto(c.adm.id, "COMANDA") })).rejects.toMatchObject({ codigo: "FOTO_INVALIDA" });
+    await expect(anexarExtratoMaquininha(prisma, { userId: c.adm.id, closingId: f.id, cardTotalCents: 0, evidenceId: await foto(c.adm.id, "EXTRATO_MAQUININHA") })).rejects.toMatchObject({ codigo: "VALOR_INVALIDO" });
+
+    const evId = await foto(c.adm.id, "EXTRATO_MAQUININHA");
+    const up = await anexarExtratoMaquininha(prisma, { userId: c.adm.id, closingId: f.id, cardTotalCents: 15000, evidenceId: evId });
+    expect(up).toMatchObject({ cardTotalCents: 15000, cardReportEvidenceId: evId, calculatedCents: 2800 }); // não muda o que o motoboy ganha
+    expect((await analisarPeriodo(prisma, HOJE, HOJE)).totais.cartaoCents).toBe(15000);
+    const dias = await listarDias(prisma);
+    expect(dias[0].fechamentos).toEqual([expect.objectContaining({ id: f.id, motoboy: "Zé", cartaoCents: 15000, temExtrato: true })]);
+
+    // troca: a anterior fica registrada
+    const ev2 = await foto(c.adm.id, "EXTRATO_MAQUININHA");
+    await anexarExtratoMaquininha(prisma, { userId: c.adm.id, closingId: f.id, cardTotalCents: 16000, evidenceId: ev2 });
+    const logs = await prisma.auditLog.findMany({ where: { action: "MOTOBOY_CARD_REPORT_ATTACHED", targetId: f.id }, orderBy: { createdAt: "asc" } });
+    expect(logs).toHaveLength(2);
+    expect(logs[1].metadata).toMatchObject({ anteriorCents: 15000, fotoAnterior: evId });
+  });
+});

@@ -3,10 +3,13 @@
 import { pedirTexto, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
+import { AnexarExtrato } from "@/components/AnexarExtrato";
+import { ExportarBotoes } from "@/components/ExportarBotoes";
 
 type Dia = {
   id: string; data: string; status: "ABERTO" | "PENDENTE" | "FECHADO"; abertoPor: string; encerradoPor: string | null; encerradoEm: string | null; nota: string | null; pendencias: string[];
   caixa: { contadoCents: number; divergenciaCents: number; motivo: string | null } | null; totalMotoboysCents: number;
+  fechamentos: { id: string; motoboy: string; cartaoCents: number; temExtrato: boolean; extratoEvidenceId: string | null }[];
 };
 const br = (iso: string) => iso.split("-").reverse().join("/");
 const ROTULO = { ABERTO: "Em andamento", PENDENTE: "Enviado com pendências", FECHADO: "Enviado" } as const;
@@ -53,6 +56,19 @@ export default function DiasPage() {
           {d.caixa && d.caixa.divergenciaCents !== 0 && <p className="text-xs font-semibold text-vinho-500">Divergência no caixa: {formatBRL(d.caixa.divergenciaCents)} — {d.caixa.motivo}</p>}
           {d.pendencias.length > 0 && <ul className="list-disc pl-4 text-xs text-crosta-600">{d.pendencias.map((p) => <li key={p}>{p}</li>)}</ul>}
           {d.nota && <p className="text-xs text-carvao-700">“{d.nota}”</p>}
+          <ExportarBotoes params={{ relatorio: "dia", data: d.data }} rotulo="Resumo completo desse dia (mensagem, PDF ou Excel)" />
+          {nivel === "ADMIN" && d.fechamentos.length > 0 && (
+            <div className="space-y-2 border-t border-carvao-100 pt-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Extrato da maquininha</p>
+              {d.fechamentos.map((f) => (
+                <div key={f.id} className="space-y-1">
+                  <p className="flex justify-between text-sm"><span>{f.motoboy}</span><span className={f.temExtrato ? "text-oliva-500" : "text-crosta-600"}>{f.temExtrato ? `${formatBRL(f.cartaoCents)} · com foto` : "sem extrato"}</span></p>
+                  {f.extratoEvidenceId && <a href={`/api/delivery/evidence/${f.extratoEvidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 underline">Ver extrato</a>}
+                  <AnexarExtrato closingId={f.id} nome={f.motoboy} cartaoCents={f.cartaoCents} temExtrato={f.temExtrato} onDone={load} />
+                </div>
+              ))}
+            </div>
+          )}
           {nivel === "ADMIN" && d.status !== "ABERTO" && <button onClick={() => reabrir(d)} className="text-xs font-semibold text-vinho-500 hover:underline">Reabrir esse dia</button>}
         </div>
       ))}

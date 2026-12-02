@@ -49,6 +49,7 @@ export function docRelatorioMotoboy(r: Rel): Documento {
       { rotulo: `Site próprio (${t.siteQtd} entregas)`, valor: { c: t.siteCents } },
       { rotulo: "Reentregas + retornos", valor: { c: t.reentregaCents + t.retornoCents } },
       { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
+      { rotulo: `Ajuda de combustível (${t.diasTrabalhados} dia(s) trabalhado(s) x R$ 20,00)`, valor: { c: t.ajudaCombustivelCents } },
       { rotulo: "TOTAL que o motoboy fez", valor: { c: t.totalCents }, destaque: true },
       { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
     ],
@@ -123,6 +124,7 @@ export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (Reclamacao
         { rotulo: "Reentregas", valor: { c: t.reentregaCents } },
         { rotulo: "Retornos", valor: { c: t.retornoCents } },
         { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
+        { rotulo: "Ajuda de combustível (dias fechados)", valor: { c: t.ajudaCombustivelCents } },
         { rotulo: "TOTAL pros motoboys", valor: { c: t.totalCents }, destaque: true },
         { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
         { rotulo: `Taxas digitadas na mão (${t.taxasManuaisQtd})`, valor: { c: t.taxasManuaisCents } },
@@ -133,8 +135,8 @@ export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (Reclamacao
   if (a.porDia.length > 1) secoes.push({ tipo: "barras", titulo: "Total por dia", barras: a.porDia.map((d) => ({ rotulo: br(d.data), centavos: d.totalCents })) });
   secoes.push({
     tipo: "tabela", titulo: "Por motoboy",
-    colunas: [{ titulo: "Motoboy", peso: 2 }, { titulo: "Dias", peso: 0.6 }, { titulo: "iFood", peso: 0.7 }, { titulo: "Manuais", peso: 0.8 }, { titulo: "Site", peso: 1.1, dinheiro: true }, { titulo: "Taxas", peso: 1.1, dinheiro: true }, { titulo: "Reent.+ret.", peso: 1.2, dinheiro: true }, { titulo: "Extras", peso: 1, dinheiro: true }, { titulo: "TOTAL", peso: 1.2, dinheiro: true }],
-    linhas: a.motoboys.map((m) => [m.nome, m.dias, m.ifood, m.manuais, { c: m.sitePropriaCents }, { c: m.taxasInternasCents }, { c: m.reentregaCents + m.retornoCents }, { c: m.extrasCents }, { c: m.totalCents }]),
+    colunas: [{ titulo: "Motoboy", peso: 2 }, { titulo: "Dias", peso: 0.6 }, { titulo: "iFood", peso: 0.7 }, { titulo: "Manuais", peso: 0.8 }, { titulo: "Site", peso: 1.1, dinheiro: true }, { titulo: "Taxas", peso: 1.1, dinheiro: true }, { titulo: "Reent.+ret.", peso: 1.2, dinheiro: true }, { titulo: "Extras", peso: 1, dinheiro: true }, { titulo: "Combust.", peso: 1, dinheiro: true }, { titulo: "TOTAL", peso: 1.2, dinheiro: true }],
+    linhas: a.motoboys.map((m) => [m.nome, m.dias, m.ifood, m.manuais, { c: m.sitePropriaCents }, { c: m.taxasInternasCents }, { c: m.reentregaCents + m.retornoCents }, { c: m.extrasCents }, { c: m.ajudaCombustivelCents }, { c: m.totalCents }]),
   });
 
   secoes.push({
@@ -187,6 +189,7 @@ export function docFechamentoDia(g: Geral, dataISO: string): Documento {
       tipo: "linhas", titulo: "Resumo do dia",
       linhas: [
         { rotulo: "Total calculado (motoboys fechados)", valor: { c: g.totais.calculadoCents }, destaque: true },
+        { rotulo: "Ajuda de combustível (R$ 20,00 por motoboy, já no total)", valor: { c: g.totais.ajudaCombustivelCents } },
         { rotulo: "Informado pelos motoboys", valor: { c: g.totais.informadoCents } },
         { rotulo: "Divergência total", valor: { c: g.totais.divergenciaCents } },
         { rotulo: "Passado no cartão (extratos)", valor: { c: g.totais.cartaoCents } },

@@ -1,6 +1,6 @@
 "use client";
 
-import { pedirTexto } from "@/lib/dialogo";
+import { pedirTexto, confirmarAcao, avisar } from "@/lib/dialogo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PedidoForm } from "@/components/PedidoForm";
@@ -8,7 +8,7 @@ import { PedidoRapido } from "@/components/PedidoRapido";
 import { ReenvioRapidoForm } from "@/components/ReenvioRapidoForm";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
-import { pedirCorrecao } from "@/lib/pedir-correcao";
+import { pedirCorrecao, pedirAlteracaoTaxa } from "@/lib/pedir-correcao";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null };
 type Rota = { id: string; motoboyId: string; departedAt: string; returnedAt: string | null };
@@ -76,6 +76,20 @@ export default function EntregasPage() {
     await chamar(`/api/delivery/pedidos/${p.id}/aprovar`, { note: nota });
     load();
   }
+  async function aprovarTodas() {
+    if (!(await confirmarAcao(`Aprovar todas as ${dia?.resumo.pendentes ?? ""} entregas que esperam conferência?\n\nFica registrado quem aprovou.`, { botao: "Aprovar todas" }))) return;
+    const r = await chamar("/api/delivery/pedidos/aprovar-todas");
+    if (r) void avisar(`${r.aprovados} entrega(s) aprovada(s).`);
+    load();
+  }
+  async function alterarValor(p: Pedido) {
+    const novo = await pedirTexto(`Valor lançado: ${p.internalFeeCents != null ? formatBRL(p.internalFeeCents) : "sem valor"}.\n\nQual é o valor certo da entrega (R$)?`);
+    if (!novo) return;
+    const motivo = await pedirTexto("Motivo da mudança (opcional):", { opcional: true });
+    if (motivo === null) return;
+    await chamar(`/api/delivery/pedidos/${p.id}/valor`, { value: novo, reason: motivo });
+    load();
+  }
   async function retorno(r: Rota) {
     await chamar(`/api/delivery/rotas/${r.id}/retorno`);
     load();
@@ -114,6 +128,10 @@ export default function EntregasPage() {
           <div><p className="font-display text-base font-semibold text-vinho-500">{formatBRL(dia.resumo.totalInternoCents)}</p><p className="text-[11px] text-carvao-500">Taxas (motoboys)</p></div>
         </div>
       </div>
+
+      {nivel === "ADMIN" && dia.resumo.pendentes > 0 && (
+        <button onClick={aprovarTodas} className="btn-primary w-full text-sm">Aprovar todas as entregas ({dia.resumo.pendentes})</button>
+      )}
 
       <PedidoRapido motoboys={todosParaEscolher} obterRota={obterRota} onNovoMotoboy={novoMotoboy} onSalvo={load} />
       {erro && <p className="text-sm text-vinho-500">{erro}</p>}
@@ -167,6 +185,9 @@ export default function EntregasPage() {
                 ? <button onClick={() => cancelar(p)} className="text-vinho-500 hover:underline">Cancelar</button>
                 : <button onClick={() => pedirCorrecao("CANCELAR_PEDIDO", p.id, `Pedir à Administração para cancelar o pedido ${p.orderNumber ?? ""} de ${p.customerName ?? "cliente"}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}
               {nivel === "ADMIN" && p.status === "ATIVO" && p.reviewStatus === "PENDENTE" && <button onClick={() => aprovar(p)} className="text-oliva-500 hover:underline">Aprovar</button>}
+              {p.status === "ATIVO" && (nivel === "ADMIN"
+                ? <button onClick={() => alterarValor(p)} className="text-carvao-700 hover:underline">Alterar valor</button>
+                : <button onClick={() => pedirAlteracaoTaxa(p.id, `Entrega ${p.orderNumber ? `#${p.orderNumber} ` : ""}de ${p.customerName ?? "cliente"} (${p.neighborhoodRaw ?? ""}).`, p.internalFeeCents)} className="text-carvao-700 hover:underline">Pedir alterar valor</button>)}
             </div>
           </div>
         );

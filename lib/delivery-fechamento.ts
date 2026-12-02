@@ -4,6 +4,7 @@ import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo, reabrirCaixa } from "@/lib/delivery-caixa";
 import { ehSaidaExcepcional } from "@/lib/delivery-labels";
 import { reclamacoesDoExpediente } from "@/lib/delivery-reclamacoes";
+import { AJUDA_COMBUSTIVEL_CENTS, ajudaDoDia } from "@/lib/delivery-regras";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -29,6 +30,8 @@ export type CalculoMotoboy = {
   reentregaCents: number;
   retornoCents: number;
   extrasCents: number;
+  /** Ajuda de combustível do dia (já considerando só a atividade lançada; o site próprio é somado no fechamento). */
+  ajudaCombustivelCents: number;
   /** Pedidos desse motoboy no dia que ainda esperam conferência da Administração. */
   pendenciasQtd: number;
 };
@@ -62,12 +65,14 @@ export async function calcularMotoboyDoExpediente(tx: Tx, shiftId: string, motob
   }
   for (const r of retornos) retornoCents += r.amountCents;
   const extrasCents = extras.reduce((a, e) => a + e.registeredCents, 0);
+  const trabalhou = pedidos.length + incidentes.length + retornos.length + extras.length > 0;
 
-  return { ifoodCount, ifoodFeesCents, manualCount, manualFeesCents, reentregaCents, retornoCents, extrasCents, pendenciasQtd };
+  return { ifoodCount, ifoodFeesCents, manualCount, manualFeesCents, reentregaCents, retornoCents, extrasCents, ajudaCombustivelCents: ajudaDoDia(trabalhou), pendenciasQtd };
 }
 
-export const totalCalculado = (c: CalculoMotoboy, siteFeesCents: number) =>
-  siteFeesCents + c.ifoodFeesCents + c.manualFeesCents + c.reentregaCents + c.retornoCents + c.extrasCents;
+/** Total do motoboy no dia. `ajudaCents`: ajuda de combustível já definida (a do fechamento congelado); omitido = a da atividade. */
+export const totalCalculado = (c: CalculoMotoboy, siteFeesCents: number, ajudaCents: number = c.ajudaCombustivelCents) =>
+  siteFeesCents + c.ifoodFeesCents + c.manualFeesCents + c.reentregaCents + c.retornoCents + c.extrasCents + ajudaCents;
 
 /**
  * Fechamento individual do motoboy no expediente.
@@ -125,7 +130,8 @@ export async function fecharMotoboy(
   if (cartao > 0) await conferirFoto(tx, p.cardReportEvidenceId, "EXTRATO_MAQUININHA", p.userId, "A foto do extrato da maquininha é obrigatória.");
 
   const calc = await calcularMotoboyDoExpediente(tx, p.shiftId, p.motoboyId);
-  const calculatedCents = totalCalculado(calc, p.siteFeesCents);
+  const fuelAidCents = ajudaDoDia(calc.ajudaCombustivelCents > 0, p.siteCount);
+  const calculatedCents = totalCalculado(calc, p.siteFeesCents, fuelAidCents);
   const divergenceCents = p.reportedCents - calculatedCents;
   const motivo = p.divergenceReason?.trim() ?? "";
   if (divergenceCents !== 0 && motivo.length < 5) {
@@ -154,7 +160,7 @@ export async function fecharMotoboy(
       siteCount: p.siteCount, siteFeesCents: p.siteFeesCents, siteReportEvidenceId: temSite ? p.siteReportEvidenceId! : null,
       cardTotalCents: cartao, cardReportEvidenceId: cartao > 0 ? p.cardReportEvidenceId! : null,
       ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
-      reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents,
+      reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents, fuelAidCents,
       calculatedCents, reportedCents: p.reportedCents, divergenceCents, divergenceReason: motivo || null,
       cashHandedCents: cash, cashMovementId, notes: p.notes?.trim() || null, createdById: p.userId,
     },
@@ -164,6 +170,24 @@ export async function fecharMotoboy(
     metadata: { motoboyId: p.motoboyId, calculatedCents, reportedCents: p.reportedCents, divergenceCents, cashHandedCents: cash },
   });
   return fechamento;
+}
+
+/**
+ * Só a Administração: anexa (ou troca) o extrato da maquininha de um fechamento JÁ feito. Serve pro motoboy que foi pra casa
+ * depois da última entrega e mandou a foto do extrato pelo WhatsApp. Vale mesmo com o dia encerrado; fica no histórico.
+ */
+export async function anexarExtratoMaquininha(tx: Tx, p: { userId: string; closingId: string; cardTotalCents: number; evidenceId: string }) {
+  const c = await tx.motoboyClosing.findUnique({ where: { id: p.closingId } });
+  if (!c) throw new RegraDeliveryError("NAO_ENCONTRADO", "Fechamento não encontrado.");
+  if (c.status !== "ATIVO") throw new RegraDeliveryError("JA_ANULADO", "Esse fechamento foi anulado.");
+  if (!Number.isInteger(p.cardTotalCents) || p.cardTotalCents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Digite quanto o motoboy passou no cartão (o total do extrato).");
+  await conferirFoto(tx, p.evidenceId, "EXTRATO_MAQUININHA", p.userId, "A foto do extrato da maquininha é obrigatória.");
+  const up = await tx.motoboyClosing.update({ where: { id: c.id }, data: { cardTotalCents: p.cardTotalCents, cardReportEvidenceId: p.evidenceId } });
+  await logAudit(tx, {
+    actorId: p.userId, action: "MOTOBOY_CARD_REPORT_ATTACHED", targetType: "MotoboyClosing", targetId: c.id,
+    metadata: { cardTotalCents: p.cardTotalCents, anteriorCents: c.cardTotalCents, fotoAnterior: c.cardReportEvidenceId },
+  });
+  return up;
 }
 
 /** Só a Administração. Não apaga: marca como anulado com motivo; o dinheiro entregue (se houve) é estornado no caixa. */
@@ -219,6 +243,7 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
   const excepcionais = movs.filter(ehSaidaExcepcional);
   return {
     shift: { id: shift.id, status: shift.status, businessDate: shift.businessDate },
+    ajudaCombustivelCents: AJUDA_COMBUSTIVEL_CENTS,
     motoboys,
     faltamFechar: motoboys.filter((m) => !m.fechamento).map((m) => m.nome),
     totais: {
@@ -227,6 +252,7 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
       divergenciaCents: fechamentos.reduce((a, f) => a + f.divergenceCents, 0),
       dinheiroEntregueCents: fechamentos.reduce((a, f) => a + f.cashHandedCents, 0),
       cartaoCents: fechamentos.reduce((a, f) => a + f.cardTotalCents, 0),
+      ajudaCombustivelCents: fechamentos.reduce((a, f) => a + f.fuelAidCents, 0),
     },
     caixa: { ...caixa, fechado: !!fechamentoCaixa, divergenciaCents: fechamentoCaixa?.divergenceCents ?? null },
     saidasExcepcionais: { qtd: excepcionais.length, totalCents: excepcionais.reduce((a, m) => a + m.amountCents, 0) },
@@ -306,7 +332,7 @@ export async function reabrirExpediente(tx: Tx, p: { userId: string; shiftId: st
 export async function listarDias(tx: Tx, limite = 20) {
   const shifts = await tx.deliveryShift.findMany({
     orderBy: { businessDate: "desc" }, take: limite,
-    include: { closings: { where: { reopenedAt: null }, take: 1 }, motoboyClosings: { where: { status: "ATIVO" }, select: { calculatedCents: true } } },
+    include: { closings: { where: { reopenedAt: null }, take: 1 }, motoboyClosings: { where: { status: "ATIVO" }, select: { id: true, calculatedCents: true, cardTotalCents: true, cardReportEvidenceId: true, motoboy: { select: { fullName: true, nickname: true } } } } },
   });
   const ids = Array.from(new Set(shifts.flatMap((s) => [s.openedById, s.closedById ?? ""]).filter(Boolean)));
   const us = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, employee: { select: { fullName: true } } } });
@@ -316,6 +342,7 @@ export async function listarDias(tx: Tx, limite = 20) {
     encerradoPor: s.closedById ? nome.get(s.closedById) ?? "—" : null, encerradoEm: s.closedAt, nota: s.closingNote, pendencias: s.closingPendencies,
     caixa: s.closings[0] ? { contadoCents: s.closings[0].countedCents, divergenciaCents: s.closings[0].divergenceCents, motivo: s.closings[0].divergenceReason } : null,
     totalMotoboysCents: s.motoboyClosings.reduce((a, m) => a + m.calculatedCents, 0),
+    fechamentos: s.motoboyClosings.map((m) => ({ id: m.id, motoboy: m.motoboy.nickname || m.motoboy.fullName, cartaoCents: m.cardTotalCents, temExtrato: !!m.cardReportEvidenceId, extratoEvidenceId: m.cardReportEvidenceId })),
   }));
 }
 

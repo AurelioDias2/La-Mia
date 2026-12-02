@@ -1020,7 +1020,9 @@ model MotoboyClosing {
   reentregaCents  Int @default(0)
   retornoCents    Int @default(0)
   extrasCents     Int @default(0)
-  calculatedCents Int // site + iFood + manuais + reentrega + retorno + extras
+  // Ajuda de combustível do dia (valor fixo por dia trabalhado, congelado no fechamento).
+  fuelAidCents    Int @default(0)
+  calculatedCents Int // site + iFood + manuais + reentrega + retorno + extras + ajuda de combustível
 
   // O que o motoboy diz que tem a receber; a diferença nunca é apagada.
   reportedCents    Int
@@ -1091,11 +1093,15 @@ enum ChangeRequestStatus {
 
 model DeliveryChangeRequest {
   id         String @id @default(cuid())
-  kind       String // CANCELAR_PEDIDO | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | OUTRO
+  kind       String // CANCELAR_PEDIDO | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | OUTRO
   targetType String // DeliveryOrder | CashMovement | WrongOrderIncident | MotoboyReturn | ExtraFee | OUTRO
   targetId   String
   summary    String // descrição do lançamento na hora do pedido (a Administração entende sem abrir)
   message    String // o que a pessoa escreveu
+  // Só em ALTERAR_TAXA: valor lançado na hora do pedido, valor que o motoboy diz que é, e a foto da entrega (pra Administração conferir).
+  currentCents   Int?
+  requestedCents Int?
+  evidenceId     String?
 
   status         ChangeRequestStatus @default(PENDENTE)
   requestedById  String

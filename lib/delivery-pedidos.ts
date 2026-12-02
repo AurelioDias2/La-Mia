@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { calcularMotoboyDoExpediente, totalCalculado } from "@/lib/delivery-fechamento";
 import { iaLigada } from "@/lib/ia-config";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { bairroExato, normalizarTexto } from "@/lib/bairros";
@@ -241,4 +242,58 @@ export async function aprovarPedido(tx: Tx, p: { userId: string; orderId: string
   });
   await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_APPROVED", targetType: "DeliveryOrder", targetId: o.id, metadata: { reasons: o.reviewReasons } });
   return up;
+}
+
+/** Aprova de uma vez todas as entregas ativas do dia que esperam conferência (Administração, depois de olhar os valores). */
+export async function aprovarTodosPedidos(tx: Tx, p: { userId: string; shiftId: string }) {
+  const pend = await tx.deliveryOrder.findMany({ where: { shiftId: p.shiftId, status: "ATIVO", reviewStatus: "PENDENTE" }, select: { id: true } });
+  if (pend.length === 0) throw new RegraDeliveryError("SEM_PENDENCIA", "Não há entregas esperando conferência.");
+  await tx.deliveryOrder.updateMany({
+    where: { id: { in: pend.map((x) => x.id) } },
+    data: { reviewStatus: "APROVADO", reviewedById: p.userId, reviewedAt: new Date(), reviewNote: "Aprovada em lote pela Administração" },
+  });
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDERS_APPROVED_ALL", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { quantidade: pend.length, pedidos: pend.map((x) => x.id) } });
+  return { aprovados: pend.length };
+}
+
+/**
+ * Só a Administração: muda o valor que a loja paga ao motoboy por uma entrega (a equipe pede em "Pedir correção").
+ * Fica registrado o valor antigo e o novo; a entrega vira "conferida". Se o motoboy já foi fechado no dia, o total
+ * congelado dele é refeito (o que ele informou continua igual, então a diferença aparece na divergência).
+ */
+export async function alterarValorEntrega(tx: Tx, p: { userId: string; orderId: string; valueCents: number; reason?: string | null }) {
+  const o = await tx.deliveryOrder.findUnique({ where: { id: p.orderId } });
+  if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Entrega não encontrada.");
+  if (o.status !== "ATIVO") throw new RegraDeliveryError("JA_CANCELADO", "Essa entrega foi cancelada.");
+  if (!Number.isInteger(p.valueCents) || p.valueCents < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Valor inválido.");
+  if (o.internalFeeCents === p.valueCents) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor lançado.");
+  const motivo = p.reason?.trim() || null;
+  const antes = o.internalFeeCents;
+
+  await tx.deliveryOrder.update({
+    where: { id: o.id },
+    data: {
+      internalFeeCents: p.valueCents, feeProvisional: false, reviewStatus: "APROVADO", reviewedById: p.userId, reviewedAt: new Date(),
+      reviewNote: motivo ? `Valor alterado: ${motivo}` : "Valor alterado pela Administração",
+      reviewReasons: Array.from(new Set([...o.reviewReasons, `VALOR_ALTERADO_ADM:${antes ?? -1}:${p.valueCents}`])),
+    },
+  });
+
+  // Motoboy já fechado no dia: refaz o total congelado (a ajuda de combustível e o site próprio continuam os do fechamento).
+  const f = await tx.motoboyClosing.findFirst({ where: { shiftId: o.shiftId, motoboyId: o.motoboyId, status: "ATIVO" } });
+  if (f) {
+    const calc = await calcularMotoboyDoExpediente(tx, o.shiftId, o.motoboyId);
+    const calculatedCents = totalCalculado(calc, f.siteFeesCents, f.fuelAidCents);
+    const divergenceCents = f.reportedCents - calculatedCents;
+    await tx.motoboyClosing.update({
+      where: { id: f.id },
+      data: {
+        ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
+        calculatedCents, divergenceCents,
+        divergenceReason: divergenceCents !== 0 && !(f.divergenceReason ?? "").trim() ? "Valor de entrega alterado pela Administração depois do fechamento" : f.divergenceReason,
+      },
+    });
+  }
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_FEE_CHANGED", targetType: "DeliveryOrder", targetId: o.id, metadata: { antesCents: antes, depoisCents: p.valueCents, motivo, fechamentoRefeito: !!f } });
+  return tx.deliveryOrder.findUniqueOrThrow({ where: { id: o.id } });
 }

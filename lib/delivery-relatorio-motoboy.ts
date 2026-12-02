@@ -22,7 +22,7 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
 
   const shifts = await tx.deliveryShift.findMany({ where: { businessDate: { gte: p.de, lte: p.ate } }, orderBy: { businessDate: "asc" }, select: { id: true, businessDate: true, status: true } });
   const dias = [];
-  const tot = { divergenciaCents: 0, diasComDivergencia: 0, entregas: 0, ifoodCents: 0, manualCents: 0, siteQtd: 0, siteCents: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, cartaoCents: 0, totalCents: 0 };
+  const tot = { divergenciaCents: 0, diasComDivergencia: 0, entregas: 0, ifoodCents: 0, manualCents: 0, siteQtd: 0, siteCents: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, ajudaCombustivelCents: 0, diasTrabalhados: 0, cartaoCents: 0, totalCents: 0 };
 
   for (const sh of shifts) {
     const [rotas, pedidos, incidentes, retornos, extras, fechamento, calc] = await Promise.all([
@@ -46,7 +46,9 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
     const soltos = pedidos.filter((o) => !o.routeId).map(linha);
 
     const site = fechamento?.siteFeesCents ?? 0;
-    const totalDia = totalCalculado(calc, site);
+    // Dia fechado usa a ajuda de combustível congelada no fechamento; dia em aberto usa a da atividade lançada.
+    const ajuda = fechamento ? fechamento.fuelAidCents : calc.ajudaCombustivelCents;
+    const totalDia = totalCalculado(calc, site, ajuda);
     const ativos = pedidos.filter((o) => o.status === "ATIVO" && !o.alreadyInOwnSite);
     tot.entregas += ativos.length;
     tot.ifoodCents += calc.ifoodFeesCents;
@@ -56,6 +58,8 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
     tot.reentregaCents += calc.reentregaCents;
     tot.retornoCents += calc.retornoCents;
     tot.extrasCents += calc.extrasCents;
+    tot.ajudaCombustivelCents += ajuda;
+    if (ajuda > 0) tot.diasTrabalhados++;
     tot.cartaoCents += fechamento?.cardTotalCents ?? 0;
     if (fechamento && fechamento.divergenceCents !== 0) { tot.divergenciaCents += fechamento.divergenceCents; tot.diasComDivergencia++; }
     tot.totalCents += totalDia;
@@ -73,7 +77,7 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
         divergenciaCents: fechamento.divergenceCents, motivo: fechamento.divergenceReason, dinheiroEntregueCents: fechamento.cashHandedCents,
         siteEvidenceId: fechamento.siteReportEvidenceId, cartaoEvidenceId: fechamento.cardReportEvidenceId,
       },
-      calculo: { ifoodCents: calc.ifoodFeesCents, manualCents: calc.manualFeesCents, reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents },
+      calculo: { ifoodCents: calc.ifoodFeesCents, manualCents: calc.manualFeesCents, reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents, ajudaCombustivelCents: ajuda },
       semFechamento: !fechamento,
       totalDiaCents: totalDia,
     });

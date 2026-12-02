@@ -1,22 +1,24 @@
 "use client";
 
-import { pedirTexto, avisar } from "@/lib/dialogo";
+import { pedirTexto, confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
 import { ExportarBotoes } from "@/components/ExportarBotoes";
+import { AnexarExtrato } from "@/components/AnexarExtrato";
 
-type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; pendenciasQtd: number };
+type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; pendenciasQtd: number };
 type Fechamento = {
   id: string; siteCount: number; siteFeesCents: number; calculatedCents: number; reportedCents: number; divergenceCents: number;
-  divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null; cardTotalCents: number; cardReportEvidenceId: string | null;
+  divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null; cardTotalCents: number; cardReportEvidenceId: string | null; fuelAidCents: number;
 };
 type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null };
 type Resumo = {
   shift: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" };
+  ajudaCombustivelCents: number;
   motoboys: Linha[]; faltamFechar: string[];
-  totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number; cartaoCents: number };
+  totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number; cartaoCents: number; ajudaCombustivelCents: number };
   caixa: { esperadoCents: number; fechado: boolean; divergenciaCents: number | null };
   saidasExcepcionais: { qtd: number; totalCents: number };
   pendencias: { pedidos: number; ocorrencias: number };
@@ -65,6 +67,25 @@ export default function FechamentoPage() {
     load();
   }
 
+  async function aprovarTodas() {
+    if (busy || !(await confirmarAcao(`Aprovar todas as entregas de hoje que esperam conferência?\n\nIsso marca como conferidas as ${dados?.expediente?.pendencias.pedidos ?? ""} entregas pendentes, inclusive as de valor diferente da tabela. Fica registrado quem aprovou.`, { botao: "Aprovar todas" }))) return;
+    setBusy(true);
+    const res = await fetch("/api/delivery/pedidos/aprovar-todas", { method: "POST" });
+    setBusy(false);
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível aprovar.");
+    load();
+  }
+
+  async function alterarValor(orderId: string, atualCents: number | null, descricao: string) {
+    const novo = await pedirTexto(`Entrega ${descricao}. Valor lançado: ${atualCents != null ? formatBRL(atualCents) : "sem valor"}.\n\nQual é o valor certo da entrega (R$)?`);
+    if (!novo) return;
+    const motivo = await pedirTexto("Motivo da mudança (opcional, ex: motoboy mostrou o valor na foto):", { opcional: true });
+    if (motivo === null) return;
+    const res = await fetch(`/api/delivery/pedidos/${orderId}/valor`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: novo, reason: motivo }) });
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível alterar o valor.");
+    load();
+  }
+
   async function anular(fe: Fechamento) {
     const motivo = await pedirTexto("Anular esse fechamento? Ele continua guardado, e o dinheiro entregue (se houve) é estornado no caixa. Motivo:");
     if (!motivo) return;
@@ -88,7 +109,8 @@ export default function FechamentoPage() {
   const siteFees = semSite ? 0 : parseBRL(f.siteFees || "0") ?? 0;
   const siteQtd = semSite ? 0 : Number(f.siteCount || 0);
   const reported = parseBRL(f.reported);
-  const calc = atual ? atual.calculo.ifoodFeesCents + atual.calculo.manualFeesCents + atual.calculo.reentregaCents + atual.calculo.retornoCents + atual.calculo.extrasCents + siteFees : 0;
+  const ajuda = atual && (atual.calculo.ajudaCombustivelCents > 0 || siteQtd > 0) ? r.ajudaCombustivelCents : 0; // ajuda de combustível: por dia trabalhado
+  const calc = atual ? atual.calculo.ifoodFeesCents + atual.calculo.manualFeesCents + atual.calculo.reentregaCents + atual.calculo.retornoCents + atual.calculo.extrasCents + siteFees + ajuda : 0;
   const div = reported !== null ? reported - calc : 0;
   const cash = parseBRL(f.cashHanded || "0") ?? 0;
   const cartao = parseBRL(f.cardTotal || "0") ?? 0;
@@ -139,6 +161,14 @@ export default function FechamentoPage() {
         {r.faltamFechar.length === 0 && r.motoboys.length > 0 && <p className="text-xs font-semibold text-oliva-500">Todos os motoboys do dia foram fechados.</p>}
       </div>
 
+      {nivel === "ADMIN" && r.pendencias.pedidos > 0 && (
+        <div className="card space-y-1">
+          <p className="text-sm text-carvao-700">{r.pendencias.pedidos} entrega(s) esperam a sua conferência. Se os valores e as fotos estão certos, aprove tudo de uma vez.</p>
+          <button onClick={aprovarTodas} disabled={busy} className="btn-primary w-full text-sm">Aprovar todas as entregas ({r.pendencias.pedidos})</button>
+          <p className="text-[11px] text-carvao-500">Para mudar o valor de uma entrega, use “Alterar valor” (aqui embaixo ou em Entregas). Entregas com valor diferente da tabela estão listadas abaixo.</p>
+        </div>
+      )}
+
       {r.valoresParaAnalisar.length > 0 && (
         <div className="card space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Valores para analisar ao fechar o caixa</p>
@@ -148,6 +178,7 @@ export default function FechamentoPage() {
               <p className="text-sm font-semibold text-carvao-900">{v.numero ? `#${v.numero} · ` : ""}{v.cliente ?? "sem nome"} · {v.bairro}</p>
               <p className="text-xs text-carvao-500">{v.motoboy} · pago {v.pagoCents != null ? formatBRL(v.pagoCents) : "—"} · tabela {v.tabelaCents != null ? formatBRL(v.tabelaCents) : "não tem"}{v.fotoIfoodCents != null ? ` · foto do iFood ${formatBRL(v.fotoIfoodCents)}` : ""}</p>
               <p className={`text-xs font-semibold ${v.conferido ? "text-oliva-500" : "text-vinho-500"}`}>{v.motivo}{v.conferido ? " — conferido" : ""} · <a href={`/api/delivery/evidence/${v.evidenceId}`} target="_blank" rel="noreferrer" className="underline">ver foto</a></p>
+              {nivel === "ADMIN" && <button onClick={() => alterarValor(v.id, v.pagoCents, `${v.numero ? `#${v.numero} · ` : ""}${v.cliente ?? "sem nome"}`)} className="text-xs font-semibold text-vinho-500 hover:underline">Alterar valor</button>}
             </div>
           ))}
         </div>
@@ -165,7 +196,7 @@ export default function FechamentoPage() {
         </div>
       )}
 
-      <ExportarBotoes params={{ relatorio: "dia" }} rotulo="Enviar / baixar o fechamento do dia" />
+      <ExportarBotoes params={{ relatorio: "dia" }} rotulo="Enviar / baixar o resumo completo do dia" />
 
       {r.motoboys.length === 0 && <p className="text-sm text-carvao-500">Nenhum motoboy no expediente de hoje.</p>}
 
@@ -182,6 +213,7 @@ export default function FechamentoPage() {
             <p className="flex justify-between"><span>Retornos</span><span>{formatBRL(m.calculo.retornoCents)}</span></p>
             <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(m.calculo.extrasCents)}</span></p>
             {m.fechamento && <p className="flex justify-between"><span>Site próprio ({m.fechamento.siteCount})</span><span>{formatBRL(m.fechamento.siteFeesCents)}</span></p>}
+            {(m.fechamento ? m.fechamento.fuelAidCents : m.calculo.ajudaCombustivelCents) > 0 && <p className="flex justify-between"><span>Ajuda de combustível</span><span>{formatBRL(m.fechamento ? m.fechamento.fuelAidCents : m.calculo.ajudaCombustivelCents)}</span></p>}
           </div>
           {m.calculo.pendenciasQtd > 0 && <p className="text-xs text-vinho-500">{m.calculo.pendenciasQtd} entrega(s) desse motoboy aguardam conferência.</p>}
 
@@ -199,6 +231,7 @@ export default function FechamentoPage() {
                 {m.fechamento.cardReportEvidenceId && <a href={`/api/delivery/evidence/${m.fechamento.cardReportEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver extrato da maquininha</a>}
                 {nivel === "ADMIN" && !r.caixa.fechado && <button onClick={() => anular(m.fechamento!)} className="text-vinho-500 hover:underline">Anular fechamento</button>}
               </div>
+              {nivel === "ADMIN" && <AnexarExtrato closingId={m.fechamento.id} nome={m.nome} cartaoCents={m.fechamento.cardTotalCents} temExtrato={!!m.fechamento.cardReportEvidenceId} onDone={load} />}
             </div>
           ) : (
             !r.caixa.fechado && r.shift.status === "ABERTO" && aberto !== m.motoboyId && <button onClick={() => abrir(m.motoboyId)} className="btn-secondary w-full text-sm">Fechar {m.nome}</button>
@@ -224,12 +257,13 @@ export default function FechamentoPage() {
                 <input className="field-input" inputMode="decimal" value={f.cardTotal} onChange={set("cardTotal")} placeholder="0,00" />
                 <p className="mt-1 text-xs text-carvao-500">Digite o total que aparece no extrato da maquininha. Se não passou nada, deixe vazio.</p>
               </div>
-              {cartao > 0 && <PhotoCapture kind="EXTRATO_MAQUININHA" label="Foto do extrato da maquininha (obrigatória)" onChange={setFotoCartao} />}
+              {cartao > 0 && <PhotoCapture kind="EXTRATO_MAQUININHA" label="Foto do extrato da maquininha (obrigatória)" onChange={setFotoCartao} permitirGaleria={nivel === "ADMIN"} />}
 
               <div className="rounded-card bg-crosta-50 p-2 text-sm">
                 <p className="flex justify-between text-xs text-carvao-700"><span>Site próprio (digitado agora)</span><span>{formatBRL(siteFees)}</span></p>
                 <p className="flex justify-between text-xs text-carvao-700"><span>+ iFood ({atual?.calculo.ifoodCount ?? 0}) e entregas manuais ({atual?.calculo.manualCount ?? 0})</span><span>{formatBRL((atual?.calculo.ifoodFeesCents ?? 0) + (atual?.calculo.manualFeesCents ?? 0))}</span></p>
                 <p className="flex justify-between text-xs text-carvao-700"><span>+ reenvios, retornos e taxas extras (lançados à mão)</span><span>{formatBRL((atual?.calculo.reentregaCents ?? 0) + (atual?.calculo.retornoCents ?? 0) + (atual?.calculo.extrasCents ?? 0))}</span></p>
+                <p className="flex justify-between text-xs text-carvao-700"><span>+ ajuda de combustível</span><span>{formatBRL(ajuda)}</span></p>
                 <p className="mt-1 flex justify-between border-t border-carvao-100 pt-1"><span className="font-semibold">Total que o motoboy fez</span><span className="font-semibold">{formatBRL(calc)}</span></p>
               </div>
               <div>

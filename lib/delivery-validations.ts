@@ -167,11 +167,14 @@ export const pagamentoSchema = z.object({
 });
 
 export const solicitacaoSchema = z.object({
-  kind: z.enum(["CANCELAR_PEDIDO", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "CANCELAR_RECLAMACAO", "OUTRO"]),
+  kind: z.enum(["CANCELAR_PEDIDO", "ALTERAR_TAXA", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "CANCELAR_RECLAMACAO", "OUTRO"]),
   targetId: z.string().optional().nullable(),
   message: z.string().default(""),
   summary: z.string().optional().nullable(),
+  requested: z.string().optional().nullable(), // ALTERAR_TAXA: valor que o motoboy diz que é (ex: "8,00")
 });
+export const alterarValorSchema = z.object({ value: z.string().min(1, "Digite o novo valor."), reason: z.string().optional().nullable() });
+export const extratoSchema = z.object({ cardTotal: z.string().min(1, "Digite o total do extrato."), evidenceId: z.string().min(1, "A foto do extrato é obrigatória.") });
 export const decisaoSchema = z.object({ decisao: z.enum(["APROVAR", "RECUSAR"]), note: z.string().optional().nullable() });
 
 export const reenvioRapidoSchema = z.object({
