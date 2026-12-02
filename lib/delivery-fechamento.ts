@@ -313,6 +313,19 @@ export async function listarDias(tx: Tx, limite = 20) {
   }));
 }
 
+/** O que seria apagado (só contagem, nada é alterado): mostrado antes da confirmação. */
+export async function previaApagarExpediente(tx: Tx, shiftId: string) {
+  const shift = await tx.deliveryShift.findUnique({ where: { id: shiftId } });
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  const where = { shiftId };
+  const [entregas, erros, retornos, extras, movimentos, fechamentosCaixa, fechamentosMotoboy, pagamentos] = await Promise.all([
+    tx.deliveryOrder.count({ where }), tx.wrongOrderIncident.count({ where }), tx.motoboyReturn.count({ where }), tx.extraFee.count({ where }),
+    tx.cashMovement.count({ where }), tx.cashClosing.count({ where }), tx.motoboyClosing.count({ where }),
+    tx.motoboyPayment.count({ where: { cashMovement: { shiftId } } }),
+  ]);
+  return { data: shift.businessDate.toISOString().slice(0, 10), status: shift.status, entregas, pedidosErrados: erros, retornos, taxasExtras: extras, movimentosCaixa: movimentos, fechamentosCaixa, fechamentosMotoboy, pagamentosEmDinheiro: pagamentos };
+}
+
 /**
  * SÓ Administração, pra limpar um dia de TESTE: apaga de verdade o expediente e tudo que foi lançado nele
  * (entregas, caixa, fechamentos, ocorrências, maquininhas do dia e as fotos), pra poder abrir o dia de novo.

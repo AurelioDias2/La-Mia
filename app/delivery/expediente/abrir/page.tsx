@@ -97,7 +97,16 @@ export default function AbrirExpediente() {
         <textarea id="obs" className="field-input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
       </div>
 
-      {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+      {erro && (
+        <div className="space-y-1">
+          <p className="text-sm text-vinho-500">{erro}</p>
+          {/já foi aberto/i.test(erro) && (
+            <p className="text-xs text-carvao-700">
+              O dia de hoje já existe. Para continuar de onde parou, vá ao <a href="/delivery" className="font-semibold underline">Painel</a>. Se era só teste e você quer começar do zero, no Painel a Administração usa <b>“Apagar esse dia (só teste)”</b> (ou “Reabrir esse dia”).
+            </p>
+          )}
+        </div>
+      )}
 
       <button type="submit" disabled={enviando || !fotoId || !valor.trim() || (diverge && justificativa.trim().length < 5)} className="btn-primary w-full">
         {enviando ? "Abrindo…" : "Abrir expediente"}

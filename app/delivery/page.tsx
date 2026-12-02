@@ -37,7 +37,11 @@ export default function DeliveryPainel() {
 
   async function apagarDia() {
     if (!shift) return;
-    const c = prompt("ATENÇÃO: isso APAGA DE VERDADE o dia de hoje e tudo que foi lançado nele (entregas, caixa, fechamentos e fotos), pra você poder abrir o dia de novo. Use só pra limpar teste.\n\nDigite APAGAR para confirmar:");
+    const previa = await fetch(`/api/delivery/expediente/apagar?shiftId=${shift.id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const lista = previa
+      ? `Vai apagar o dia ${previa.data.split("-").reverse().join("/")}:\n- ${previa.entregas} entrega(s)\n- ${previa.pedidosErrados} pedido(s) errado(s)\n- ${previa.movimentosCaixa} lançamento(s) de caixa\n- ${previa.fechamentosCaixa} fechamento(s) de caixa\n- ${previa.fechamentosMotoboy} fechamento(s) de motoboy\n\n`
+      : "";
+    const c = prompt(`ATENÇÃO: isso APAGA DE VERDADE o dia e tudo que foi lançado nele, com as fotos, pra você poder abrir o dia de novo. Use só pra limpar teste. Não dá pra desfazer.\n\n${lista}Digite APAGAR para confirmar:`);
     if (!c) return;
     const res = await fetch("/api/delivery/expediente/apagar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shiftId: shift.id, confirmacao: c }) });
     const d = await res.json().catch(() => null);

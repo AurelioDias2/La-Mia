@@ -3,9 +3,21 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireDirector } from "@/lib/session";
 import { lerCorpo, naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
-import { apagarExpedienteDeTeste } from "@/lib/delivery-fechamento";
+import { apagarExpedienteDeTeste, previaApagarExpediente } from "@/lib/delivery-fechamento";
 
 const schema = z.object({ shiftId: z.string().min(1), confirmacao: z.string().default("") });
+
+// Prévia do que seria apagado (só contagem). SÓ a Administração.
+export async function GET(req: Request) {
+  const { error } = await requireDirector();
+  if (error) return naoAutorizado();
+  const shiftId = new URL(req.url).searchParams.get("shiftId") ?? "";
+  try {
+    return NextResponse.json(await previaApagarExpediente(prisma, shiftId));
+  } catch (e) {
+    return tratarErroDelivery(e);
+  }
+}
 
 // SÓ a Administração: apaga um dia de teste inteiro (exige digitar APAGAR).
 export async function POST(req: Request) {

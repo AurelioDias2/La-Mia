@@ -17,8 +17,8 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "La Mia Dolce Vita — Gestão de Folgas",
-  description: "Sistema interno de gestão de folgas da La Mia Dolce Vita.",
+  title: "La Mia Dolce Vita",
+  description: "Sistema interno da La Mia Dolce Vita: Delivery e administração.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
