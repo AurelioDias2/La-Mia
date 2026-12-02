@@ -18,8 +18,7 @@ type Shift = {
 // (vem nas próximas fases) pra não parecer que está quebrado.
 const EM_BREVE = [
   "Registrar rota iFood", "Registrar entrega manual", "Registrar pedido errado", "Registrar reentrega",
-  "Registrar retorno de motoboy", "Registrar taxa extra", "Entrada de caixa", "Saída de caixa",
-  "Controle de maquininhas", "Fechar motoboy", "Fechar caixa", "Fechamento geral do expediente",
+  "Registrar retorno de motoboy", "Registrar taxa extra", "Fechar motoboy", "Fechamento geral do expediente",
   "Pagamentos dos motoboys", "Relatórios por período",
 ];
 
@@ -135,6 +134,8 @@ export default function DeliveryPainel() {
       <div className="card">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Cadastros</p>
         <div className="grid grid-cols-2 gap-2">
+          <Link href="/delivery/caixa" className="btn-secondary text-center text-sm">Caixa</Link>
+          <Link href="/delivery/maquininhas" className="btn-secondary text-center text-sm">Maquininhas</Link>
           <Link href="/delivery/motoboys" className="btn-secondary text-center text-sm">Motoboys</Link>
           <Link href="/delivery/bairros" className="btn-secondary text-center text-sm">Bairros e taxas</Link>
         </div>

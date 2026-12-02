@@ -44,6 +44,7 @@ export async function POST(req: Request) {
         evidenceId: parsed.data.evidenceId,
         motoboyIds: parsed.data.motoboyIds,
         notes: parsed.data.notes,
+        divergenceNote: parsed.data.divergenceNote,
       })
     );
     return NextResponse.json(shift, { status: 201 });

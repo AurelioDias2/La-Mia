@@ -21,8 +21,14 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 ## Fase 3 — Ocorrências
 Pedido errado (produtos afetados × preço da comanda), reentrega, retorno, taxa extra, relatório de ocorrências.
 
-## Fase 4 — Caixa e maquininhas
-Entradas/saídas com comprovante, fechamento de caixa com divergência, controle e relatório de maquininhas, troca de responsável.
+## Fase 4 — Caixa e maquininhas (feita, exceto o que depende de outras fases)
+- Entradas e saídas de dinheiro físico com comprovante, motivo e quem recebeu/origem obrigatórios (servidor valida).
+- Erro de lançamento = estorno com justificativa; o original continua guardado e sai do saldo.
+- Fechamento de caixa: saldo esperado = abertura + entradas − saídas; divergência (falta/sobra) exige justificativa e **não é apagada** por ela.
+- Caixa fechado não aceita lançamento; só a Administração reabre (fechamento antigo fica no histórico).
+- Abertura do dia seguinte compara com o último saldo contado e exige justificativa se diferir.
+- Maquininhas: cadastro, entrega/devolução/transferência entre motoboys (trava no banco: nunca com dois ao mesmo tempo).
+- Fica para depois: relatório diário da maquininha com leitura por IA (Fase 5, no fechamento do motoboy); entrada automática do dinheiro entregue pelo motoboy (Fase 5); troca de responsável do Delivery no meio do dia.
 
 ## Fase 5 — Fechamento dos motoboys e pagamentos
 Fechamento individual (site próprio + iFood + adicionais, sem duplicidade), geral, ciclos seg–qui / sex–dom / personalizado,

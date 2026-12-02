@@ -394,7 +394,8 @@ model Motoboy {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  shifts DeliveryShiftMotoboy[]
+  shifts             DeliveryShiftMotoboy[]
+  machineAssignments CardMachineAssignment[]
 
   @@map("motoboys")
 }
@@ -444,6 +445,8 @@ model Evidence {
   supersededById String?
 
   openingShift DeliveryShift? @relation("ShiftOpeningEvidence")
+  cashMovement CashMovement?
+  cashClosing  CashClosing?
 
   @@index([kind, createdAt])
   @@map("evidences")
@@ -454,14 +457,20 @@ model DeliveryShift {
   businessDate DateTime    @unique // dia do expediente (meia-noite UTC da data local)
   status       ShiftStatus @default(ABERTO)
 
-  openedById        String
-  openedAt          DateTime @default(now())
-  openingCashCents  Int
-  openingEvidenceId String   @unique
-  openingEvidence   Evidence @relation("ShiftOpeningEvidence", fields: [openingEvidenceId], references: [id])
-  openingNotes      String?
+  openedById            String
+  openedAt              DateTime @default(now())
+  openingCashCents      Int
+  openingEvidenceId     String   @unique
+  openingEvidence       Evidence @relation("ShiftOpeningEvidence", fields: [openingEvidenceId], references: [id])
+  openingNotes          String?
+  // Último saldo contado no fechamento anterior; se a abertura difere, exige justificativa.
+  expectedOpeningCents  Int?
+  openingDivergenceNote String?
 
-  motoboys DeliveryShiftMotoboy[]
+  motoboys    DeliveryShiftMotoboy[]
+  movements   CashMovement[]
+  closings    CashClosing[]
+  assignments CardMachineAssignment[]
 
   @@map("delivery_shifts")
 }
@@ -478,4 +487,125 @@ model DeliveryShiftMotoboy {
 
   @@unique([shiftId, motoboyId])
   @@map("delivery_shift_motoboys")
+}
+
+// ---------------------------------------------------------------------------
+// CAIXA E MAQUININHAS
+// ---------------------------------------------------------------------------
+
+enum CashMovementKind {
+  ENTRADA
+  SAIDA
+}
+
+enum CashMovementCategory {
+  // entradas de dinheiro físico
+  PEDIDO_DINHEIRO
+  DINHEIRO_MOTOBOY
+  SUPRIMENTO
+  TROCO
+  OUTRA_ENTRADA
+  // saídas
+  PAGAMENTO_MOTOBOY
+  COMPRA_MATERIAL
+  FORNECEDOR
+  REEMBOLSO_CLIENTE
+  RETIRADA_ADMIN
+  SANGRIA
+  ADIANTAMENTO
+  OUTRA_DESPESA
+}
+
+enum CashMovementStatus {
+  ATIVO
+  ESTORNADO // continua guardado; só deixa de entrar no saldo
+}
+
+// Nunca é apagado: erro de lançamento vira ESTORNO com justificativa.
+model CashMovement {
+  id          String               @id @default(cuid())
+  shiftId     String
+  shift       DeliveryShift        @relation(fields: [shiftId], references: [id])
+  kind        CashMovementKind
+  category    CashMovementCategory
+  amountCents Int
+  party       String // saída: quem recebeu / entrada: origem do dinheiro
+  reason      String
+  motoboyId   String?
+  orderRef    String? // pedido relacionado, quando houver
+
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  createdById String
+  createdAt   DateTime @default(now())
+
+  status         CashMovementStatus @default(ATIVO)
+  reversedAt     DateTime?
+  reversedById   String?
+  reversalReason String?
+
+  @@index([shiftId, createdAt])
+  @@map("cash_movements")
+}
+
+// Contagem física no fim do dia. Valor esperado e divergência ficam
+// "congelados" aqui; uma justificativa nunca apaga a divergência.
+model CashClosing {
+  id               String        @id @default(cuid())
+  shiftId          String
+  shift            DeliveryShift @relation(fields: [shiftId], references: [id])
+  countedCents     Int
+  expectedCents    Int
+  divergenceCents  Int // contado - esperado (negativo = falta, positivo = sobra)
+  divergenceReason String?
+  notes            String?
+  evidenceId       String        @unique
+  evidence         Evidence      @relation(fields: [evidenceId], references: [id])
+  closedById       String
+  closedAt         DateTime      @default(now())
+
+  // Reaberto pela Administração: o fechamento antigo continua no histórico.
+  reopenedAt   DateTime?
+  reopenedById String?
+  reopenReason String?
+
+  @@index([shiftId])
+  @@map("cash_closings")
+}
+
+model CardMachine {
+  id           String   @id @default(cuid())
+  label        String   @unique // apelido na loja
+  operator     String? // operadora
+  serialNumber String?
+  active       Boolean  @default(true)
+  notes        String?
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  assignments CardMachineAssignment[]
+
+  @@map("card_machines")
+}
+
+// Quem está com qual maquininha. Uma maquininha só pode estar com UM motoboy
+// por vez (índice único parcial nas linhas ainda não devolvidas).
+model CardMachineAssignment {
+  id            String        @id @default(cuid())
+  machineId     String
+  machine       CardMachine   @relation(fields: [machineId], references: [id])
+  motoboyId     String
+  motoboy       Motoboy       @relation(fields: [motoboyId], references: [id])
+  shiftId       String
+  shift         DeliveryShift @relation(fields: [shiftId], references: [id])
+  handedOutAt   DateTime      @default(now())
+  handedOutById String
+  returnedAt    DateTime?
+  returnedById  String?
+  notes         String?
+
+  @@index([shiftId])
+  @@index([machineId, returnedAt])
+  @@map("card_machine_assignments")
 }

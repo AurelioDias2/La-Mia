@@ -1,13 +1,11 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { ultimoSaldoFechado } from "@/lib/delivery-caixa";
+import { RegraDeliveryError } from "@/lib/delivery-errors";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
-export class RegraDeliveryError extends Error {
-  constructor(public codigo: string, mensagem: string) {
-    super(mensagem);
-  }
-}
+export { RegraDeliveryError };
 
 /**
  * Abre o expediente do dia. Regras (validadas aqui, no servidor — a tela só ajuda):
@@ -26,6 +24,8 @@ export async function abrirExpediente(
     evidenceId: string | null | undefined;
     motoboyIds: string[];
     notes?: string | null;
+    /** Obrigatória quando o valor da abertura difere do último saldo contado no fechamento anterior. */
+    divergenceNote?: string | null;
   }
 ) {
   if (!Number.isInteger(params.openingCashCents) || params.openingCashCents < 0) {
@@ -54,8 +54,18 @@ export async function abrirExpediente(
     }
   }
 
+  // Se houve fechamento de caixa antes, o esperado na abertura é o que foi contado nele.
+  const anterior = await ultimoSaldoFechado(tx, params.businessDate);
+  const expectedOpening = anterior?.countedCents ?? null;
+  const justificativa = params.divergenceNote?.trim() || null;
+  if (expectedOpening !== null && expectedOpening !== params.openingCashCents && (!justificativa || justificativa.length < 5)) {
+    throw new RegraDeliveryError("JUSTIFICATIVA_OBRIGATORIA", "O valor da abertura é diferente do último fechamento. Informe o motivo.");
+  }
+
   const shift = await tx.deliveryShift.create({
     data: {
+      expectedOpeningCents: expectedOpening,
+      openingDivergenceNote: expectedOpening !== null && expectedOpening !== params.openingCashCents ? justificativa : null,
       businessDate: params.businessDate,
       openedById: params.userId,
       openingCashCents: params.openingCashCents,

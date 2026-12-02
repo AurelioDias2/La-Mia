@@ -22,3 +22,14 @@ export function tratarErroDelivery(e: unknown) {
   }
   throw e;
 }
+
+import type { ZodTypeAny, z } from "zod";
+
+/** Lê o JSON e valida; devolve { data } ou { resposta } (400 com a primeira mensagem clara). */
+export async function lerCorpo<S extends ZodTypeAny>(req: Request, schema: S): Promise<{ data: z.infer<S>; resposta?: undefined } | { data?: undefined; resposta: NextResponse }> {
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return { resposta: NextResponse.json({ error: "DADOS_INVALIDOS", message: parsed.error.issues[0]?.message ?? "Dados inválidos." }, { status: 400 }) };
+  }
+  return { data: parsed.data };
+}

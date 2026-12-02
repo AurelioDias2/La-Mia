@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PhotoCapture } from "@/components/PhotoCapture";
+import { formatBRL, parseBRL } from "@/lib/money";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null; modality: "FIXO" | "EXTRA"; active: boolean };
 
@@ -13,10 +14,13 @@ export default function AbrirExpediente() {
   const [valor, setValor] = useState("");
   const [fotoId, setFotoId] = useState<string | null>(null);
   const [obs, setObs] = useState("");
+  const [anterior, setAnterior] = useState<{ countedCents: number } | null>(null);
+  const [justificativa, setJustificativa] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
+    fetch("/api/delivery/caixa/saldo-anterior").then((r) => r.json()).then(setAnterior);
     fetch("/api/delivery/motoboys").then((r) => r.json()).then((l: Motoboy[]) => setMotoboys(l.filter((m) => m.active)));
   }, []);
 
@@ -37,7 +41,7 @@ export default function AbrirExpediente() {
     const res = await fetch("/api/delivery/expediente", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ openingCash: valor, evidenceId: fotoId, motoboyIds: Array.from(escolhidos), notes: obs }),
+      body: JSON.stringify({ openingCash: valor, evidenceId: fotoId, motoboyIds: Array.from(escolhidos), notes: obs, divergenceNote: justificativa }),
     });
     if (res.ok) {
       router.push("/delivery");
@@ -48,6 +52,9 @@ export default function AbrirExpediente() {
     setErro((await res.json().catch(() => null))?.message ?? "Não foi possível abrir o expediente.");
   }
 
+  const digitado = parseBRL(valor);
+  const diverge = anterior !== null && digitado !== null && digitado !== anterior.countedCents;
+
   return (
     <form onSubmit={abrir} className="card space-y-4">
       <h1 className="font-display text-xl font-semibold text-vinho-500">Abrir expediente</h1>
@@ -56,7 +63,18 @@ export default function AbrirExpediente() {
         <label className="field-label" htmlFor="valor">Dinheiro no caixa agora (R$)</label>
         <input id="valor" className="field-input" inputMode="decimal" placeholder="Ex: 100,00" value={valor} onChange={(e) => setValor(e.target.value)} required />
         <p className="mt-1 text-xs text-carvao-500">Conte o dinheiro e digite o valor — a foto não substitui a contagem.</p>
+        {anterior && (
+          <p className="mt-1 text-xs text-carvao-700">Último fechamento de caixa: {formatBRL(anterior.countedCents)}</p>
+        )}
       </div>
+      {diverge && (
+        <div>
+          <label className="field-label" htmlFor="just">
+            Valor diferente do último fechamento ({formatBRL(digitado! - anterior!.countedCents)}). Informe o motivo
+          </label>
+          <textarea id="just" className="field-input" rows={2} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} />
+        </div>
+      )}
 
       <PhotoCapture kind="CAIXA_ABERTURA" label="Foto do dinheiro do caixa (obrigatória)" onChange={setFotoId} />
 
@@ -81,7 +99,7 @@ export default function AbrirExpediente() {
 
       {erro && <p className="text-sm text-vinho-500">{erro}</p>}
 
-      <button type="submit" disabled={enviando || !fotoId || !valor.trim()} className="btn-primary w-full">
+      <button type="submit" disabled={enviando || !fotoId || !valor.trim() || (diverge && justificativa.trim().length < 5)} className="btn-primary w-full">
         {enviando ? "Abrindo…" : "Abrir expediente"}
       </button>
       {!fotoId && <p className="text-center text-xs text-carvao-500">Envie a foto do caixa pra liberar o botão.</p>}

@@ -30,4 +30,31 @@ export const abrirExpedienteSchema = z.object({
   evidenceId: z.string().min(1, "A foto do dinheiro do caixa é obrigatória."),
   motoboyIds: z.array(z.string()).default([]),
   notes: z.string().optional().nullable(),
+  divergenceNote: z.string().optional().nullable(),
 });
+
+export const movimentoSchema = z.object({
+  kind: z.enum(["ENTRADA", "SAIDA"]),
+  category: z.string().min(1),
+  amount: z.string().min(1, "Informe o valor."),
+  party: z.string().default(""),
+  reason: z.string().default(""),
+  motoboyId: z.string().optional().nullable(),
+  orderRef: z.string().optional().nullable(),
+  evidenceId: z.string().optional().nullable(),
+});
+export const motivoSchema = z.object({ reason: z.string().default("") });
+export const fecharCaixaSchema = z.object({
+  counted: z.string().min(1, "Informe o dinheiro contado."),
+  evidenceId: z.string().optional().nullable(),
+  divergenceReason: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
+export const maquininhaSchema = z.object({
+  label: z.string().trim().min(2, "Dê um apelido pra maquininha."),
+  operator: z.string().optional().nullable(),
+  serialNumber: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
+export const maquininhaEdicaoSchema = maquininhaSchema.partial().extend({ active: z.boolean().optional() });
+export const entregarSchema = z.object({ motoboyId: z.string().min(1, "Escolha o motoboy.") });

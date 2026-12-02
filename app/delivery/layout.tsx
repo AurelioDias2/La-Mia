@@ -5,6 +5,8 @@ import { SignOutButton } from "@/components/SignOutButton";
 
 const nav = [
   { href: "/delivery", label: "Painel" },
+  { href: "/delivery/caixa", label: "Caixa" },
+  { href: "/delivery/maquininhas", label: "Maquininhas" },
   { href: "/delivery/motoboys", label: "Motoboys" },
   { href: "/delivery/bairros", label: "Bairros e taxas" },
 ];

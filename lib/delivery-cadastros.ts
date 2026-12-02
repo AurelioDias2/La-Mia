@@ -1,6 +1,6 @@
 import { Prisma, PrismaClient, PixKeyType, MotoboyModality } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
-import { RegraDeliveryError } from "@/lib/delivery-shift";
+import { RegraDeliveryError } from "@/lib/delivery-errors";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
