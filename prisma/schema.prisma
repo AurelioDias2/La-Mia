@@ -479,12 +479,18 @@ model DeliveryShift {
   businessDate DateTime    @unique // dia do expediente (meia-noite UTC da data local)
   status       ShiftStatus @default(ABERTO)
 
-  openedById            String
-  openedAt              DateTime @default(now())
-  openingCashCents      Int
-  openingEvidenceId     String   @unique
-  openingEvidence       Evidence @relation("ShiftOpeningEvidence", fields: [openingEvidenceId], references: [id])
-  openingNotes          String?
+  openedById        String
+  openedAt          DateTime @default(now())
+  openingCashCents  Int
+  openingEvidenceId String   @unique
+  openingEvidence   Evidence @relation("ShiftOpeningEvidence", fields: [openingEvidenceId], references: [id])
+  openingNotes      String?
+
+  // Encerramento do dia ("enviar o dia"): quem encerrou, quando e o que ficou faltando (se ficou).
+  closedAt              DateTime?
+  closedById            String?
+  closingNote           String?
+  closingPendencies     String[]  @default([])
   // Último saldo contado no fechamento anterior; se a abertura difere, exige justificativa.
   expectedOpeningCents  Int?
   openingDivergenceNote String?

@@ -1,0 +1,168 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { formatBRL } from "@/lib/money";
+
+type Motoboy = { id: string; fullName: string; nickname: string | null; active: boolean };
+type Pedido = { id: string; hora: string; origem: "IFOOD" | "MANUAL"; numero: string | null; cliente: string | null; bairro: string | null; ifoodCents: number | null; lojaCents: number | null; provisoria: boolean; jaNoSite: boolean; status: "ATIVO" | "CANCELADO"; conferencia: string; evidenceId: string };
+type Dia = {
+  data: string; expediente: string; semFechamento: boolean; totalDiaCents: number;
+  rotas: { id: string; numero: number; saiu: string; voltou: string | null; pedidos: Pedido[] }[]; soltos: Pedido[];
+  reentregas: { id: string; numero: string | null; cliente: string | null; papel: string; taxaCents: number; evidenceId: string }[];
+  retornos: { id: string; numero: string | null; motivo: string; valorCents: number; evidenceId: string }[];
+  extras: { id: string; pedido: string | null; motivo: string; valorCents: number; evidenceId: string }[];
+  fechamento: { siteCount: number; siteCents: number; cartaoCents: number; informadoCents: number; divergenciaCents: number; motivo: string | null; dinheiroEntregueCents: number; siteEvidenceId: string | null; cartaoEvidenceId: string | null } | null;
+  calculo: { ifoodCents: number; manualCents: number; reentregaCents: number; retornoCents: number; extrasCents: number };
+};
+type Rel = {
+  motoboy: { id: string; nome: string }; de: string; ate: string; dias: Dia[];
+  totais: { entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; cartaoCents: number; totalCents: number };
+  pagamentos: { id: string; tipo: string; forma: string; valorCents: number; de: string; ate: string; status: string; evidenceId: string }[] | null; pagoCents: number | null;
+};
+
+const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const somaDias = (iso: string, n: number) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+const br = (iso: string) => iso.split("-").reverse().join("/");
+const hora = (d: string) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+const nome = (m: Motoboy) => m.nickname || m.fullName;
+function atalho(k: "hoje" | "ontem" | "3dias" | "semana" | "mes") {
+  const h = hojeISO();
+  if (k === "hoje") return { de: h, ate: h };
+  if (k === "ontem") return { de: somaDias(h, -1), ate: somaDias(h, -1) };
+  if (k === "3dias") return { de: somaDias(h, -2), ate: h };
+  if (k === "semana") return { de: somaDias(h, -((new Date(`${h}T00:00:00Z`).getUTCDay() + 6) % 7)), ate: h };
+  return { de: `${h.slice(0, 8)}01`, ate: h };
+}
+
+export default function RelatorioMotoboyPage() {
+  const [motoboys, setMotoboys] = useState<Motoboy[]>([]);
+  const [motoboyId, setMotoboyId] = useState("");
+  const [de, setDe] = useState(hojeISO());
+  const [ate, setAte] = useState(hojeISO());
+  const [rel, setRel] = useState<Rel | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/delivery/motoboys").then((r) => r.json()).then((m: Motoboy[]) => setMotoboys(m));
+  }, []);
+
+  async function carregar(id = motoboyId, deX = de, ateX = ate) {
+    if (!id) return;
+    setCarregando(true); setErro(null);
+    const res = await fetch(`/api/delivery/relatorio-motoboy?motoboyId=${id}&de=${deX}&ate=${ateX}`);
+    setCarregando(false);
+    const d = await res.json();
+    if (!res.ok) { setRel(null); setErro(d?.message ?? "Não foi possível carregar."); return; }
+    setRel(d);
+  }
+
+  const linha = (p: Pedido) => (
+    <div key={p.id} className={`flex items-start justify-between gap-2 border-t border-carvao-100 py-1.5 first:border-0 ${p.status === "CANCELADO" ? "opacity-50 line-through" : ""}`}>
+      <div>
+        <p className="text-sm text-carvao-900">{hora(p.hora)} · {p.origem === "IFOOD" ? "iFood" : "Manual"}{p.numero && ` #${p.numero}`} · {p.cliente ?? "sem nome"}</p>
+        <p className="text-xs text-carvao-500">{p.bairro}{p.ifoodCents != null && ` · iFood ${formatBRL(p.ifoodCents)}`}{p.jaNoSite && " · já no site próprio"}{p.conferencia === "PENDENTE" && " · a conferir"}</p>
+        <a href={`/api/delivery/evidence/${p.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">Ver nota</a>
+      </div>
+      <p className="shrink-0 text-sm font-semibold text-vinho-500">{p.lojaCents != null ? formatBRL(p.lojaCents) : "—"}{p.provisoria && "*"}</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="font-display text-xl font-semibold text-vinho-500">Relatório do motoboy</h1>
+        <p className="text-sm text-carvao-500">Tudo que o motoboy fez e foi lançado: entregas por rota, pedidos errados, retornos, site próprio e cartão.</p>
+      </div>
+
+      <div className="card space-y-2">
+        <select className="field-input" value={motoboyId} onChange={(e) => { setMotoboyId(e.target.value); setRel(null); if (e.target.value) carregar(e.target.value); }}>
+          <option value="">Escolher motoboy…</option>
+          {motoboys.map((m) => <option key={m.id} value={m.id}>{nome(m)}{!m.active ? " (inativo)" : ""}</option>)}
+        </select>
+        <div className="flex flex-wrap gap-2">
+          {([["hoje", "Hoje"], ["ontem", "Ontem"], ["3dias", "Últimos 3 dias"], ["semana", "Esta semana"], ["mes", "Este mês"]] as const).map(([k, rot]) => (
+            <button key={k} type="button" onClick={() => { const p = atalho(k); setDe(p.de); setAte(p.ate); carregar(motoboyId, p.de, p.ate); }} className="rounded-full border border-carvao-100 bg-white px-3 py-1 text-xs font-semibold text-carvao-700 hover:bg-crosta-100">{rot}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div><label className="field-label">De</label><input type="date" className="field-input" value={de} onChange={(e) => e.target.value && setDe(e.target.value)} /></div>
+          <div><label className="field-label">Até</label><input type="date" className="field-input" value={ate} onChange={(e) => e.target.value && setAte(e.target.value)} /></div>
+        </div>
+        <button onClick={() => carregar()} disabled={!motoboyId || carregando} className="btn-primary w-full text-sm">{carregando ? "Carregando…" : "Ver relatório"}</button>
+        {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+      </div>
+
+      {rel && (
+        <>
+          <div className="card space-y-1 text-sm">
+            <p className="font-display text-lg font-semibold text-vinho-500">{rel.motoboy.nome} · {br(rel.de)} a {br(rel.ate)}</p>
+            <p className="flex justify-between"><span>Entregas lançadas</span><span className="font-semibold">{rel.totais.entregas}</span></p>
+            <p className="flex justify-between"><span>iFood</span><span>{formatBRL(rel.totais.ifoodCents)}</span></p>
+            <p className="flex justify-between"><span>Entregas manuais</span><span>{formatBRL(rel.totais.manualCents)}</span></p>
+            <p className="flex justify-between"><span>Site próprio ({rel.totais.siteQtd})</span><span>{formatBRL(rel.totais.siteCents)}</span></p>
+            <p className="flex justify-between"><span>Reentregas + retornos</span><span>{formatBRL(rel.totais.reentregaCents + rel.totais.retornoCents)}</span></p>
+            <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(rel.totais.extrasCents)}</span></p>
+            <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold text-vinho-500"><span>Total que o motoboy fez</span><span>{formatBRL(rel.totais.totalCents)}</span></p>
+            <p className="flex justify-between text-xs text-carvao-500"><span>Passado no cartão (extratos)</span><span>{formatBRL(rel.totais.cartaoCents)}</span></p>
+            {rel.pagoCents !== null && (
+              <p className="flex justify-between text-xs text-carvao-700"><span>Já pago/adiantado (período)</span><span>{formatBRL(rel.pagoCents)}</span></p>
+            )}
+          </div>
+
+          {rel.dias.length === 0 && <p className="text-sm text-carvao-500">Nenhuma atividade desse motoboy no período.</p>}
+          {rel.dias.map((d) => (
+            <div key={d.data} className="card space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="font-display text-lg font-semibold text-vinho-500">{br(d.data)}</p>
+                <p className="font-semibold text-carvao-900">{formatBRL(d.totalDiaCents)}</p>
+              </div>
+              {d.semFechamento && <p className="text-xs text-crosta-600">Esse dia ainda não tem o fechamento do motoboy (site próprio e extrato da maquininha não entraram na conta).</p>}
+              {d.rotas.map((r) => (
+                <div key={r.id} className="rounded-card bg-crosta-50 p-2">
+                  <p className="text-xs font-semibold text-carvao-700">Rota {r.numero} · saiu {hora(r.saiu)}{r.voltou ? ` · voltou ${hora(r.voltou)}` : " · em rota"}</p>
+                  {r.pedidos.map(linha)}
+                </div>
+              ))}
+              {d.soltos.length > 0 && <div><p className="text-xs font-semibold text-carvao-500">Fora de rota</p>{d.soltos.map(linha)}</div>}
+              {d.reentregas.length > 0 && (
+                <div><p className="text-xs font-semibold text-carvao-500">Pedidos errados / retornos</p>
+                  {d.reentregas.map((x) => (
+                    <p key={x.id} className="flex justify-between text-sm"><span>{x.papel === "reenvio" ? "Reenvio" : "Retorno"}{x.numero && ` #${x.numero}`}{x.cliente && ` · ${x.cliente}`} <a href={`/api/delivery/evidence/${x.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">nota</a></span><span>{formatBRL(x.taxaCents)}</span></p>
+                  ))}
+                </div>
+              )}
+              {d.retornos.map((x) => <p key={x.id} className="flex justify-between text-sm"><span>Retorno{x.numero && ` #${x.numero}`} · {x.motivo}</span><span>{formatBRL(x.valorCents)}</span></p>)}
+              {d.extras.map((x) => <p key={x.id} className="flex justify-between text-sm"><span>Taxa extra{x.pedido && ` (${x.pedido})`} · {x.motivo}</span><span>{formatBRL(x.valorCents)}</span></p>)}
+              {d.fechamento && (
+                <div className="border-t border-carvao-100 pt-2 text-sm">
+                  <p className="flex justify-between"><span>Site próprio ({d.fechamento.siteCount})</span><span>{formatBRL(d.fechamento.siteCents)}</span></p>
+                  {d.fechamento.cartaoCents > 0 && <p className="flex justify-between text-xs text-carvao-500"><span>Extrato da maquininha</span><span>{formatBRL(d.fechamento.cartaoCents)}</span></p>}
+                  <p className="flex justify-between"><span>Motoboy informou</span><span>{formatBRL(d.fechamento.informadoCents)}</span></p>
+                  {d.fechamento.divergenciaCents !== 0 && <p className="text-xs text-vinho-500">Divergência de {formatBRL(d.fechamento.divergenciaCents)}: {d.fechamento.motivo}</p>}
+                  <div className="flex gap-3 text-xs font-semibold">
+                    {d.fechamento.siteEvidenceId && <a href={`/api/delivery/evidence/${d.fechamento.siteEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver relatório do site</a>}
+                    {d.fechamento.cartaoEvidenceId && <a href={`/api/delivery/evidence/${d.fechamento.cartaoEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver extrato da maquininha</a>}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          <p className="text-[11px] text-carvao-500">* valor provisório (bairro fora da tabela). Entregas riscadas foram canceladas e não entram na conta.</p>
+
+          {rel.pagamentos && rel.pagamentos.length > 0 && (
+            <div className="card space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Pagamentos no período</p>
+              {rel.pagamentos.map((x) => (
+                <p key={x.id} className={`flex justify-between text-sm ${x.status === "ESTORNADO" ? "line-through opacity-60" : ""}`}>
+                  <span>{x.tipo === "PAGAMENTO" ? "Pagamento" : "Adiantamento"} · {x.forma === "PIX" ? "Pix" : "Dinheiro"} · {br(x.de)} a {br(x.ate)} <a href={`/api/delivery/evidence/${x.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">comprovante</a></span>
+                  <span>{formatBRL(x.valorCents)}</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

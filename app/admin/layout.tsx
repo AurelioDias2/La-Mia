@@ -7,6 +7,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 
 const navItems = [
   { href: "/admin", label: "Início" },
+  { href: "/delivery", label: "Delivery" },
   { href: "/admin/funcionarios", label: "Funcionários" },
   { href: "/admin/solicitacoes", label: "Solicitações" },
   { href: "/admin/calendario", label: "Calendário" },

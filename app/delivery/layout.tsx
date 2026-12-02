@@ -10,6 +10,7 @@ const nav = [
   { href: "/delivery/ocorrencias", label: "Pedido errado" },
   { href: "/delivery/caixa", label: "Caixa" },
   { href: "/delivery/fechamento", label: "Fechamento" },
+  { href: "/delivery/relatorio", label: "Relatório do motoboy" },
   { href: "/delivery/maquininhas", label: "Maquininhas" },
   { href: "/delivery/motoboys", label: "Motoboys" },
   { href: "/delivery/bairros", label: "Bairros e taxas" },
@@ -44,7 +45,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
           {[
             ...nav,
             { href: "/delivery/solicitacoes", label: pendentes > 0 ? `Solicitações (${pendentes})` : "Solicitações" },
-            ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }] : []),
+            ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }, { href: "/delivery/dias", label: "Dias enviados" }] : []),
             ...(level === "ADMIN" ? [{ href: "/delivery/acessos", label: "Logins" }] : []),
           ].map((n) => (
             <Link

@@ -1,7 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
-import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo } from "@/lib/delivery-caixa";
+import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo, reabrirCaixa } from "@/lib/delivery-caixa";
 import { ehSaidaExcepcional } from "@/lib/delivery-labels";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
@@ -225,5 +225,85 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
     caixa: { ...caixa, fechado: !!fechamentoCaixa, divergenciaCents: fechamentoCaixa?.divergenceCents ?? null },
     saidasExcepcionais: { qtd: excepcionais.length, totalCents: excepcionais.reduce((a, m) => a + m.amountCents, 0) },
     pendencias: { pedidos: pedidosPend, ocorrencias: ocorrPend[0] + ocorrPend[1] },
+    encerramento: { pendencias: await pendenciasDoEncerramento(tx, shiftId), encerradoEm: shift.closedAt, nota: shift.closingNote },
   };
+}
+
+/**
+ * O que ainda está faltando pra encerrar o dia: motoboy que trabalhou e não foi fechado, maquininha que não voltou.
+ * (Pedido esperando conferência da Administração NÃO trava: a Administração confere depois.)
+ */
+export async function pendenciasDoEncerramento(tx: Tx, shiftId: string): Promise<string[]> {
+  const [shift, fechados, maquininhas, pedidos] = await Promise.all([
+    tx.deliveryShift.findUnique({ where: { id: shiftId }, include: { motoboys: { include: { motoboy: { select: { fullName: true, nickname: true } } } } } }),
+    tx.motoboyClosing.findMany({ where: { shiftId, status: "ATIVO" }, select: { motoboyId: true } }),
+    tx.cardMachineAssignment.findMany({ where: { shiftId, returnedAt: null }, include: { machine: { select: { label: true } }, motoboy: { select: { fullName: true, nickname: true } } } }),
+    tx.deliveryOrder.groupBy({ by: ["motoboyId"], where: { shiftId, status: "ATIVO" }, _count: true }),
+  ]);
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  const feitos = new Set(fechados.map((f) => f.motoboyId));
+  const comEntrega = new Set(pedidos.map((p) => p.motoboyId));
+  const out: string[] = [];
+  for (const sm of shift.motoboys) {
+    if (feitos.has(sm.motoboyId)) continue;
+    const c = await calcularMotoboyDoExpediente(tx, shiftId, sm.motoboyId);
+    const trabalhou = comEntrega.has(sm.motoboyId) || c.reentregaCents + c.retornoCents + c.extrasCents > 0;
+    if (trabalhou) out.push(`${sm.motoboy.nickname || sm.motoboy.fullName} ainda não foi fechado`);
+  }
+  for (const m of maquininhas) out.push(`A maquininha ${m.machine.label} ainda está com ${m.motoboy.nickname || m.motoboy.fullName}`);
+  return out;
+}
+
+/**
+ * "Encerrar e enviar o dia": exige o caixa fechado. Se faltar algo (motoboy sem fechar, maquininha na rua), só encerra
+ * com confirmação + justificativa e o dia fica PENDENTE (documentação faltando) pra Administração ver. Depois disso o
+ * expediente não aceita mais lançamentos; o dia seguinte abre normalmente.
+ */
+export async function encerrarExpediente(tx: Tx, p: { userId: string; shiftId: string; note?: string | null; confirmarPendencias?: boolean }) {
+  const shift = await tx.deliveryShift.findUnique({ where: { id: p.shiftId } });
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  if (shift.status !== "ABERTO") throw new RegraDeliveryError("EXPEDIENTE_FECHADO", "Esse dia já foi encerrado.");
+  if (!(await fechamentoAtivo(tx, p.shiftId))) {
+    throw new RegraDeliveryError("CAIXA_NAO_FECHADO", "Feche o caixa (conte o dinheiro e mande a foto) antes de encerrar o dia.");
+  }
+  const pendencias = await pendenciasDoEncerramento(tx, p.shiftId);
+  const nota = p.note?.trim() ?? "";
+  if (pendencias.length > 0 && (!p.confirmarPendencias || nota.length < 5)) {
+    throw new RegraDeliveryError("PENDENCIAS_NO_ENCERRAMENTO", `Ainda falta: ${pendencias.join("; ")}. Resolva, ou confirme e explique o motivo para encerrar mesmo assim.`);
+  }
+  const up = await tx.deliveryShift.update({
+    where: { id: p.shiftId },
+    data: { status: pendencias.length > 0 ? "PENDENTE" : "FECHADO", closedAt: new Date(), closedById: p.userId, closingNote: nota || null, closingPendencies: pendencias },
+  });
+  await logAudit(tx, { actorId: p.userId, action: "SHIFT_CLOSED", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { status: up.status, pendencias, note: nota || null } });
+  return up;
+}
+
+/** Só a Administração: reabre o dia (e o caixa, se estava fechado) pra corrigir algo. Fica no histórico. */
+export async function reabrirExpediente(tx: Tx, p: { userId: string; shiftId: string; reason: string }) {
+  const shift = await tx.deliveryShift.findUnique({ where: { id: p.shiftId } });
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  if (shift.status === "ABERTO") throw new RegraDeliveryError("EXPEDIENTE_JA_ABERTO", "Esse dia já está aberto.");
+  if (p.reason.trim().length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o motivo da reabertura.");
+  if (await fechamentoAtivo(tx, p.shiftId)) await reabrirCaixa(tx, { userId: p.userId, shiftId: p.shiftId, reason: p.reason });
+  const up = await tx.deliveryShift.update({ where: { id: p.shiftId }, data: { status: "ABERTO", closedAt: null, closedById: null, closingNote: null, closingPendencies: [] } });
+  await logAudit(tx, { actorId: p.userId, action: "SHIFT_REOPENED", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { reason: p.reason.trim(), anterior: shift.status } });
+  return up;
+}
+
+/** Últimos dias (Administração): status, caixa e o que ficou faltando. */
+export async function listarDias(tx: Tx, limite = 20) {
+  const shifts = await tx.deliveryShift.findMany({
+    orderBy: { businessDate: "desc" }, take: limite,
+    include: { closings: { where: { reopenedAt: null }, take: 1 }, motoboyClosings: { where: { status: "ATIVO" }, select: { calculatedCents: true } } },
+  });
+  const ids = Array.from(new Set(shifts.flatMap((s) => [s.openedById, s.closedById ?? ""]).filter(Boolean)));
+  const us = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, employee: { select: { fullName: true } } } });
+  const nome = new Map(us.map((u) => [u.id, u.employee?.fullName ?? u.username]));
+  return shifts.map((s) => ({
+    id: s.id, data: s.businessDate.toISOString().slice(0, 10), status: s.status, abertoPor: nome.get(s.openedById) ?? "—",
+    encerradoPor: s.closedById ? nome.get(s.closedById) ?? "—" : null, encerradoEm: s.closedAt, nota: s.closingNote, pendencias: s.closingPendencies,
+    caixa: s.closings[0] ? { contadoCents: s.closings[0].countedCents, divergenciaCents: s.closings[0].divergenceCents, motivo: s.closings[0].divergenceReason } : null,
+    totalMotoboysCents: s.motoboyClosings.reduce((a, m) => a + m.calculatedCents, 0),
+  }));
 }

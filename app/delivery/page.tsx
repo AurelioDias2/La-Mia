@@ -7,6 +7,9 @@ import { formatBRL } from "@/lib/money";
 type Motoboy = { id: string; fullName: string; nickname: string | null; modality: "FIXO" | "EXTRA"; active: boolean };
 type Shift = {
   id: string;
+  status: "ABERTO" | "PENDENTE" | "FECHADO";
+  closedAt: string | null;
+  closingPendencies: string[];
   openedAt: string;
   openingCashCents: number;
   openingEvidenceId: string;
@@ -14,12 +17,6 @@ type Shift = {
   motoboys: { addedLate: boolean; motoboy: Motoboy }[];
 } | null;
 
-// Atalhos do painel: o que já existe fica ativo; o resto aparece como "em breve"
-// (vem nas próximas fases) pra não parecer que está quebrado.
-const EM_BREVE = [
-  "Fechar motoboy", "Fechamento geral do expediente",
-  "Pagamentos dos motoboys", "Relatórios por período",
-];
 
 export default function DeliveryPainel() {
   const [shift, setShift] = useState<Shift | undefined>(undefined);
@@ -76,8 +73,10 @@ export default function DeliveryPainel() {
         <>
           <div className="card">
             <div className="mb-2 flex items-center justify-between">
-              <p className="font-display text-lg font-semibold text-vinho-500">Expediente aberto</p>
-              <span className="pill bg-oliva-50 text-oliva-500">Em andamento</span>
+              <p className="font-display text-lg font-semibold text-vinho-500">{shift.status === "ABERTO" ? "Expediente aberto" : "Dia encerrado"}</p>
+              {shift.status === "ABERTO" && <span className="pill bg-oliva-50 text-oliva-500">Em andamento</span>}
+              {shift.status === "FECHADO" && <span className="pill bg-carvao-100 text-carvao-700">Enviado</span>}
+              {shift.status === "PENDENTE" && <span className="pill bg-crosta-100 text-crosta-600">Enviado com pendências</span>}
             </div>
             <div className="grid grid-cols-3 gap-3 text-center">
               <div>
@@ -99,6 +98,17 @@ export default function DeliveryPainel() {
               Ver foto do caixa na abertura
             </a>
           </div>
+
+          {shift.status === "ABERTO" ? (
+            <Link href="/delivery/fechamento" className="btn-primary block text-center">Fechar os motoboys e encerrar o dia</Link>
+          ) : (
+            <div className="card">
+              <p className="text-sm text-carvao-700">
+                Encerrado às {shift.closedAt ? new Date(shift.closedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "—"}. Amanhã é só abrir o expediente de novo.
+              </p>
+              {shift.closingPendencies.length > 0 && <ul className="mt-1 list-disc pl-4 text-xs text-crosta-600">{shift.closingPendencies.map((p) => <li key={p}>{p}</li>)}</ul>}
+            </div>
+          )}
 
           <div className="card">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Motoboys em atividade</p>
@@ -131,27 +141,19 @@ export default function DeliveryPainel() {
       )}
 
       <div className="card">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Cadastros</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Atalhos</p>
         <div className="grid grid-cols-2 gap-2">
           <Link href="/delivery/entregas" className="btn-secondary text-center text-sm">Entregas iFood / manuais</Link>
           <Link href="/delivery/ocorrencias" className="btn-secondary text-center text-sm">Pedido errado / retorno / taxa extra</Link>
           <Link href="/delivery/caixa" className="btn-secondary text-center text-sm">Caixa</Link>
+          <Link href="/delivery/fechamento" className="btn-secondary text-center text-sm">Fechamento e encerrar o dia</Link>
+          <Link href="/delivery/relatorio" className="btn-secondary text-center text-sm">Relatório do motoboy</Link>
           <Link href="/delivery/maquininhas" className="btn-secondary text-center text-sm">Maquininhas</Link>
           <Link href="/delivery/motoboys" className="btn-secondary text-center text-sm">Motoboys</Link>
           <Link href="/delivery/bairros" className="btn-secondary text-center text-sm">Bairros e taxas</Link>
         </div>
       </div>
 
-      <div className="card">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Em breve (próximas fases)</p>
-        <div className="grid grid-cols-2 gap-2">
-          {EM_BREVE.map((t) => (
-            <span key={t} className="rounded-card border border-dashed border-carvao-100 px-2 py-2 text-center text-[11px] text-carvao-300">
-              {t}
-            </span>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

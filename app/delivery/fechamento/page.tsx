@@ -12,12 +12,13 @@ type Fechamento = {
 };
 type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null };
 type Resumo = {
-  shift: { id: string; status: string };
+  shift: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" };
   motoboys: Linha[]; faltamFechar: string[];
   totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number; cartaoCents: number };
   caixa: { esperadoCents: number; fechado: boolean; divergenciaCents: number | null };
   saidasExcepcionais: { qtd: number; totalCents: number };
   pendencias: { pedidos: number; ocorrencias: number };
+  encerramento: { pendencias: string[]; encerradoEm: string | null; nota: string | null };
 };
 
 const VAZIO = { siteCount: "", siteFees: "", cardTotal: "", reported: "", divergenceReason: "", cashHanded: "", notes: "" };
@@ -32,6 +33,9 @@ export default function FechamentoPage() {
   const [fotoCartao, setFotoCartao] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notaFim, setNotaFim] = useState("");
+  const [confirmaFim, setConfirmaFim] = useState(false);
+  const [erroFim, setErroFim] = useState<string | null>(null);
 
   async function load() {
     setDados(await fetch("/api/delivery/fechamento").then((r) => r.json()));
@@ -45,6 +49,15 @@ export default function FechamentoPage() {
 
   function abrir(id: string) {
     setAberto(id); setF(VAZIO); setFotoSite(null); setFotoDinheiro(null); setFotoCartao(null); setErro(null);
+  }
+
+  async function encerrar() {
+    if (busy) return;
+    setBusy(true); setErroFim(null);
+    const res = await fetch("/api/delivery/expediente/encerrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: notaFim, confirmarPendencias: confirmaFim }) });
+    setBusy(false);
+    if (!res.ok) return setErroFim((await res.json().catch(() => null))?.message ?? "Não foi possível encerrar o dia.");
+    load();
   }
 
   async function anular(fe: Fechamento) {
@@ -155,7 +168,7 @@ export default function FechamentoPage() {
               </div>
             </div>
           ) : (
-            !r.caixa.fechado && aberto !== m.motoboyId && <button onClick={() => abrir(m.motoboyId)} className="btn-secondary w-full text-sm">Fechar {m.nome}</button>
+            !r.caixa.fechado && r.shift.status === "ABERTO" && aberto !== m.motoboyId && <button onClick={() => abrir(m.motoboyId)} className="btn-secondary w-full text-sm">Fechar {m.nome}</button>
           )}
 
           {atual?.motoboyId === m.motoboyId && !m.fechamento && (
@@ -208,6 +221,32 @@ export default function FechamentoPage() {
           )}
         </div>
       ))}
+
+      {r.shift.status !== "ABERTO" ? (
+        <div className="card space-y-1">
+          <p className="font-display text-lg font-semibold text-vinho-500">{r.shift.status === "FECHADO" ? "Dia encerrado e enviado" : "Dia enviado com pendências"}</p>
+          <p className="text-sm text-carvao-700">Encerrado às {r.encerramento.encerradoEm ? new Date(r.encerramento.encerradoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "—"}. Amanhã é só abrir o expediente e o caixa de novo.</p>
+          {r.encerramento.nota && <p className="text-xs text-carvao-500">“{r.encerramento.nota}”</p>}
+        </div>
+      ) : (
+        <div className="card space-y-2">
+          <p className="font-display text-lg font-semibold text-vinho-500">Encerrar e enviar o dia</p>
+          <ul className="space-y-1 text-sm">
+            <li className={r.caixa.fechado ? "text-oliva-500" : "text-vinho-500"}>{r.caixa.fechado ? "✓ Caixa fechado" : "✗ Falta fechar o caixa (conte o dinheiro e mande a foto)"}{!r.caixa.fechado && <> · <Link href="/delivery/caixa" className="font-semibold underline">ir ao caixa</Link></>}</li>
+            {r.encerramento.pendencias.length === 0 ? <li className="text-oliva-500">✓ Motoboys fechados e maquininhas devolvidas</li> : r.encerramento.pendencias.map((p) => <li key={p} className="text-vinho-500">✗ {p}</li>)}
+          </ul>
+          {r.caixa.fechado && r.encerramento.pendencias.length > 0 && (
+            <div className="space-y-1">
+              <label className="field-label">Se vai encerrar mesmo assim, explique o motivo</label>
+              <textarea className="field-input" rows={2} value={notaFim} onChange={(e) => setNotaFim(e.target.value)} />
+              <label className="flex items-center gap-2 text-xs text-carvao-700"><input type="checkbox" checked={confirmaFim} onChange={(e) => setConfirmaFim(e.target.checked)} /> Sei que está faltando coisa e quero encerrar mesmo assim</label>
+            </div>
+          )}
+          {erroFim && <p className="text-sm text-vinho-500">{erroFim}</p>}
+          <button onClick={encerrar} disabled={busy || !r.caixa.fechado || (r.encerramento.pendencias.length > 0 && (!confirmaFim || notaFim.trim().length < 5))} className="btn-primary w-full">{busy ? "Enviando…" : "Encerrar e enviar o dia"}</button>
+          <p className="text-[11px] text-carvao-500">Depois de encerrado, o dia não recebe mais lançamentos (só a Administração reabre). Os pedidos de correção continuam valendo.</p>
+        </div>
+      )}
     </div>
   );
 }

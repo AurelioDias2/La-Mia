@@ -45,6 +45,12 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 - **Motoboy**: cadastro rápido só com o nome (Pix, WhatsApp etc. depois, em "Editar"); também dá pra cadastrar direto no pedido.
 - **Logins do Delivery** (aba "Logins", só Administração): cria usuário + senha só do Delivery (sem ficha de funcionário), um por pessoa ou genérico; senha aparece uma vez; nova senha, desativar, operacional/responsável. Quem tem só login do Delivery entra direto no Delivery.
 
+## Encerrar o dia, relatório do motoboy e acesso total
+- **Encerrar e enviar o dia** (fim da tela Fechamento): exige o caixa fechado; se faltar motoboy fechar ou maquininha voltar, só encerra com confirmação + motivo e o dia fica "Enviado com pendências". Depois disso o dia não aceita lançamentos; o dia seguinte abre normalmente. Administração vê tudo em **Dias enviados** e pode reabrir (reabre o caixa também; histórico guardado).
+- **Relatório do motoboy** (todos do Delivery): por período, tudo que foi lançado — rotas e entregas com foto da nota, reentregas, retornos, taxas extras, site próprio, extrato da maquininha, total e (só Administração/Responsável) pagamentos.
+- **Admin**: atalho "Delivery" no menu do Painel do Diretor; Diretor tem acesso a tudo.
+- Cadastros iniciais (login "Delivery" e motoboys) entram no deploy por variáveis da Vercel (`DELIVERY_LOGIN_HASH`, `DELIVERY_MOTOBOYS`), sem dados no repositório público.
+
 ## Permissões e pedido de correção
 - Quem só registra (Operacional/Responsável) executa tudo do dia a dia, mas **não cancela, estorna nem inativa**: usa "Pedir correção" (escreve o motivo do erro) e a Administração aprova (o sistema executa o cancelamento/estorno, com o texto da pessoa como motivo) ou recusa com explicação. Aba **Solicitações** (contador pra Administração). Um pedido pendente por lançamento (trava no banco). Nada é apagado.
 - Cancelar/estornar/inativar (pedido, caixa, reenvio, retorno, taxa extra, motoboy, maquininha) é **só da Administração** — a trava é no servidor, não só na tela.

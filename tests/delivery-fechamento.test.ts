@@ -4,14 +4,16 @@ import { criarDiretor } from "./helpers";
 import { salvarEvidencia } from "../lib/storage";
 import { abrirExpediente } from "../lib/delivery-shift";
 import { criarBairro, criarMotoboy } from "../lib/delivery-cadastros";
-import { registrarPedido } from "../lib/delivery-pedidos";
-import { registrarMovimento, saldoDoCaixa } from "../lib/delivery-caixa";
-import { anularFechamento, fecharMotoboy, resumoGeral } from "../lib/delivery-fechamento";
+import { criarRota, registrarPedido } from "../lib/delivery-pedidos";
+import { fecharCaixa, registrarMovimento, saldoDoCaixa } from "../lib/delivery-caixa";
+import { anularFechamento, encerrarExpediente, fecharMotoboy, listarDias, reabrirExpediente, resumoGeral } from "../lib/delivery-fechamento";
+import { criarMaquininha, devolverMaquininha, entregarMaquininha } from "../lib/delivery-maquininhas";
+import { relatorioMotoboy } from "../lib/delivery-relatorio-motoboy";
 import { analisarPeriodo } from "../lib/delivery-analises";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
 const HOJE = new Date(Date.UTC(2026, 11, 1));
-type K = "COMANDA" | "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA";
+type K = "COMANDA" | "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA" | "CAIXA_FECHAMENTO";
 const foto = async (u: string, kind: K) => (await salvarEvidencia(prisma, { kind, data: JPEG, uploadedById: u })).id;
 
 async function cenario() {
@@ -137,5 +139,111 @@ describe("caixa: saída é troco; o resto é exceção", () => {
     await mov("COMPRA_MATERIAL", "Sacolas de papel pra entrega");
     await expect(mov("PAGAMENTO_MOTOBOY", "Pagamento da semana do Zé")).rejects.toMatchObject({ codigo: "CATEGORIA_AUTOMATICA" });
     await expect(mov("ADIANTAMENTO", "Adiantamento do Zé hoje")).rejects.toMatchObject({ codigo: "CATEGORIA_AUTOMATICA" });
+  });
+});
+
+describe("encerrar o dia", () => {
+  beforeEach(resetDb);
+
+  const fecharOCaixa = async (u: string, shiftId: string) => {
+    const { esperadoCents } = await saldoDoCaixa(prisma, shiftId);
+    return fecharCaixa(prisma, { userId: u, shiftId, countedCents: esperadoCents, evidenceId: await foto(u, "CAIXA_FECHAMENTO" as any) });
+  };
+
+  it("exige o caixa fechado; com tudo certo o dia vira FECHADO e não aceita mais lançamentos", async () => {
+    const { u, ze, shift } = await cenario();
+    await expect(encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).rejects.toMatchObject({ codigo: "CAIXA_NAO_FECHADO" });
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharOCaixa(u.id, shift.id);
+    const up = await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id });
+    expect(up).toMatchObject({ status: "FECHADO", closedById: u.id, closingPendencies: [] });
+    expect(up.closedAt).toBeTruthy();
+    await expect(encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).rejects.toMatchObject({ codigo: "EXPEDIENTE_FECHADO" });
+    await expect(registrarMovimento(prisma, { userId: u.id, shiftId: shift.id, kind: "ENTRADA", category: "SUPRIMENTO", amountCents: 100, party: "x", reason: "motivo teste", evidenceId: await foto(u.id, "CAIXA_MOVIMENTO") }))
+      .rejects.toMatchObject({ codigo: "EXPEDIENTE_FECHADO" });
+  });
+
+  it("motoboy que trabalhou e não foi fechado trava; encerra só com confirmação + motivo e o dia fica PENDENTE", async () => {
+    const { u, shift } = await cenario();
+    await fecharOCaixa(u.id, shift.id);
+    await expect(encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).rejects.toMatchObject({ codigo: "PENDENCIAS_NO_ENCERRAMENTO" });
+    await expect(encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id, confirmarPendencias: true, note: "x" })).rejects.toMatchObject({ codigo: "PENDENCIAS_NO_ENCERRAMENTO" });
+    const up = await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id, confirmarPendencias: true, note: "Motoboy foi embora sem fechar" });
+    expect(up.status).toBe("PENDENTE");
+    expect(up.closingPendencies[0]).toContain("Zé ainda não foi fechado");
+    expect(up.closingNote).toContain("foi embora");
+  });
+
+  it("motoboy sem nenhuma entrega não trava o encerramento", async () => {
+    const u = await criarDiretor();
+    const ze = await criarMotoboy(prisma, u.id, { fullName: "Zé", modality: "FIXO" });
+    const shift = await abrirExpediente(prisma, { userId: u.id, businessDate: HOJE, openingCashCents: 5000, evidenceId: await foto(u.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id] });
+    await fecharOCaixa(u.id, shift.id);
+    expect((await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).status).toBe("FECHADO");
+  });
+
+  it("Administração reabre (com motivo): o dia e o caixa voltam a aceitar lançamentos; o histórico fica", async () => {
+    const { u, ze, shift } = await cenario();
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharOCaixa(u.id, shift.id);
+    await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id });
+    await expect(reabrirExpediente(prisma, { userId: u.id, shiftId: shift.id, reason: "x" })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    const r = await reabrirExpediente(prisma, { userId: u.id, shiftId: shift.id, reason: "Esqueci uma saída de troco" });
+    expect(r.status).toBe("ABERTO");
+    await registrarMovimento(prisma, { userId: u.id, shiftId: shift.id, kind: "SAIDA", category: "TROCO_ENTREGA", amountCents: 500, party: "Zé", reason: "Troco R$ 50", evidenceId: await foto(u.id, "CAIXA_MOVIMENTO") });
+    expect(await prisma.cashClosing.count({ where: { shiftId: shift.id } })).toBe(1); // fechamento antigo guardado
+    const dias = await listarDias(prisma);
+    expect(dias[0]).toMatchObject({ status: "ABERTO" });
+  });
+
+  it("maquininha que não voltou aparece como pendência até ser devolvida", async () => {
+    const { u, ze, shift } = await cenario();
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharOCaixa(u.id, shift.id);
+    const m = await criarMaquininha(prisma, u.id, { label: "Stone 1" });
+    await entregarMaquininha(prisma, { userId: u.id, machineId: m.id, motoboyId: ze.id, shiftId: shift.id });
+    await expect(encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).rejects.toMatchObject({ codigo: "PENDENCIAS_NO_ENCERRAMENTO" });
+    await devolverMaquininha(prisma, { userId: u.id, machineId: m.id });
+    expect((await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).status).toBe("FECHADO");
+  });
+
+  it("o dia seguinte abre normalmente depois de encerrar", async () => {
+    const { u, ze, shift } = await cenario();
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    const c = await fecharOCaixa(u.id, shift.id);
+    await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id });
+    const amanha = await abrirExpediente(prisma, { userId: u.id, businessDate: new Date(Date.UTC(2026, 11, 2)), openingCashCents: c.countedCents, evidenceId: await foto(u.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id] });
+    expect(amanha.status).toBe("ABERTO");
+    expect(amanha.expectedOpeningCents).toBe(c.countedCents);
+  });
+});
+
+describe("relatório do motoboy", () => {
+  beforeEach(resetDb);
+
+  it("lista as entregas por rota, soma igual ao fechamento e inclui site próprio e cartão", async () => {
+    const { u, ze, shift } = await cenario();
+    const rota = await criarRota(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id });
+    await prisma.deliveryOrder.updateMany({ where: { shiftId: shift.id, source: "IFOOD" }, data: { routeId: rota.id } });
+    await fecharMotoboy(prisma, {
+      userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 3, siteFeesCents: 2400, siteReportEvidenceId: await foto(u.id, "RELATORIO_SITE"),
+      cardTotalCents: 9000, cardReportEvidenceId: await foto(u.id, "EXTRATO_MAQUININHA"), reportedCents: 4800,
+    });
+    const r = await relatorioMotoboy(prisma, { motoboyId: ze.id, de: HOJE, ate: HOJE, comPagamentos: false });
+    expect(r.dias).toHaveLength(1);
+    expect(r.dias[0].rotas[0].pedidos).toHaveLength(2);
+    expect(r.dias[0].soltos).toHaveLength(2); // manuais (uma já no site próprio)
+    expect(r.totais).toMatchObject({ entregas: 3, ifoodCents: 1600, manualCents: 800, siteQtd: 3, siteCents: 2400, cartaoCents: 9000, totalCents: 4800 });
+    expect(r.dias[0].totalDiaCents).toBe(4800);
+    expect(r.pagamentos).toBeNull(); // quem só registra não vê pagamentos
+    const adm = await relatorioMotoboy(prisma, { motoboyId: ze.id, de: HOJE, ate: HOJE, comPagamentos: true });
+    expect(adm.pagamentos).toEqual([]);
+  });
+
+  it("dia sem movimento não aparece; período sem nada volta vazio", async () => {
+    const { ze } = await cenario();
+    const r = await relatorioMotoboy(prisma, { motoboyId: ze.id, de: new Date(Date.UTC(2026, 10, 1)), ate: new Date(Date.UTC(2026, 10, 5)), comPagamentos: true });
+    expect(r.dias).toEqual([]);
+    expect(r.totais.totalCents).toBe(0);
   });
 });
