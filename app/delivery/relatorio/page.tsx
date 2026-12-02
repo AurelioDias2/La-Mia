@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null; active: boolean };
-type Pedido = { id: string; hora: string; origem: "IFOOD" | "MANUAL"; numero: string | null; cliente: string | null; bairro: string | null; ifoodCents: number | null; lojaCents: number | null; provisoria: boolean; jaNoSite: boolean; status: "ATIVO" | "CANCELADO"; conferencia: string; evidenceId: string };
+type Pedido = { id: string; hora: string; origem: "IFOOD" | "MANUAL"; numero: string | null; cliente: string | null; bairro: string | null; ifoodCents: number | null; lojaCents: number | null; provisoria: boolean; jaNoSite: boolean; status: "ATIVO" | "CANCELADO"; conferencia: string; motivos: string[]; evidenceId: string };
 type Dia = {
   data: string; expediente: string; semFechamento: boolean; totalDiaCents: number;
   rotas: { id: string; numero: number; saiu: string; voltou: string | null; pedidos: Pedido[] }[]; soltos: Pedido[];
@@ -16,7 +17,7 @@ type Dia = {
 };
 type Rel = {
   motoboy: { id: string; nome: string }; de: string; ate: string; dias: Dia[];
-  totais: { entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; cartaoCents: number; totalCents: number };
+  totais: { divergenciaCents: number; diasComDivergencia: number; entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; cartaoCents: number; totalCents: number };
   pagamentos: { id: string; tipo: string; forma: string; valorCents: number; de: string; ate: string; status: string; evidenceId: string }[] | null; pagoCents: number | null;
 };
 
@@ -45,6 +46,15 @@ export default function RelatorioMotoboyPage() {
 
   useEffect(() => {
     fetch("/api/delivery/motoboys").then((r) => r.json()).then((m: Motoboy[]) => setMotoboys(m));
+    // Link vindo de Pagamentos: ?motoboyId=…&de=…&ate=…
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get("motoboyId"), d1 = q.get("de"), d2 = q.get("ate");
+    if (id) {
+      setMotoboyId(id);
+      if (d1 && d2) { setDe(d1); setAte(d2); }
+      carregar(id, d1 && d2 ? d1 : de, d1 && d2 ? d2 : ate);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function carregar(id = motoboyId, deX = de, ateX = ate) {
@@ -62,6 +72,7 @@ export default function RelatorioMotoboyPage() {
       <div>
         <p className="text-sm text-carvao-900">{hora(p.hora)} · {p.origem === "IFOOD" ? "iFood" : "Manual"}{p.numero && ` #${p.numero}`} · {p.cliente ?? "sem nome"}</p>
         <p className="text-xs text-carvao-500">{p.bairro}{p.ifoodCents != null && ` · iFood ${formatBRL(p.ifoodCents)}`}{p.jaNoSite && " · já no site próprio"}{p.conferencia === "PENDENTE" && " · a conferir"}</p>
+        {p.motivos.filter((m) => m.startsWith("VALOR_DIVERGENTE")).map((m) => <p key={m} className="text-xs font-semibold text-vinho-500">⚠ {rotuloMotivo(m)}</p>)}
         <a href={`/api/delivery/evidence/${p.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">Ver nota</a>
       </div>
       <p className="shrink-0 text-sm font-semibold text-vinho-500">{p.lojaCents != null ? formatBRL(p.lojaCents) : "—"}{p.provisoria && "*"}</p>
@@ -104,6 +115,11 @@ export default function RelatorioMotoboyPage() {
             <p className="flex justify-between"><span>Reentregas + retornos</span><span>{formatBRL(rel.totais.reentregaCents + rel.totais.retornoCents)}</span></p>
             <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(rel.totais.extrasCents)}</span></p>
             <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold text-vinho-500"><span>Total que o motoboy fez</span><span>{formatBRL(rel.totais.totalCents)}</span></p>
+            {rel.totais.diasComDivergencia > 0 && (
+              <p className="rounded-card bg-crosta-50 p-2 text-xs font-semibold text-vinho-500">
+                ⚠ Divergência no valor informado pelo motoboy: {formatBRL(Math.abs(rel.totais.divergenciaCents))} {rel.totais.divergenciaCents >= 0 ? "a mais" : "a menos"} no total, em {rel.totais.diasComDivergencia} dia{rel.totais.diasComDivergencia === 1 ? "" : "s"}.
+              </p>
+            )}
             <p className="flex justify-between text-xs text-carvao-500"><span>Passado no cartão (extratos)</span><span>{formatBRL(rel.totais.cartaoCents)}</span></p>
             {rel.pagoCents !== null && (
               <p className="flex justify-between text-xs text-carvao-700"><span>Já pago/adiantado (período)</span><span>{formatBRL(rel.pagoCents)}</span></p>
@@ -138,8 +154,11 @@ export default function RelatorioMotoboyPage() {
                 <div className="border-t border-carvao-100 pt-2 text-sm">
                   <p className="flex justify-between"><span>Site próprio ({d.fechamento.siteCount})</span><span>{formatBRL(d.fechamento.siteCents)}</span></p>
                   {d.fechamento.cartaoCents > 0 && <p className="flex justify-between text-xs text-carvao-500"><span>Extrato da maquininha</span><span>{formatBRL(d.fechamento.cartaoCents)}</span></p>}
+                  <p className="flex justify-between"><span>O sistema calculou</span><span>{formatBRL(d.totalDiaCents)}</span></p>
                   <p className="flex justify-between"><span>Motoboy informou</span><span>{formatBRL(d.fechamento.informadoCents)}</span></p>
-                  {d.fechamento.divergenciaCents !== 0 && <p className="text-xs text-vinho-500">Divergência de {formatBRL(d.fechamento.divergenciaCents)}: {d.fechamento.motivo}</p>}
+                  {d.fechamento.divergenciaCents !== 0 && (
+                    <p className="text-xs font-semibold text-vinho-500">⚠ Divergência no valor informado: {formatBRL(Math.abs(d.fechamento.divergenciaCents))} {d.fechamento.divergenciaCents > 0 ? "a mais" : "a menos"} do que o sistema calculou{d.fechamento.motivo ? ` — ${d.fechamento.motivo}` : ""}</p>
+                  )}
                   <div className="flex gap-3 text-xs font-semibold">
                     {d.fechamento.siteEvidenceId && <a href={`/api/delivery/evidence/${d.fechamento.siteEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver relatório do site</a>}
                     {d.fechamento.cartaoEvidenceId && <a href={`/api/delivery/evidence/${d.fechamento.cartaoEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver extrato da maquininha</a>}

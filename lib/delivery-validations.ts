@@ -141,6 +141,7 @@ export const fechamentoMotoboySchema = z.object({
   siteCount: z.coerce.number().int("Quantidade inválida.").min(0, "Quantidade inválida.").default(0),
   siteFees: z.string().default(""),
   siteReportEvidenceId: z.string().optional().nullable(),
+  semEntregasSite: z.boolean().optional(),
   cardTotal: z.string().optional().nullable(),
   cardReportEvidenceId: z.string().optional().nullable(),
   reported: z.string().min(1, "Informe quanto o motoboy diz ter a receber."),

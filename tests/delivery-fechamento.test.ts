@@ -44,7 +44,7 @@ describe("fechamento individual do motoboy", () => {
 
   it("divergência exige justificativa e fica guardada (positiva e negativa)", async () => {
     const { u, ze, shift } = await cenario();
-    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0 };
+    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true };
     await expect(fecharMotoboy(prisma, { ...args, reportedCents: 3000 })).rejects.toMatchObject({ codigo: "DIVERGENCIA_SEM_JUSTIFICATIVA" });
     const f = await fecharMotoboy(prisma, { ...args, reportedCents: 3000, divergenceReason: "Disse que fez mais uma entrega" });
     expect(f.calculatedCents).toBe(2400);
@@ -56,13 +56,15 @@ describe("fechamento individual do motoboy", () => {
     const { u, ze, shift } = await cenario();
     const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, reportedCents: 2400 };
     await expect(fecharMotoboy(prisma, { ...args, siteCount: 2, siteFeesCents: 1600 })).rejects.toMatchObject({ codigo: "FOTO_OBRIGATORIA" });
-    await expect(fecharMotoboy(prisma, { ...args, siteCount: 0, siteFeesCents: 1600 })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    await expect(fecharMotoboy(prisma, { ...args, siteCount: 0, siteFeesCents: 1600, semEntregasSite: true })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    // a pergunta do site próprio é obrigatória: sem entregas, precisa marcar que não houve
+    await expect(fecharMotoboy(prisma, { ...args, siteCount: 0, siteFeesCents: 0 })).rejects.toMatchObject({ codigo: "SITE_PROPRIO_OBRIGATORIO" });
     await expect(fecharMotoboy(prisma, { ...args, siteCount: 2, siteFeesCents: 1600, siteReportEvidenceId: await foto(u.id, "COMANDA") })).rejects.toMatchObject({ codigo: "FOTO_INVALIDA" });
   });
 
   it("não fecha duas vezes o mesmo motoboy; anular libera refazer e estorna o dinheiro entregue", async () => {
     const { u, ze, shift } = await cenario();
-    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 };
+    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 };
     const f = await fecharMotoboy(prisma, { ...args, cashHandedCents: 3000, cashEvidenceId: await foto(u.id, "CAIXA_MOVIMENTO") });
     await expect(fecharMotoboy(prisma, args)).rejects.toMatchObject({ codigo: "FECHAMENTO_JA_FEITO" });
     expect((await saldoDoCaixa(prisma, shift.id)).esperadoCents).toBe(8000); // 5000 + 3000 entregues pelo motoboy
@@ -79,7 +81,7 @@ describe("fechamento individual do motoboy", () => {
   it("dinheiro entregue exige a foto do dinheiro", async () => {
     const { u, ze, shift } = await cenario();
     await expect(
-      fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400, cashHandedCents: 1000 })
+      fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400, cashHandedCents: 1000 })
     ).rejects.toMatchObject({ codigo: "FOTO_OBRIGATORIA" });
     expect(await prisma.motoboyClosing.count()).toBe(0); // nada ficou pela metade
   });
@@ -109,7 +111,7 @@ describe("extrato da maquininha no fechamento", () => {
 
   it("total no cartão exige a foto do extrato, fica guardado e aparece nas Análises (sem entrar no pagamento)", async () => {
     const { u, ze, shift } = await cenario();
-    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400, cardTotalCents: 15000 };
+    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400, cardTotalCents: 15000 };
     await expect(fecharMotoboy(prisma, args)).rejects.toMatchObject({ codigo: "FOTO_OBRIGATORIA" });
     await expect(fecharMotoboy(prisma, { ...args, cardReportEvidenceId: await foto(u.id, "COMANDA") })).rejects.toMatchObject({ codigo: "FOTO_INVALIDA" });
     const f = await fecharMotoboy(prisma, { ...args, cardReportEvidenceId: await foto(u.id, "EXTRATO_MAQUININHA") });
@@ -122,7 +124,7 @@ describe("extrato da maquininha no fechamento", () => {
 
   it("sem cartão passado, nada é exigido", async () => {
     const { u, ze, shift } = await cenario();
-    const f = await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    const f = await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 });
     expect(f.cardTotalCents).toBe(0);
     expect(f.cardReportEvidenceId).toBeNull();
   });
@@ -153,7 +155,7 @@ describe("encerrar o dia", () => {
   it("exige o caixa fechado; com tudo certo o dia vira FECHADO e não aceita mais lançamentos", async () => {
     const { u, ze, shift } = await cenario();
     await expect(encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id })).rejects.toMatchObject({ codigo: "CAIXA_NAO_FECHADO" });
-    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 });
     await fecharOCaixa(u.id, shift.id);
     const up = await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id });
     expect(up).toMatchObject({ status: "FECHADO", closedById: u.id, closingPendencies: [] });
@@ -184,7 +186,7 @@ describe("encerrar o dia", () => {
 
   it("Administração reabre (com motivo): o dia e o caixa voltam a aceitar lançamentos; o histórico fica", async () => {
     const { u, ze, shift } = await cenario();
-    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 });
     await fecharOCaixa(u.id, shift.id);
     await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id });
     await expect(reabrirExpediente(prisma, { userId: u.id, shiftId: shift.id, reason: "x" })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
@@ -198,7 +200,7 @@ describe("encerrar o dia", () => {
 
   it("maquininha que não voltou aparece como pendência até ser devolvida", async () => {
     const { u, ze, shift } = await cenario();
-    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 });
     await fecharOCaixa(u.id, shift.id);
     const m = await criarMaquininha(prisma, u.id, { label: "Stone 1" });
     await entregarMaquininha(prisma, { userId: u.id, machineId: m.id, motoboyId: ze.id, shiftId: shift.id });
@@ -209,7 +211,7 @@ describe("encerrar o dia", () => {
 
   it("o dia seguinte abre normalmente depois de encerrar", async () => {
     const { u, ze, shift } = await cenario();
-    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, semEntregasSite: true, reportedCents: 2400 });
     const c = await fecharOCaixa(u.id, shift.id);
     await encerrarExpediente(prisma, { userId: u.id, shiftId: shift.id });
     const amanha = await abrirExpediente(prisma, { userId: u.id, businessDate: new Date(Date.UTC(2026, 11, 2)), openingCashCents: c.countedCents, evidenceId: await foto(u.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id] });

@@ -84,6 +84,8 @@ export async function fecharMotoboy(
     siteCount: number;
     siteFeesCents: number;
     siteReportEvidenceId?: string | null;
+    /** Marcar explicitamente quando o motoboy NÃO fez entregas do site próprio (senão o relatório com foto é obrigatório). */
+    semEntregasSite?: boolean;
     /** Extrato da maquininha: quanto o motoboy passou no cartão (digitado do extrato) + foto do extrato. */
     cardTotalCents?: number;
     cardReportEvidenceId?: string | null;
@@ -109,6 +111,9 @@ export async function fecharMotoboy(
 
   if (!naoNegativo(p.siteCount) || !naoNegativo(p.siteFeesCents) || !naoNegativo(p.reportedCents) || !naoNegativo(p.cashHandedCents ?? 0) || !naoNegativo(p.cardTotalCents ?? 0)) {
     throw new RegraDeliveryError("VALOR_INVALIDO", "Os valores e quantidades não podem ser negativos.");
+  }
+  if (p.siteCount === 0 && !p.semEntregasSite) {
+    throw new RegraDeliveryError("SITE_PROPRIO_OBRIGATORIO", "Informe quantas entregas o motoboy fez no site próprio (com a foto do relatório) — ou marque que ele não fez nenhuma.");
   }
   if (p.siteCount === 0 && p.siteFeesCents > 0) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe quantas entregas do site próprio o relatório mostra.");
   if (p.siteCount > 0 && p.siteFeesCents === 0) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o valor das entregas do site próprio.");

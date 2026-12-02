@@ -1,4 +1,5 @@
 // Sem imports de servidor: usado pelas telas e pelo módulo da IA.
+import { formatBRL } from "@/lib/money";
 export const CAMPOS_COMANDA = ["orderNumber", "customerName", "address", "neighborhood", "ifoodFee", "dateTime"] as const;
 export type CampoComanda = (typeof CAMPOS_COMANDA)[number];
 
@@ -13,6 +14,11 @@ export const ROTULO_CAMPO: Record<CampoComanda, string> = {
 
 /** Por que um pedido ficou pendente de conferência, em português claro. */
 export function rotuloMotivo(codigo: string): string {
+  if (codigo.startsWith("VALOR_DIVERGENTE_FOTO:")) {
+    const [, digitado, foto] = codigo.split(":").map(Number);
+    const dif = digitado - foto;
+    return `Valor informado ${formatBRL(digitado)} diverge da foto (${formatBRL(foto)}): ${formatBRL(Math.abs(dif))} a ${dif > 0 ? "mais" : "menos"}`;
+  }
   const [base, detalhe] = codigo.split(":");
   if (detalhe && base === "QUANTIDADE_MAIOR_QUE_NA_COMANDA") return `Quantidade informada de "${detalhe}" é maior que a da comanda`;
   if (detalhe && base === "PRECO_NAO_INFORMADO") return `Sem valor unitário de "${detalhe}"`;

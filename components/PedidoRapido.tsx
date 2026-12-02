@@ -30,6 +30,7 @@ export function PedidoRapido({
 }) {
   const [motoboyId, setMotoboyId] = useState("");
   const [cliente, setCliente] = useState("");
+  const [numero, setNumero] = useState("");
   const [valor, setValor] = useState("");
   const [fotoId, setFotoId] = useState<string | null>(null);
   const [fotoKey, setFotoKey] = useState(0);
@@ -63,10 +64,12 @@ export function PedidoRapido({
         const res = await fetch("/api/delivery/comandas/ler", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evidenceId: fotoId }) });
         const d = await res.json();
         if (cancelado) return;
+        if (d.desligada) return; // IA desligada: tudo manual
         if (!res.ok) throw new Error();
         const l: Leitura = d.leitura;
         setLeitura(l);
         if (!clienteTocado.current && l.campos.customerName) setCliente(l.campos.customerName);
+        setNumero((x) => x || l.campos.orderNumber || "");
         if (l.campos.neighborhood) {
           const exato = (d.bairro.sugestoes as Bairro[]).find((b) => b.id === d.bairro.exatoId);
           if (exato) { setBairro(exato); setBairroTexto(exato.name); }
@@ -93,7 +96,7 @@ export function PedidoRapido({
     return () => clearTimeout(t);
   }, [bairroTexto, bairro]);
 
-  const precisaBairro = !!fotoId && !lendo && !bairro;
+  const precisaBairro = !bairro; // tudo manual: o bairro é sempre digitado e escolhido na lista
   const foraDaTabela = precisaBairro && bairroTexto.trim().length > 1 && sugestoes.length === 0;
   const pronto =
     !!motoboyId && !!fotoId && !lendo && cliente.trim().length >= 2 && valor.trim().length > 0 &&
@@ -117,7 +120,7 @@ export function PedidoRapido({
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           motoboyId, routeId, source: "IFOOD", evidenceId: fotoId,
-          orderNumber: c?.orderNumber ?? "", customerName: cliente, address: c?.address ?? "", dateTime: c?.dateTime ?? "",
+          orderNumber: numero.trim() || c?.orderNumber || "", customerName: cliente, address: c?.address ?? "", dateTime: c?.dateTime ?? "",
           neighborhoodId: bairro?.id ?? null, neighborhoodRaw: bairroTexto, ifoodFee: valor, typedFee: foraDaTabela ? valorBairro : "",
         }),
       });
@@ -125,7 +128,7 @@ export function PedidoRapido({
       try { localStorage.setItem(CHAVE_MOTOBOY, motoboyId); } catch { /* ok */ }
       const m = motoboys.find((x) => x.id === motoboyId);
       setOk(`Salvo: ${cliente.trim()} · ${m ? nome(m) : ""} · ${formatBRL(parseBRL(valor) ?? 0)}`);
-      setCliente(""); setValor(""); setFotoId(null); setFotoKey((k) => k + 1); clienteTocado.current = false; setValorBairro("");
+      setCliente(""); setNumero(""); setValor(""); setBairro(null); setBairroTexto(""); setSugestoes([]); setFotoId(null); setFotoKey((k) => k + 1); clienteTocado.current = false; setValorBairro("");
       onSalvo();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Não foi possível registrar.");
@@ -142,6 +145,11 @@ export function PedidoRapido({
       <div>
         <label className="field-label">Nome da cliente</label>
         <input className="field-input" value={cliente} onChange={(e) => { clienteTocado.current = true; setCliente(e.target.value); }} autoComplete="off" />
+      </div>
+
+      <div>
+        <label className="field-label">Nº do pedido (se tiver)</label>
+        <input className="field-input" value={numero} onChange={(e) => setNumero(e.target.value)} autoComplete="off" />
       </div>
 
       <PhotoCapture key={fotoKey} kind="COMANDA" label="Foto do pedido (obrigatória)" onChange={setFotoId} />
@@ -161,9 +169,9 @@ export function PedidoRapido({
         <input className="field-input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex: 8,50" />
       </div>
 
-      {precisaBairro && (
+      {(
         <div>
-          <label className="field-label">Bairro (não consegui achar na foto)</label>
+          <label className="field-label">Bairro</label>
           <input className="field-input" value={bairroTexto} onChange={(e) => { setBairro(null); setBairroTexto(e.target.value); }} placeholder="Digite e escolha na lista" />
           {sugestoes.length > 0 && (
             <div className="mt-1 overflow-hidden rounded-card border border-carvao-100 bg-white">
@@ -174,6 +182,7 @@ export function PedidoRapido({
               ))}
             </div>
           )}
+          {bairro && <p className="mt-1 text-xs font-semibold text-oliva-500">Valor do bairro pro motoboy (tabela): {formatBRL(bairro.internalFeeCents)}</p>}
           {foraDaTabela && (
             <div className="mt-2">
               <label className="field-label">Bairro fora da tabela — valor pro motoboy (R$)</label>

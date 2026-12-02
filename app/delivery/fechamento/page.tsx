@@ -31,6 +31,7 @@ export default function FechamentoPage() {
   const [fotoSite, setFotoSite] = useState<string | null>(null);
   const [fotoDinheiro, setFotoDinheiro] = useState<string | null>(null);
   const [fotoCartao, setFotoCartao] = useState<string | null>(null);
+  const [semSite, setSemSite] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notaFim, setNotaFim] = useState("");
@@ -48,7 +49,7 @@ export default function FechamentoPage() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   function abrir(id: string) {
-    setAberto(id); setF(VAZIO); setFotoSite(null); setFotoDinheiro(null); setFotoCartao(null); setErro(null);
+    setAberto(id); setF(VAZIO); setFotoSite(null); setFotoDinheiro(null); setFotoCartao(null); setSemSite(false); setErro(null);
   }
 
   async function encerrar() {
@@ -80,8 +81,8 @@ export default function FechamentoPage() {
   }
 
   const atual = r.motoboys.find((m) => m.motoboyId === aberto) ?? null;
-  const siteFees = parseBRL(f.siteFees || "0") ?? 0;
-  const siteQtd = Number(f.siteCount || 0);
+  const siteFees = semSite ? 0 : parseBRL(f.siteFees || "0") ?? 0;
+  const siteQtd = semSite ? 0 : Number(f.siteCount || 0);
   const reported = parseBRL(f.reported);
   const calc = atual ? atual.calculo.ifoodFeesCents + atual.calculo.manualFeesCents + atual.calculo.reentregaCents + atual.calculo.retornoCents + atual.calculo.extrasCents + siteFees : 0;
   const div = reported !== null ? reported - calc : 0;
@@ -89,7 +90,7 @@ export default function FechamentoPage() {
   const cartao = parseBRL(f.cardTotal || "0") ?? 0;
   const pronto =
     reported !== null && (div === 0 || f.divergenceReason.trim().length >= 5) &&
-    (siteQtd === 0 ? siteFees === 0 : siteFees > 0 && !!fotoSite) && (cash === 0 || !!fotoDinheiro) && (cartao === 0 || !!fotoCartao);
+    (semSite ? siteQtd === 0 && siteFees === 0 : siteQtd > 0 && siteFees > 0 && !!fotoSite) && (cash === 0 || !!fotoDinheiro) && (cartao === 0 || !!fotoCartao);
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -98,7 +99,7 @@ export default function FechamentoPage() {
     const res = await fetch("/api/delivery/fechamento", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        motoboyId: atual.motoboyId, siteCount: siteQtd, siteFees: f.siteFees, siteReportEvidenceId: siteQtd > 0 ? fotoSite : null, cardTotal: f.cardTotal, cardReportEvidenceId: cartao > 0 ? fotoCartao : null, reported: f.reported,
+        motoboyId: atual.motoboyId, siteCount: siteQtd, siteFees: semSite ? "" : f.siteFees, semEntregasSite: semSite, siteReportEvidenceId: siteQtd > 0 ? fotoSite : null, cardTotal: f.cardTotal, cardReportEvidenceId: cartao > 0 ? fotoCartao : null, reported: f.reported,
         divergenceReason: f.divergenceReason, cashHanded: f.cashHanded, cashEvidenceId: cash > 0 ? fotoDinheiro : null, notes: f.notes,
       }),
     });
@@ -173,12 +174,17 @@ export default function FechamentoPage() {
 
           {atual?.motoboyId === m.motoboyId && !m.fechamento && (
             <form onSubmit={salvar} className="space-y-3 border-t border-carvao-100 pt-3">
-              <p className="text-sm font-semibold text-carvao-900">Relatório do site próprio</p>
-              <div className="grid grid-cols-2 gap-2">
-                <div><label className="field-label">Entregas do site</label><input className="field-input" inputMode="numeric" value={f.siteCount} onChange={set("siteCount")} placeholder="0" /></div>
-                <div><label className="field-label">Valor total (R$)</label><input className="field-input" inputMode="decimal" value={f.siteFees} onChange={set("siteFees")} placeholder="0,00" /></div>
-              </div>
-              {siteQtd > 0 && <PhotoCapture kind="RELATORIO_SITE" label="Foto do relatório do site próprio (obrigatória)" onChange={setFotoSite} />}
+              <p className="text-sm font-semibold text-carvao-900">Quanto o motoboy fez de entregas no site próprio (consumer)?</p>
+              {!semSite && (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div><label className="field-label">Quantas entregas</label><input className="field-input" inputMode="numeric" value={f.siteCount} onChange={set("siteCount")} placeholder="Ex: 10" /></div>
+                    <div><label className="field-label">Valor total (R$)</label><input className="field-input" inputMode="decimal" value={f.siteFees} onChange={set("siteFees")} placeholder="Ex: 123,00" /></div>
+                  </div>
+                  <PhotoCapture kind="RELATORIO_SITE" label="Foto do relatório do site onde aparece o valor (obrigatória)" onChange={setFotoSite} />
+                </>
+              )}
+              <label className="flex items-center gap-2 text-xs text-carvao-700"><input type="checkbox" checked={semSite} onChange={(e) => setSemSite(e.target.checked)} /> O motoboy não fez nenhuma entrega do site próprio hoje</label>
 
               <p className="text-sm font-semibold text-carvao-900">Extrato da maquininha</p>
               <div>
@@ -189,8 +195,9 @@ export default function FechamentoPage() {
               {cartao > 0 && <PhotoCapture kind="EXTRATO_MAQUININHA" label="Foto do extrato da maquininha (obrigatória)" onChange={setFotoCartao} />}
 
               <div className="rounded-card bg-crosta-50 p-2 text-sm">
-                <p className="flex justify-between text-xs text-carvao-700"><span>Site próprio</span><span>{formatBRL(siteFees)}</span></p>
-                <p className="flex justify-between text-xs text-carvao-700"><span>+ iFood, manuais e ocorrências (digitados nas entregas)</span><span>{formatBRL(calc - siteFees)}</span></p>
+                <p className="flex justify-between text-xs text-carvao-700"><span>Site próprio (digitado agora)</span><span>{formatBRL(siteFees)}</span></p>
+                <p className="flex justify-between text-xs text-carvao-700"><span>+ iFood ({atual?.calculo.ifoodCount ?? 0}) e entregas manuais ({atual?.calculo.manualCount ?? 0})</span><span>{formatBRL((atual?.calculo.ifoodFeesCents ?? 0) + (atual?.calculo.manualFeesCents ?? 0))}</span></p>
+                <p className="flex justify-between text-xs text-carvao-700"><span>+ reenvios, retornos e taxas extras (lançados à mão)</span><span>{formatBRL((atual?.calculo.reentregaCents ?? 0) + (atual?.calculo.retornoCents ?? 0) + (atual?.calculo.extrasCents ?? 0))}</span></p>
                 <p className="mt-1 flex justify-between border-t border-carvao-100 pt-1"><span className="font-semibold">Total que o motoboy fez</span><span className="font-semibold">{formatBRL(calc)}</span></p>
               </div>
               <div>

@@ -52,6 +52,7 @@ export function PedidoForm({
         const res = await fetch("/api/delivery/comandas/ler", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evidenceId: fotoId }) });
         const d = await res.json();
         if (cancelado) return;
+        if (d.desligada) return; // IA desligada: tudo manual
         if (!res.ok) throw new Error(d?.message);
         const l: Leitura = d.leitura;
         setLeitura(l);

@@ -174,6 +174,11 @@ export async function registrarPedido(
     for (const c of esperados) if (leitura.status !== "FALHOU") reasons.push(`CAMPO_NAO_LIDO:${c}`);
     if (leitura.status !== "FALHOU" && p.source === "IFOOD" && leitura.origemSugerida === "SITE_PROPRIO") reasons.push("PARECE_SITE_PROPRIO");
     if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");
+    // O valor digitado é o que vale; se a IA leu OUTRO valor de entrega na foto, a divergência fica registrada (a mais/a menos).
+    const daFoto = leitura.campos.ifoodFeeCents;
+    if (p.source === "IFOOD" && leitura.status !== "FALHOU" && daFoto != null && p.ifoodFeeCents != null && daFoto !== p.ifoodFeeCents) {
+      reasons.push(`VALOR_DIVERGENTE_FOTO:${p.ifoodFeeCents}:${daFoto}`);
+    }
     // Bairro que a IA leu aponta pra um bairro cadastrado diferente do escolhido?
     if (leitura.campos.neighborhood) {
       const todos = await tx.neighborhood.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } });

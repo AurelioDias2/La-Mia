@@ -122,6 +122,7 @@ export default function PagamentosPage() {
             <p className="flex justify-between"><span>Adiantado</span><span>{formatBRL(m.adiantadoCents)}</span></p>
             <p className="flex justify-between border-t border-carvao-100 pt-1"><span>Saldo</span><span className={`font-semibold ${m.saldoCents < 0 ? "text-vinho-500" : ""}`}>{formatBRL(m.saldoCents)}</span></p>
           </div>
+          <a href={`/delivery/relatorio?motoboyId=${m.motoboyId}&de=${dados.de}&ate=${dados.ate}`} className="text-xs font-semibold text-vinho-500 hover:underline">Ver entregas e divergências desse período</a>
           {m.diasSemFechamento.length > 0 && (
             <p className="text-xs text-vinho-500">Dias sem fechamento do motoboy: {m.diasSemFechamento.map(br).join(", ")}. O relatório do site desses dias ainda não entrou na conta.</p>
           )}

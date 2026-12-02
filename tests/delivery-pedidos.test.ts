@@ -5,6 +5,7 @@ import { salvarEvidencia } from "../lib/storage";
 import { abrirExpediente } from "../lib/delivery-shift";
 import { criarBairro, criarMotoboy, editarBairro } from "../lib/delivery-cadastros";
 import { interpretarResposta, lerComanda, type LeituraComanda } from "../lib/comanda-ia";
+import { rotuloMotivo } from "../lib/comanda-campos";
 import { aprovarPedido, cancelarPedido, criarRota, registrarPedido, registrarRetornoRota } from "../lib/delivery-pedidos";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
@@ -273,5 +274,26 @@ describe("leitura por IA desligada (tudo manual, a foto é a prova)", () => {
     } finally {
       process.env.LEITURA_IA_ATIVA = antes;
     }
+  });
+});
+
+describe("valor digitado x foto (a IA confere, o digitado vale)", () => {
+  beforeEach(resetDb);
+
+  it("valor digitado diferente do lido na foto registra a divergência (a mais / a menos), mas o digitado é o que vale", async () => {
+    const { u, zeId, farol, shift } = await cenario();
+    const lido = (cents: number | null) => LEITURA_OK({ ifoodFeeCents: cents });
+    const mais = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, lido(800)), orderNumber: "D1", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
+    expect(mais.ifoodFeeCents).toBe(1000); // vale o digitado
+    expect(mais.reviewStatus).toBe("PENDENTE");
+    expect(mais.reviewReasons).toContain("VALOR_DIVERGENTE_FOTO:1000:800");
+    expect(rotuloMotivo("VALOR_DIVERGENTE_FOTO:1000:800").replace(/\u00a0/g, " ")).toContain("R$ 2,00 a mais");
+    const menos = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, lido(1200)), orderNumber: "D2", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
+    expect(rotuloMotivo(menos.reviewReasons.find((r) => r.startsWith("VALOR_DIVERGENTE"))!)).toContain("a menos");
+    // igual à foto, ou foto sem o valor legível: sem divergência
+    const igual = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, lido(1000)), orderNumber: "D3", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
+    expect(igual.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
+    const semLeitura = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ ifoodFeeCents: null })), orderNumber: "D4", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
+    expect(semLeitura.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
   });
 });

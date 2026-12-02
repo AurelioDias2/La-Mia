@@ -8,7 +8,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 export type PedidoLinha = {
   id: string; hora: Date; origem: "IFOOD" | "MANUAL"; numero: string | null; cliente: string | null; bairro: string | null;
   ifoodCents: number | null; lojaCents: number | null; provisoria: boolean; jaNoSite: boolean; status: "ATIVO" | "CANCELADO";
-  conferencia: string; evidenceId: string;
+  conferencia: string; motivos: string[]; evidenceId: string;
 };
 
 /**
@@ -22,7 +22,7 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
 
   const shifts = await tx.deliveryShift.findMany({ where: { businessDate: { gte: p.de, lte: p.ate } }, orderBy: { businessDate: "asc" }, select: { id: true, businessDate: true, status: true } });
   const dias = [];
-  const tot = { entregas: 0, ifoodCents: 0, manualCents: 0, siteQtd: 0, siteCents: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, cartaoCents: 0, totalCents: 0 };
+  const tot = { divergenciaCents: 0, diasComDivergencia: 0, entregas: 0, ifoodCents: 0, manualCents: 0, siteQtd: 0, siteCents: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, cartaoCents: 0, totalCents: 0 };
 
   for (const sh of shifts) {
     const [rotas, pedidos, incidentes, retornos, extras, fechamento, calc] = await Promise.all([
@@ -40,7 +40,7 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
     const linha = (o: (typeof pedidos)[number]): PedidoLinha => ({
       id: o.id, hora: o.createdAt, origem: o.source, numero: o.orderNumber, cliente: o.customerName, bairro: o.neighborhoodRaw,
       ifoodCents: o.ifoodFeeCents, lojaCents: o.internalFeeCents, provisoria: o.feeProvisional, jaNoSite: o.alreadyInOwnSite, status: o.status,
-      conferencia: o.reviewStatus, evidenceId: o.evidenceId,
+      conferencia: o.reviewStatus, motivos: o.status === "ATIVO" ? o.reviewReasons : [], evidenceId: o.evidenceId,
     });
     const rotasOut = rotas.map((r, i) => ({ id: r.id, numero: i + 1, saiu: r.departedAt, voltou: r.returnedAt, pedidos: pedidos.filter((o) => o.routeId === r.id).map(linha) }));
     const soltos = pedidos.filter((o) => !o.routeId).map(linha);
@@ -57,6 +57,7 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
     tot.retornoCents += calc.retornoCents;
     tot.extrasCents += calc.extrasCents;
     tot.cartaoCents += fechamento?.cardTotalCents ?? 0;
+    if (fechamento && fechamento.divergenceCents !== 0) { tot.divergenciaCents += fechamento.divergenceCents; tot.diasComDivergencia++; }
     tot.totalCents += totalDia;
 
     dias.push({

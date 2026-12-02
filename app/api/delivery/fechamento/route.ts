@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     const f = await prisma.$transaction((tx) =>
       fecharMotoboy(tx, {
         userId: session!.user.id, shiftId: shift.id, motoboyId: data.motoboyId, siteCount: data.siteCount, siteFeesCents: siteFees,
-        siteReportEvidenceId: data.siteReportEvidenceId, cardTotalCents: card, cardReportEvidenceId: data.cardReportEvidenceId, reportedCents: reported, divergenceReason: data.divergenceReason,
+        siteReportEvidenceId: data.siteReportEvidenceId, semEntregasSite: data.semEntregasSite, cardTotalCents: card, cardReportEvidenceId: data.cardReportEvidenceId, reportedCents: reported, divergenceReason: data.divergenceReason,
         cashHandedCents: cash, cashEvidenceId: data.cashEvidenceId, notes: data.notes,
       })
     );
