@@ -150,7 +150,7 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
     expect(txt).toContain("Motoboy: Beto — R$ 44,00");
     expect(txt).toContain("Entregas de Zé");
     expect(txt).toContain("iFood #1");
-    expect(txt).toContain("Feito no site próprio / sistema (5 entregas): R$ 40,00");
+    expect(txt).toContain("Feito no site próprio / sistema — digitado no fechamento (5 entregas): R$ 40,00");
     expect(txt).toContain("Ajuda de combustível");
     expect(txt).toContain("PREJUÍZO TOTAL do dia com erros: R$ 40,00");
     expect(txt).toContain("Quem errou (equipe)");

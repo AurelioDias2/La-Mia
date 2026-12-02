@@ -21,7 +21,7 @@ function textoConferencia(c: Conf): string {
   if (c.estado === "NAO_LIDO") return "foto enviada, mas não consegui ler — conferir a foto";
   const lido = `${l!.entregas ?? "?"} entregas · ${fmt(l!.totalCents)}`;
   if (c.estado === "CONFERE") return `CONFERE: ${lido}`;
-  return `DIFERENTE: a foto mostra ${lido} (digitado ${c.diferencaCents! > 0 ? "a mais" : "a menos"}: ${fmt(Math.abs(c.diferencaCents!))}${c.diferencaEntregas ? `, ${Math.abs(c.diferencaEntregas)} entrega(s) de diferença` : ""})`;
+  return `DIFERENTE: a foto mostra ${lido} (digitado ${c.diferencaCents! > 0 ? "a mais" : "a menos"}: ${fmt(Math.abs(c.diferencaCents!))}${c.diferencaEntregas ? `, ${Math.abs(c.diferencaEntregas)} entrega(s) de diferença` : ""}) — VALOR CORRETO para o motoboy segundo a foto: ${fmt(l!.totalCents)}`;
 }
 
 export function docResumoDia(r: Resumo): Documento {
@@ -276,7 +276,7 @@ export function docResumoDia(r: Resumo): Documento {
   const diferentes = porMotoboy.filter((m) => m.conf?.estado === "DIFERENTE").map((m) => m.nome);
   if (semFotoSite.length > 0 || diferentes.length > 0) {
     fotosSite.unshift({ tipo: "texto", titulo: "Atenção: relatório do site", paragrafos: [
-      ...(diferentes.length > 0 ? [`O valor digitado é diferente do que aparece na foto: ${diferentes.join(", ")}.`] : []),
+      ...(diferentes.length > 0 ? [`Valor divergente da foto: ${diferentes.join(", ")}. A atendente deve pedir a correção (com o valor correto e o motivo) em Solicitações, e a Administração aprova ou recusa.`] : []),
       ...(semFotoSite.length > 0 ? [`Fechado sem foto do relatório do site: ${semFotoSite.join(", ")}.`] : []),
     ] });
   }

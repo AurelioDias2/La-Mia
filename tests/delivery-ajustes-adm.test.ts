@@ -14,7 +14,7 @@ import { docRelatorioMotoboy } from "../lib/exportacao-relatorios";
 import { paraTexto } from "../lib/exportacao";
 import { criarBairro, criarMotoboy, excluirMotoboySemMovimento } from "../lib/delivery-cadastros";
 import { alterarValorEntrega, aprovarTodosPedidos, cancelarPedido, registrarPedido } from "../lib/delivery-pedidos";
-import { anexarExtratoMaquininha, calcularMotoboyDoExpediente, encerrarExpediente, fecharMotoboy, listarDias } from "../lib/delivery-fechamento";
+import { anexarExtratoMaquininha, calcularMotoboyDoExpediente, encerrarExpediente, fecharMotoboy, listarDias, resumoGeral } from "../lib/delivery-fechamento";
 import { fecharCaixa } from "../lib/delivery-caixa";
 import { criarSolicitacao, listarSolicitacoes, resolverSolicitacao } from "../lib/delivery-solicitacoes";
 import { analisarPeriodo } from "../lib/delivery-analises";
@@ -296,7 +296,7 @@ describe("leitura da foto do relatório do site", () => {
     const doc = docResumoDia(await resumoDetalhadoDoDia(prisma, c.shift.id));
     const txt = paraTexto(doc).replace(/\u00a0/g, " ");
     expect(txt).toContain("CONFERE: 3 entregas · R$ 30,00");
-    expect(txt).toContain("DIFERENTE: a foto mostra 4 entregas · R$ 32,00 (digitado a mais: R$ 8,00, 1 entrega(s) de diferença)");
+    expect(txt).toContain("DIFERENTE: a foto mostra 4 entregas · R$ 32,00 (digitado a mais: R$ 8,00, 1 entrega(s) de diferença) — VALOR CORRETO para o motoboy segundo a foto: R$ 32,00");
     expect(txt).toContain("Atenção: relatório do site");
     expect(txt).toContain("Entregas iFood (1)");
     const fotos = doc.secoes.filter((x) => x.tipo === "fotos");
@@ -305,5 +305,44 @@ describe("leitura da foto do relatório do site", () => {
     expect(site.itens.map((i: any) => i.evidenceId).sort()).toEqual([fotoSiteZe, fotoSiteBeto].sort());
     // a tabela dos valores para analisar continua (só sem as fotos)
     expect(txt).toContain("Valores para analisar");
+  });
+});
+
+describe("corrigir o valor do site (foto diferente do digitado)", () => {
+  beforeEach(resetDb);
+
+  it("a equipe pede com o valor correto e o motivo; a Administração aprova (refaz o total) ou recusa", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, null, "1");
+    const fotoSite = await foto(c.atendente.id, "RELATORIO_SITE");
+    const f = await fechar(c, c.ze.id, 800 + 3500 + 2000, { siteCount: 4, siteFeesCents: 3500, semEntregasSite: false, siteReportEvidenceId: fotoSite });
+    expect(f).toMatchObject({ calculatedCents: 6300, divergenceCents: 0 });
+    await lerRelatoriosSiteDoDia(prisma, c.shift.id, (async () => ({ deliveryCount: 3, totalFees: "R$ 30,00", totalWasPrinted: true, courierName: null, photoQuality: "boa" })) as any);
+
+    // aparece como divergente no fechamento, já com o valor correto sugerido pela foto
+    const g = await resumoGeral(prisma, c.shift.id);
+    const linha = g.motoboys.find((m) => m.nome === "Zé")!;
+    expect(linha.conferenciaSite).toMatchObject({ estado: "DIFERENTE", diferencaCents: 500, leitura: { totalCents: 3000, entregas: 3 } });
+
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "CORRIGIR_SITE", targetId: f.id, message: "ok", requestedCents: 3000 })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "CORRIGIR_SITE", targetId: f.id, message: "Digitei errado", requestedCents: 3500 })).rejects.toMatchObject({ codigo: "SEM_MUDANCA" });
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "CORRIGIR_SITE", targetId: f.id, message: "Digitei R$ 35 por engano, o relatório mostra R$ 30", requestedCents: 3000, requestedCount: 3 });
+    expect(s).toMatchObject({ currentCents: 3500, requestedCents: 3000, requestedCount: 3, evidenceId: fotoSite });
+    expect(s.summary.replace(/\u00a0/g, " ")).toContain("a foto mostra R$ 30,00");
+    expect((await resumoGeral(prisma, c.shift.id)).motoboys.find((m) => m.nome === "Zé")!.correcaoSitePendente).toBe(true);
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "CORRIGIR_SITE", targetId: f.id, message: "de novo", requestedCents: 3000 })).rejects.toMatchObject({ codigo: "SOLICITACAO_JA_ENVIADA" });
+
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "APROVAR" });
+    const depois = await prisma.motoboyClosing.findUniqueOrThrow({ where: { id: f.id } });
+    // total refeito (−R$ 5); o que o motoboy informou continua e a diferença aparece, com motivo
+    expect(depois).toMatchObject({ siteFeesCents: 3000, siteCount: 3, calculatedCents: 5800, reportedCents: 6300, divergenceCents: 500 });
+    expect(depois.divergenceReason).toContain("corrigido pela Administração");
+    expect((await resumoGeral(prisma, c.shift.id)).motoboys.find((m) => m.nome === "Zé")!.conferenciaSite?.estado).toBe("CONFERE");
+    expect(await prisma.auditLog.count({ where: { action: "MOTOBOY_CLOSING_SITE_CORRECTED" } })).toBe(1);
+
+    // recusar não muda nada
+    const s2 = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "CORRIGIR_SITE", targetId: f.id, message: "Mudar de novo", requestedCents: 2000 });
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s2.id, decisao: "RECUSAR", note: "A foto mostra R$ 30" });
+    expect((await prisma.motoboyClosing.findUniqueOrThrow({ where: { id: f.id } })).siteFeesCents).toBe(3000);
   });
 });

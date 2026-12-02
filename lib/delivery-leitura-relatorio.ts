@@ -26,3 +26,10 @@ export async function lerRelatoriosSiteDoDia(tx: Tx, shiftId: string, executor?:
   );
   return { lidos: pendentes.length };
 }
+
+/** Lê a foto do relatório do site de UM fechamento (logo depois de fechar o motoboy). */
+export async function lerRelatorioSiteDoFechamento(tx: Tx, closingId: string, executor?: ExecutorIA) {
+  const c = await tx.motoboyClosing.findUnique({ where: { id: closingId }, select: { shiftId: true, siteReportEvidenceId: true } });
+  if (!c?.siteReportEvidenceId) return { lidos: 0 };
+  return lerRelatoriosSiteDoDia(tx, c.shiftId, executor);
+}

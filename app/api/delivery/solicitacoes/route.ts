@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const pedido = data.requested?.trim() ? parseBRL(data.requested) : null;
   if (data.requested?.trim() && pedido === null) return NextResponse.json({ error: "VALOR_INVALIDO", message: "Valor inválido." }, { status: 400 });
   try {
-    return NextResponse.json(await prisma.$transaction((tx) => criarSolicitacao(tx, { userId: session!.user.id, kind: data.kind, targetId: data.targetId, message: data.message, summary: data.summary, requestedCents: pedido })), { status: 201 });
+    return NextResponse.json(await prisma.$transaction((tx) => criarSolicitacao(tx, { userId: session!.user.id, kind: data.kind, targetId: data.targetId, message: data.message, summary: data.summary, requestedCents: pedido, requestedCount: data.requestedCount })), { status: 201 });
   } catch (e) {
     return tratarErroDelivery(e);
   }

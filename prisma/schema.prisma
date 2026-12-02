@@ -1107,6 +1107,7 @@ model DeliveryChangeRequest {
   // Só em ALTERAR_TAXA: valor lançado na hora do pedido, valor que o motoboy diz que é, e a foto da entrega (pra Administração conferir).
   currentCents   Int?
   requestedCents Int?
+  requestedCount Int? // CORRIGIR_SITE: quantidade de entregas do site que a pessoa diz que é a certa
   evidenceId     String?
 
   status         ChangeRequestStatus @default(PENDENTE)

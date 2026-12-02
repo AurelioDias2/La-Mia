@@ -7,13 +7,15 @@ import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
 import { ExportarBotoes } from "@/components/ExportarBotoes";
 import { AnexarExtrato } from "@/components/AnexarExtrato";
+import { pedirCorrecaoSite } from "@/lib/pedir-correcao";
 
 type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; pendenciasQtd: number };
 type Fechamento = {
   id: string; siteCount: number; siteFeesCents: number; calculatedCents: number; reportedCents: number; divergenceCents: number;
   divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null; cardTotalCents: number; cardReportEvidenceId: string | null; fuelAidCents: number;
 };
-type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null };
+type Conferencia = { estado: "CONFERE" | "DIFERENTE" | "NAO_LIDO" | "SEM_FOTO"; diferencaCents: number | null; diferencaEntregas: number | null; leitura: { entregas: number | null; totalCents: number | null } | null };
+type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null; conferenciaSite: Conferencia | null; correcaoSitePendente: boolean };
 type Resumo = {
   shift: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" };
   ajudaCombustivelCents: number;
@@ -131,8 +133,11 @@ export default function FechamentoPage() {
     });
     setBusy(false);
     if (!res.ok) return setErro((await res.json().catch(() => null))?.message ?? "Não foi possível salvar.");
+    const criado = await res.json().catch(() => null);
     setAberto(null);
     load();
+    // O sistema lê a foto do relatório do site e compara com o valor digitado (em segundo plano; aparece aqui quando terminar).
+    if (criado?.id && fotoSite && siteQtd > 0) fetch(`/api/delivery/fechamento/${criado.id}/ler-relatorio`, { method: "POST" }).then(() => load()).catch(() => {});
   }
 
   return (
@@ -223,6 +228,20 @@ export default function FechamentoPage() {
               <p className="flex justify-between"><span>Motoboy informou</span><span className="font-semibold">{formatBRL(m.fechamento.reportedCents)}</span></p>
               {m.fechamento.divergenceCents !== 0 && (
                 <p className="text-xs text-vinho-500">Divergência de {formatBRL(m.fechamento.divergenceCents)}: {m.fechamento.divergenceReason}</p>
+              )}
+              {m.conferenciaSite?.estado === "CONFERE" && <p className="text-xs font-semibold text-oliva-500">✓ O valor do site confere com a foto do relatório.</p>}
+              {m.conferenciaSite?.estado === "NAO_LIDO" && <p className="text-xs text-carvao-500">O sistema ainda não conseguiu ler a foto do relatório do site.</p>}
+              {m.conferenciaSite?.estado === "DIFERENTE" && m.conferenciaSite.leitura && (
+                <div className="space-y-1 rounded-card border border-vinho-500/40 bg-vinho-50 p-2 text-xs">
+                  <p className="font-semibold text-vinho-500">⚠ Valor divergente da foto</p>
+                  <p className="text-carvao-700">Digitado: {formatBRL(m.fechamento.siteFeesCents)} ({m.fechamento.siteCount} entregas). A foto mostra: {m.conferenciaSite.leitura.totalCents != null ? formatBRL(m.conferenciaSite.leitura.totalCents) : "—"}{m.conferenciaSite.leitura.entregas != null && ` (${m.conferenciaSite.leitura.entregas} entregas)`}.</p>
+                  <p className="font-semibold text-carvao-900">Valor correto para o motoboy, segundo a foto: {m.conferenciaSite.leitura.totalCents != null ? formatBRL(m.conferenciaSite.leitura.totalCents) : "—"}</p>
+                  {m.correcaoSitePendente ? (
+                    <p className="text-carvao-500">Pedido de correção enviado — aguardando a Administração.</p>
+                  ) : (
+                    <button type="button" onClick={async () => { if (await pedirCorrecaoSite({ closingId: m.fechamento!.id, nome: m.nome, digitadoCents: m.fechamento!.siteFeesCents, digitadoQtd: m.fechamento!.siteCount, sugeridoCents: m.conferenciaSite!.leitura!.totalCents, sugeridoQtd: m.conferenciaSite!.leitura!.entregas })) load(); }} className="btn-primary px-3 py-1 text-xs">Pedir correção do valor</button>
+                  )}
+                </div>
               )}
               {m.fechamento.cardTotalCents > 0 && <p className="text-xs text-carvao-500">Extrato da maquininha: {formatBRL(m.fechamento.cardTotalCents)} no cartão.</p>}
               {m.fechamento.cashHandedCents > 0 && <p className="text-xs text-carvao-500">Entregou {formatBRL(m.fechamento.cashHandedCents)} em dinheiro (já lançado no caixa).</p>}

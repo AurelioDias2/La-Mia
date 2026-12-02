@@ -6,6 +6,7 @@ import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo, r
 import { ehSaidaExcepcional } from "@/lib/delivery-labels";
 import { reclamacoesDoExpediente } from "@/lib/delivery-reclamacoes";
 import { AJUDA_COMBUSTIVEL_CENTS, ajudaDoDia } from "@/lib/delivery-regras";
+import { conferirRelatorioSite, type LeituraRelatorioSite } from "@/lib/relatorio-site-ia";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -192,6 +193,34 @@ export async function anexarExtratoMaquininha(tx: Tx, p: { userId: string; closi
   return up;
 }
 
+/**
+ * Corrige o valor do site próprio de um fechamento JÁ feito (a foto do relatório mostra outro valor). Só roda quando a Administração
+ * aprova o pedido da equipe. Refaz o total calculado e a divergência; o valor antigo e o motivo ficam no histórico.
+ */
+export async function corrigirSiteDoFechamento(tx: Tx, p: { userId: string; closingId: string; siteFeesCents: number; siteCount?: number | null; reason: string }) {
+  const c = await tx.motoboyClosing.findUnique({ where: { id: p.closingId } });
+  if (!c) throw new RegraDeliveryError("NAO_ENCONTRADO", "Fechamento não encontrado.");
+  if (c.status !== "ATIVO") throw new RegraDeliveryError("JA_ANULADO", "Esse fechamento foi anulado.");
+  if (!Number.isInteger(p.siteFeesCents) || p.siteFeesCents < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Valor do site inválido.");
+  const count = p.siteCount ?? c.siteCount;
+  if (!Number.isInteger(count) || count < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Quantidade de entregas do site inválida.");
+  if (p.siteFeesCents === c.siteFeesCents && count === c.siteCount) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor do site lançado.");
+  const calculatedCents = c.calculatedCents - c.siteFeesCents + p.siteFeesCents;
+  const divergenceCents = c.reportedCents - calculatedCents;
+  await tx.motoboyClosing.update({
+    where: { id: c.id },
+    data: {
+      siteFeesCents: p.siteFeesCents, siteCount: count, calculatedCents, divergenceCents,
+      divergenceReason: divergenceCents !== 0 && !(c.divergenceReason ?? "").trim() ? `Valor do site corrigido pela Administração (foto do relatório): ${p.reason.trim()}` : c.divergenceReason,
+    },
+  });
+  await logAudit(tx, {
+    actorId: p.userId, action: "MOTOBOY_CLOSING_SITE_CORRECTED", targetType: "MotoboyClosing", targetId: c.id,
+    metadata: { antesCents: c.siteFeesCents, depoisCents: p.siteFeesCents, antesQtd: c.siteCount, depoisQtd: count, calculadoAntesCents: c.calculatedCents, calculadoDepoisCents: calculatedCents, motivo: p.reason.trim() },
+  });
+  return tx.motoboyClosing.findUniqueOrThrow({ where: { id: c.id } });
+}
+
 /** Só a Administração. Não apaga: marca como anulado com motivo; o dinheiro entregue (se houve) é estornado no caixa. */
 export async function anularFechamento(tx: Tx, p: { userId: string; closingId: string; reason: string }) {
   const c = await tx.motoboyClosing.findUnique({ where: { id: p.closingId } });
@@ -233,11 +262,17 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
   ]);
 
   const porMotoboy = new Map(fechamentos.map((f) => [f.motoboyId, f]));
+  // Foto do relatório do site: o que foi digitado × o que o sistema leu na foto (quando já foi lida).
+  const evSite = await tx.evidence.findMany({ where: { id: { in: fechamentos.map((f) => f.siteReportEvidenceId).filter((x): x is string => !!x) } }, select: { id: true, aiRead: true } });
+  const leituras = new Map(evSite.map((e) => [e.id, (e.aiRead as unknown as LeituraRelatorioSite | null) ?? null]));
+  const pendentesSite = await tx.deliveryChangeRequest.findMany({ where: { kind: "CORRIGIR_SITE", status: "PENDENTE", targetId: { in: fechamentos.map((f) => f.id) } }, select: { targetId: true } });
+  const comPedido = new Set(pendentesSite.map((x) => x.targetId));
   const motoboys = await Promise.all(
     shift.motoboys.map(async (sm) => {
       const f = porMotoboy.get(sm.motoboyId) ?? null;
       const calc = await calcularMotoboyDoExpediente(tx, shiftId, sm.motoboyId);
-      return { motoboyId: sm.motoboyId, nome: sm.motoboy.nickname || sm.motoboy.fullName, calculo: calc, fechamento: f };
+      const conferenciaSite = f && (f.siteReportEvidenceId || f.siteCount > 0) ? conferirRelatorioSite({ count: f.siteCount, cents: f.siteFeesCents, temFoto: !!f.siteReportEvidenceId }, f.siteReportEvidenceId ? leituras.get(f.siteReportEvidenceId) ?? null : null) : null;
+      return { motoboyId: sm.motoboyId, nome: sm.motoboy.nickname || sm.motoboy.fullName, calculo: calc, fechamento: f, conferenciaSite, correcaoSitePendente: !!f && comPedido.has(f.id) };
     })
   );
   motoboys.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));

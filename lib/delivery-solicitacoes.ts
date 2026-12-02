@@ -4,6 +4,8 @@ import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { cancelarPedido, alterarValorEntrega } from "@/lib/delivery-pedidos";
 import { estornarMovimento } from "@/lib/delivery-caixa";
+import { corrigirSiteDoFechamento } from "@/lib/delivery-fechamento";
+import type { LeituraRelatorioSite } from "@/lib/relatorio-site-ia";
 import { cancelarReenvio, cancelarRetorno, cancelarTaxaExtra } from "@/lib/delivery-ocorrencias";
 import { cancelarReclamacao } from "@/lib/delivery-reclamacoes";
 import { ROTULO_CATEGORIA } from "@/lib/delivery-labels";
@@ -15,6 +17,7 @@ export const TIPOS_SOLICITACAO = {
   CANCELAR_PEDIDO: { alvo: "DeliveryOrder", rotulo: "Cancelar entrega" },
   ALTERAR_TAXA: { alvo: "DeliveryOrder", rotulo: "Alterar valor da entrega" },
   ESTORNAR_MOVIMENTO: { alvo: "CashMovement", rotulo: "Estornar lançamento do caixa" },
+  CORRIGIR_SITE: { alvo: "MotoboyClosing", rotulo: "Corrigir valor do site próprio (foto do relatório)" },
   CANCELAR_REENVIO: { alvo: "WrongOrderIncident", rotulo: "Cancelar pedido errado/reenvio" },
   CANCELAR_RETORNO: { alvo: "MotoboyReturn", rotulo: "Cancelar retorno" },
   CANCELAR_TAXA_EXTRA: { alvo: "ExtraFee", rotulo: "Cancelar taxa extra" },
@@ -38,6 +41,13 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
       if (!o) throw naoAchou();
       if (o.status !== "ATIVO") throw jaFoi();
       return `Entrega ${o.source === "IFOOD" ? "iFood" : "manual"}${o.orderNumber ? ` #${o.orderNumber}` : ""} · ${o.customerName ?? "sem nome"} · ${await moto(o.motoboyId)} · ${o.internalFeeCents != null ? formatBRL(o.internalFeeCents) : "sem valor"}`;
+    }
+    case "CORRIGIR_SITE": {
+      const c = await tx.motoboyClosing.findUnique({ where: { id }, include: { motoboy: { select: { fullName: true, nickname: true } }, siteReportEvidence: { select: { aiRead: true } } } });
+      if (!c) throw naoAchou();
+      if (c.status !== "ATIVO") throw jaFoi();
+      const lida = (c.siteReportEvidence?.aiRead as unknown as LeituraRelatorioSite | null) ?? null;
+      return `Site próprio de ${c.motoboy.nickname || c.motoboy.fullName} · digitado ${formatBRL(c.siteFeesCents)} (${c.siteCount} entregas)${lida?.totalCents != null ? ` · a foto mostra ${formatBRL(lida.totalCents)}${lida.entregas != null ? ` (${lida.entregas} entregas)` : ""}` : ""}`;
     }
     case "ESTORNAR_MOVIMENTO": {
       const m = await tx.cashMovement.findUnique({ where: { id } });
@@ -75,7 +85,7 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
 }
 
 /** Qualquer pessoa com acesso ao Delivery pede; quem decide é só a Administração. */
-export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null }) {
+export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null; requestedCount?: number | null }) {
   if (!(p.kind in TIPOS_SOLICITACAO)) throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
   const message = p.message.trim();
   if (message.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o que está errado (mínimo de 5 letras).");
@@ -94,7 +104,7 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
   }
 
   // Pedido de mudança de valor: guarda o valor lançado agora, o que o motoboy diz que é, e a foto da entrega pra Administração conferir.
-  let extra: { currentCents?: number | null; requestedCents?: number | null; evidenceId?: string | null } = {};
+  let extra: { currentCents?: number | null; requestedCents?: number | null; requestedCount?: number | null; evidenceId?: string | null } = {};
   if (p.kind === "ALTERAR_TAXA") {
     const o = await tx.deliveryOrder.findUnique({ where: { id: targetId } });
     if (!o || o.status !== "ATIVO") throw new RegraDeliveryError("NAO_ENCONTRADO", "Entrega não encontrada ou já cancelada.");
@@ -102,6 +112,16 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
     if (p.requestedCents === o.internalFeeCents) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor lançado.");
     extra = { currentCents: o.internalFeeCents, requestedCents: p.requestedCents, evidenceId: o.evidenceId };
     summary = `${summary} · o motoboy diz que o valor certo é ${formatBRL(p.requestedCents)}`;
+  }
+
+  if (p.kind === "CORRIGIR_SITE") {
+    const c = await tx.motoboyClosing.findUnique({ where: { id: targetId } });
+    if (!c || c.status !== "ATIVO") throw new RegraDeliveryError("NAO_ENCONTRADO", "Fechamento não encontrado ou anulado.");
+    if (p.requestedCents == null || !Number.isInteger(p.requestedCents) || p.requestedCents < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Digite o valor correto do site para o motoboy.");
+    const novaQtd = p.requestedCount ?? null;
+    if (p.requestedCents === c.siteFeesCents && (novaQtd == null || novaQtd === c.siteCount)) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor do site lançado.");
+    extra = { currentCents: c.siteFeesCents, requestedCents: p.requestedCents, requestedCount: novaQtd, evidenceId: c.siteReportEvidenceId };
+    summary = `${summary} · valor correto para o motoboy: ${formatBRL(p.requestedCents)}${novaQtd != null ? ` (${novaQtd} entregas)` : ""}`;
   }
 
   const s = await tx.deliveryChangeRequest.create({
@@ -131,6 +151,10 @@ export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: stri
       case "ALTERAR_TAXA":
         if (s.requestedCents == null) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o valor novo.");
         await alterarValorEntrega(tx, { userId: p.adminId, orderId: s.targetId, valueCents: s.requestedCents, reason: motivo });
+        break;
+      case "CORRIGIR_SITE":
+        if (s.requestedCents == null) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o valor correto.");
+        await corrigirSiteDoFechamento(tx, { userId: p.adminId, closingId: s.targetId, siteFeesCents: s.requestedCents, siteCount: s.requestedCount, reason: motivo });
         break;
       case "ESTORNAR_MOVIMENTO": await estornarMovimento(tx, { ...dados, movementId: s.targetId }); break;
       case "CANCELAR_REENVIO": await cancelarReenvio(tx, { ...dados, id: s.targetId }); break;
