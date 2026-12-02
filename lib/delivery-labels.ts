@@ -30,3 +30,54 @@ export function mensagemDivergencia(divergenciaCents: number, formatar: (c: numb
     ? `Divergência negativa de ${formatar(-divergenciaCents)}. Informe o motivo.`
     : `Divergência positiva de ${formatar(divergenciaCents)}. Informe a origem da diferença.`;
 }
+
+export const ORIGENS_PEDIDO = { IFOOD: "iFood", SITE_PROPRIO: "Site próprio", MANUAL: "Manual" } as const;
+
+export const TIPOS_ERRO = {
+  SABOR_INCORRETO: "Cookie de sabor incorreto",
+  PRODUTO_ESQUECIDO: "Produto esquecido",
+  QUANTIDADE_INCORRETA: "Quantidade incorreta",
+  PEDIDO_TROCADO: "Pedido trocado",
+  PEDIDO_INCOMPLETO: "Pedido incompleto",
+  PRODUTO_DANIFICADO: "Produto danificado",
+  PROBLEMA_QUALIDADE: "Problema de qualidade",
+  ERRO_ATENDIMENTO: "Erro no atendimento",
+  ERRO_SEPARACAO: "Erro na separação",
+  ERRO_EXPEDICAO: "Erro na expedição",
+  ERRO_ENTREGA: "Erro na entrega",
+  ENDERECO_INCORRETO: "Endereço incorreto",
+  OUTROS: "Outros",
+} as const;
+
+export const DESTINOS_PRODUTO = {
+  FICOU_COM_CLIENTE: "Ficou com o cliente",
+  RETORNOU_LOJA: "Retornou para a loja",
+  DESCARTADO: "Foi descartado",
+  NAO_ENVIADO_ORIGINALMENTE: "Não foi enviado originalmente",
+  OUTRO: "Outra situação",
+} as const;
+
+export const MOTIVOS_RETORNO = {
+  BUSCAR_PEDIDO_ERRADO: "Buscar pedido entregue errado",
+  RETORNAR_AO_CLIENTE: "Voltar ao endereço do cliente",
+  DEVOLVER_A_LOJA: "Devolver pedido à loja",
+  CLIENTE_NAO_LOCALIZADO: "Cliente não localizado",
+  ENDERECO_INCORRETO: "Endereço incorreto",
+  RECOLHER_PRODUTOS: "Recolher produtos",
+  OUTRO: "Outro motivo",
+} as const;
+
+export const MOTIVOS_TAXA_EXTRA = {
+  DESLOCAMENTO_ADICIONAL: "Deslocamento adicional",
+  MUDANCA_ENDERECO: "Mudança de endereço",
+  ESPERA_ADICIONAL: "Espera adicional",
+  RETORNO_SOLICITADO: "Retorno solicitado",
+  DISTANCIA_MAIOR: "Distância maior que a prevista",
+  OUTRA: "Outra cobrança extraordinária",
+} as const;
+
+export const ROTULO_RESPONSABILIDADE: Record<string, string> = {
+  EM_APURACAO: "Em apuração",
+  CONFIRMADA: "Responsabilidade confirmada",
+  DESCARTADA: "Responsabilidade descartada",
+};

@@ -8,7 +8,7 @@ type Tx = PrismaClient | Prisma.TransactionClient;
 
 export type Origem = "IA" | "MANUAL" | "CORRIGIDO" | "NAO_INFORMADO";
 
-async function garantirMotoboyNoExpediente(tx: Tx, p: { userId: string; shiftId: string; motoboyId: string }) {
+export async function garantirMotoboyNoExpediente(tx: Tx, p: { userId: string; shiftId: string; motoboyId: string }) {
   const shift = await tx.deliveryShift.findUnique({ where: { id: p.shiftId } });
   if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
   if (shift.status !== "ABERTO") throw new RegraDeliveryError("EXPEDIENTE_FECHADO", "Esse expediente não está aberto.");
@@ -139,12 +139,14 @@ export async function registrarPedido(
   if (p.source === "IFOOD") {
     if (bairro) internalFeeCents = bairro.internalFeeCents;
     else {
-      reasons.push("BAIRRO_NAO_CADASTRADO");
-      if (p.typedFeeCents != null && p.typedFeeCents >= 0) {
-        internalFeeCents = p.typedFeeCents;
-        feeProvisional = true;
-        reasons.push("TAXA_PROVISORIA");
-      } else reasons.push("TAXA_INTERNA_PENDENTE");
+      // Bairro fora da tabela: a atendente informa o valor do bairro (a foto da comanda já é
+      // obrigatória). Fica como taxa provisória pra Direção avaliar nas Análises.
+      if (p.typedFeeCents == null || p.typedFeeCents < 0) {
+        throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Bairro fora da tabela: informe o valor do bairro pro motoboy.");
+      }
+      reasons.push("BAIRRO_NAO_CADASTRADO", "TAXA_PROVISORIA");
+      internalFeeCents = p.typedFeeCents;
+      feeProvisional = true;
     }
     if (p.ifoodFeeCents == null) reasons.push("TAXA_IFOOD_NAO_INFORMADA");
   } else {

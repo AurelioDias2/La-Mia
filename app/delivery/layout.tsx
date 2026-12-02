@@ -6,6 +6,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 const nav = [
   { href: "/delivery", label: "Painel" },
   { href: "/delivery/entregas", label: "Entregas" },
+  { href: "/delivery/ocorrencias", label: "Pedido errado" },
   { href: "/delivery/caixa", label: "Caixa" },
   { href: "/delivery/maquininhas", label: "Maquininhas" },
   { href: "/delivery/motoboys", label: "Motoboys" },
@@ -14,7 +15,7 @@ const nav = [
 
 export default async function DeliveryLayout({ children }: { children: React.ReactNode }) {
   // Confere no banco a cada acesso: liberar/tirar o acesso vale na hora.
-  const { session, error } = await requireDelivery();
+  const { session, level, error } = await requireDelivery();
   if (error) redirect("/modulos");
 
   return (
@@ -33,7 +34,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
           </div>
         </div>
         <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
-          {nav.map((n) => (
+          {[...nav, ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/analises", label: "Análises" }] : [])].map((n) => (
             <Link
               key={n.href}
               href={n.href}

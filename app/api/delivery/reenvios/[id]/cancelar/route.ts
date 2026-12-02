@@ -1,0 +1,19 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireDelivery } from "@/lib/session";
+import { lerCorpo, naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
+import { motivoSchema } from "@/lib/delivery-validations";
+import { cancelarReenvio } from "@/lib/delivery-ocorrencias";
+
+// Nada é apagado: cancela com motivo.
+export async function POST(req: Request, { params }: { params: { id: string } }) {
+  const { session, error } = await requireDelivery();
+  if (error) return naoAutorizado();
+  const { data, resposta } = await lerCorpo(req, motivoSchema);
+  if (resposta) return resposta;
+  try {
+    return NextResponse.json(await prisma.$transaction((tx) => cancelarReenvio(tx, { userId: session!.user.id, id: params.id, reason: data.reason })));
+  } catch (e) {
+    return tratarErroDelivery(e);
+  }
+}

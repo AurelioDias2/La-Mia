@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA } from "@/lib/claude-visao";
 import { parseBRL } from "@/lib/money";
 import { CAMPOS_COMANDA, ROTULO_CAMPO, type CampoComanda } from "@/lib/comanda-campos";
 
@@ -23,9 +23,6 @@ export type LeituraComanda = {
   /** Só quando FALHOU: por quê (sem detalhes técnicos pro usuário). */
   motivoFalha?: string;
 };
-
-// "texto ou null" na forma documentada pra saída estruturada (anyOf).
-const textoOuNulo = { anyOf: [{ type: "string" }, { type: "null" }] } as const;
 
 const SCHEMA = {
   type: "object",
@@ -54,32 +51,10 @@ Leia somente o que está escrito e legível e devolva no formato pedido:
 
 Regras: se um campo não estiver legível ou não existir na comanda, use null. NUNCA invente, complete nem deduza informação que não está visível.`;
 
-type Executor = (imagem: { base64: string; mimeType: "image/jpeg" | "image/png" | "image/webp" }) => Promise<unknown>;
+type Executor = ExecutorIA;
 
-/** Chamada real à API (servidor apenas — a chave nunca vai pro navegador). */
-const chamarClaude: Executor = async ({ base64, mimeType }) => {
-  const client = new Anthropic(); // lê ANTHROPIC_API_KEY do ambiente
-  const resp = await client.messages.create({
-    model: "claude-opus-5-5",
-    max_tokens: 4000,
-    // Extração simples: esforço baixo mantém barato e rápido.
-    output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA as any } },
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "image", source: { type: "base64", media_type: mimeType, data: base64 } },
-          { type: "text", text: PROMPT },
-        ],
-      },
-    ],
-  });
-  if (resp.stop_reason === "refusal") throw new Error("recusado");
-  if (resp.stop_reason === "max_tokens") throw new Error("resposta cortada");
-  const texto = resp.content.find((b) => b.type === "text");
-  if (!texto || texto.type !== "text") throw new Error("sem resposta");
-  return JSON.parse(texto.text);
-};
+/** Chamada real à API (servidor apenas). */
+const chamarClaude: Executor = (imagem) => chamarClaudeComImagem({ schema: SCHEMA, prompt: PROMPT, imagem });
 
 const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 

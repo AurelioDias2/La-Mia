@@ -120,7 +120,7 @@ export function PedidoForm({
   const foraDaTabela = !bairro && bairroTexto.trim().length > 1 && sugestoes.length === 0;
   const pronto =
     !!fotoId && !lendo && bairroTexto.trim().length > 1 &&
-    (source === "IFOOD" || (f.manualReason.trim().length >= 5 && f.typedFee.trim().length > 0));
+    (source === "IFOOD" ? !foraDaTabela || f.typedFee.trim().length > 0 : f.manualReason.trim().length >= 5 && f.typedFee.trim().length > 0);
 
   return (
     <form onSubmit={enviar} className="card space-y-3">
@@ -176,9 +176,9 @@ export function PedidoForm({
           <div><label className="field-label">Taxa de entrega no iFood (R$)</label><input className="field-input" inputMode="decimal" value={f.ifoodFee} onChange={set("ifoodFee")} /></div>
           {foraDaTabela && (
             <div>
-              <label className="field-label">Taxa provisória pro motoboy (R$)</label>
+              <label className="field-label">Valor do bairro pro motoboy (R$)</label>
               <input className="field-input" inputMode="decimal" value={f.typedFee} onChange={set("typedFee")} />
-              <p className="mt-1 text-xs text-carvao-500">Fica marcada como taxa provisória, a revisar. A tabela oficial não muda.</p>
+              <p className="mt-1 text-xs text-carvao-500">Informe o valor desse bairro. Fica marcado como taxa provisória pra Direção avaliar nas Análises; a tabela oficial não muda.</p>
             </div>
           )}
         </>

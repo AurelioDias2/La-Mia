@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
+import { TABELA_INICIAL_BAIRROS } from "@/lib/bairros-tabela-inicial";
 
 type Bairro = { id: string; name: string; aliases: string[]; internalFeeCents: number; active: boolean };
 type Hist = { id: string; feeCents: number; changedAt: string };
@@ -14,6 +15,12 @@ export default function BairrosPage() {
   const [editando, setEditando] = useState<{ id: string; fee: string } | null>(null);
   const [historico, setHistorico] = useState<{ id: string; itens: Hist[] } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [importar, setImportar] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [previa, setPrevia] = useState<null | {
+    novos: { name: string; feeCents: number }[]; jaExistemIguais: { name: string }[]; jaExistemDiferentes: { name: string; feeCents: number; taxaAtualCents: number }[];
+    conflitos: { name: string; taxasCents: number[] }[]; ignoradas: { linha: string; motivo: string }[]; aplicado: boolean; criados: number;
+  }>(null);
 
   const admin = nivel === "ADMIN";
 
@@ -40,6 +47,15 @@ export default function BairrosPage() {
     }
     load();
     return true;
+  }
+
+  async function rodarImportacao(aplicar: boolean) {
+    setErro(null);
+    const res = await fetch("/api/delivery/bairros/importar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto, aplicar }) });
+    const d = await res.json();
+    if (!res.ok) return setErro(d?.message ?? "Não foi possível ler a lista.");
+    setPrevia(d);
+    if (aplicar) load();
   }
 
   async function adicionar(e: React.FormEvent) {
@@ -69,6 +85,35 @@ export default function BairrosPage() {
       </p>
 
       <input className="field-input" placeholder="Buscar bairro (aceita sem acento e abreviações)…" value={q} onChange={(e) => setQ(e.target.value)} />
+
+      {admin && (
+        <div className="card space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-carvao-900">Importar tabela de taxas</p>
+            <button type="button" onClick={() => { setImportar(!importar); setPrevia(null); }} className="text-xs font-semibold text-vinho-500 hover:underline">{importar ? "Fechar" : "Abrir"}</button>
+          </div>
+          {importar && (
+            <>
+              <p className="text-xs text-carvao-500">Cole a lista (um bairro por linha: "Calhau – R$ 12,00"). Primeiro aparece uma prévia; nada é gravado até você confirmar. Bairro que já existe nunca é alterado.</p>
+              <button type="button" onClick={() => { setTexto(TABELA_INICIAL_BAIRROS); setPrevia(null); }} className="btn-secondary w-full text-sm">Usar a tabela atual da loja</button>
+              <textarea className="field-input font-mono text-xs" rows={6} value={texto} onChange={(e) => { setTexto(e.target.value); setPrevia(null); }} placeholder="Calhau – R$ 12,00" />
+              <button type="button" disabled={!texto.trim()} onClick={() => rodarImportacao(false)} className="btn-primary w-full text-sm">Ver prévia</button>
+              {previa && (
+                <div className="space-y-1 rounded-card bg-crosta-50 p-2 text-xs text-carvao-700">
+                  <p className="font-semibold">{previa.aplicado ? `${previa.criados} bairro${previa.criados === 1 ? "" : "s"} cadastrado${previa.criados === 1 ? "" : "s"}.` : `${previa.novos.length} novo${previa.novos.length === 1 ? "" : "s"} pra cadastrar`}</p>
+                  {previa.jaExistemIguais.length > 0 && <p>{previa.jaExistemIguais.length} já existem com a mesma taxa.</p>}
+                  {previa.jaExistemDiferentes.map((x) => <p key={x.name} className="text-crosta-600">{x.name}: já cadastrado com {formatBRL(x.taxaAtualCents)} (a lista diz {formatBRL(x.feeCents)}) — não alterado.</p>)}
+                  {previa.conflitos.map((c) => <p key={c.name} className="font-semibold text-vinho-500">{c.name} aparece com valores diferentes ({c.taxasCents.map(formatBRL).join(" e ")}). NÃO foi importado — decida e cadastre/edite na mão.</p>)}
+                  {previa.ignoradas.map((i) => <p key={i.linha}>Linha ignorada: "{i.linha}" ({i.motivo}).</p>)}
+                  {!previa.aplicado && previa.novos.length > 0 && (
+                    <button type="button" onClick={() => rodarImportacao(true)} className="btn-primary mt-1 w-full text-sm">Cadastrar {previa.novos.length} bairro{previa.novos.length === 1 ? "" : "s"}</button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {admin && (
         <form onSubmit={adicionar} className="card space-y-2">

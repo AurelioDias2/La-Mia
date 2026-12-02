@@ -145,15 +145,15 @@ describe("pedidos iFood", () => {
     expect(p.internalFeeCents).toBe(1000); // taxa do bairro que ela escolheu; a Administração decide
   });
 
-  it("bairro fora da tabela: registra, com taxa provisória sinalizada (ou pendente se não informada)", async () => {
+  it("bairro fora da tabela: exige o valor do bairro (e a foto); registra como taxa provisória a avaliar", async () => {
     const { u, zeId, shift } = await cenario();
     const base = { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD" as const, neighborhoodRaw: "Bairro Novo", ifoodFeeCents: 1200 };
+    await expect(registrarPedido(prisma, { ...base, evidenceId: await foto(u.id), orderNumber: "N0" })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    await expect(registrarPedido(prisma, { ...base, evidenceId: null, orderNumber: "N0", typedFeeCents: 900 })).rejects.toMatchObject({ codigo: "FOTO_OBRIGATORIA" });
     const a = await registrarPedido(prisma, { ...base, evidenceId: await foto(u.id), orderNumber: "N1", typedFeeCents: 900 });
-    expect(a).toMatchObject({ neighborhoodId: null, internalFeeCents: 900, feeProvisional: true });
+    expect(a).toMatchObject({ neighborhoodId: null, neighborhoodRaw: "Bairro Novo", internalFeeCents: 900, feeProvisional: true, ifoodFeeCents: 1200 });
     expect(a.reviewReasons).toEqual(expect.arrayContaining(["BAIRRO_NAO_CADASTRADO", "TAXA_PROVISORIA"]));
-    const b = await registrarPedido(prisma, { ...base, evidenceId: await foto(u.id), orderNumber: "N2" });
-    expect(b.internalFeeCents).toBeNull();
-    expect(b.reviewReasons).toContain("TAXA_INTERNA_PENDENTE");
+    expect(a.reviewStatus).toBe("PENDENTE");
   });
 
   it("mudar a taxa do bairro depois NÃO recalcula entregas antigas", async () => {

@@ -13,6 +13,10 @@ export const ROTULO_CAMPO: Record<CampoComanda, string> = {
 
 /** Por que um pedido ficou pendente de conferência, em português claro. */
 export function rotuloMotivo(codigo: string): string {
+  const [base, detalhe] = codigo.split(":");
+  if (detalhe && base === "QUANTIDADE_MAIOR_QUE_NA_COMANDA") return `Quantidade informada de "${detalhe}" é maior que a da comanda`;
+  if (detalhe && base === "PRECO_NAO_INFORMADO") return `Sem valor unitário de "${detalhe}"`;
+  if (detalhe && base === "PRODUTO_NAO_ENCONTRADO_NA_COMANDA") return `"${detalhe}" não foi encontrado na comanda lida; valor digitado`;
   if (codigo.startsWith("CAMPO_NAO_LIDO:")) {
     const campo = codigo.split(":")[1] as CampoComanda;
     return `A IA não leu ${ROTULO_CAMPO[campo] ?? campo}; foi preenchido manualmente`;
@@ -27,6 +31,12 @@ export function rotuloMotivo(codigo: string): string {
     TAXA_INTERNA_PENDENTE: "Taxa interna ainda não definida",
     TAXA_IFOOD_NAO_INFORMADA: "Taxa do iFood não informada",
     TAXA_DIFERENTE_DA_TABELA: "Valor diferente da taxa da tabela",
+    PRECO_COM_DESCONTO_OU_COMBO: "Comanda com desconto/combo: preço por produto pode não ser exato",
+    TAXA_COMANDA_NAO_INFORMADA: "Valor da entrega da comanda não informado",
+    POSSIVEL_DUPLICIDADE: "Já existe outra ocorrência ativa com esse pedido hoje",
+    PEDIDO_ORIGINAL_NAO_LOCALIZADO: "Pedido original não localizado nos lançamentos de hoje",
+    VALOR_DIFERENTE_DO_SOLICITADO: "Valor registrado diferente do que o motoboy pediu",
+    VALOR_REGISTRADO_MAIOR_QUE_PEDIDO: "Valor registrado maior que o pedido pelo motoboy",
     SEM_NUMERO: "Sem número do pedido (não dá pra checar duplicidade)",
   };
   return mapa[codigo] ?? codigo;

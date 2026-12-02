@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseBRL } from "@/lib/money";
 import { Prisma } from "@prisma/client";
 import { RegraDeliveryError } from "@/lib/delivery-shift";
 import { EvidenciaInvalidaError } from "@/lib/storage";
@@ -32,4 +33,12 @@ export async function lerCorpo<S extends ZodTypeAny>(req: Request, schema: S): P
     return { resposta: NextResponse.json({ error: "DADOS_INVALIDOS", message: parsed.error.issues[0]?.message ?? "Dados inválidos." }, { status: 400 }) };
   }
   return { data: parsed.data };
+}
+
+/** Texto digitado ("8,50") → centavos. Vazio = null (campo opcional); lixo = erro com mensagem. */
+export function dinheiroOpcional(t: string | null | undefined, nome: string): { ok: true; v: number | null } | { ok: false; resposta: NextResponse } {
+  if (!t?.trim()) return { ok: true, v: null };
+  const v = parseBRL(t);
+  if (v === null) return { ok: false, resposta: NextResponse.json({ error: "VALOR_INVALIDO", message: `${nome} inválido.` }, { status: 400 }) };
+  return { ok: true, v };
 }

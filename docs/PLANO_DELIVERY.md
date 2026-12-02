@@ -18,8 +18,14 @@ AuditLog; nada financeiro é excluído (cancela/estorna/corrige com histórico).
 Registro de rota com vários pedidos, foto obrigatória por comanda, leitura automática (número, cliente, bairro, taxa),
 campos não lidos sinalizados, preenchimento manual sempre possível, duplicidade de pedido, entrega manual, pendências de revisão.
 
-## Fase 3 — Ocorrências
-Pedido errado (produtos afetados × preço da comanda), reentrega, retorno, taxa extra, relatório de ocorrências.
+## Fase 3 — Ocorrências (feita) + taxas de bairro + análises
+- **Reenvio de pedido errado** (iFood, site próprio ou manual): foto da comanda reimpressa OBRIGATÓRIA (mesmo digitando tudo), rota e motoboy do reenvio, cookies errados em texto livre (qtd, valor unitário, reenviado/devolvido/perdido, destino), tipo de erro, justificativa. A IA lê produtos e preços da foto; o que ela não leu é digitado. Valor dos cookies = só o que foi afetado × preço da comanda; só a taxa de reentrega (+ retorno) entra no pagamento do motoboy.
+- Alertas: quantidade maior que na comanda, produto que não está na comanda, sem preço, desconto/combo, foto ruim, possível duplicidade, pedido original não localizado. Responsabilidade começa "em apuração".
+- Retorno de motoboy (liga ao pedido errado sem somar duas vezes) e taxa extra (justificativa + comprovante; valor ≠ pedido vai pra conferência).
+- Tabela de bairros: importador com prévia (lista da loja embutida); nada sobrescreve em silêncio; mesmo nome com taxas diferentes vira conflito.
+- Bairro fora da tabela: a atendente informa o valor + foto; vira "taxa digitada na mão" a avaliar.
+- **Análises** (Administração e Responsável): por motoboy no período (taxas, reentregas, retornos, extras, total), lista das taxas digitadas na mão com foto, aprovar valor / cadastrar bairro na tabela, e a diferença iFood × loja só como informação.
+- Fica pra depois: Central de Pendências completa (Fase 6) e o relatório diário de ocorrências do fechamento (Fase 6).
 
 ## Fase 4 — Caixa e maquininhas (feita, exceto o que depende de outras fases)
 - Entradas e saídas de dinheiro físico com comprovante, motivo e quem recebeu/origem obrigatórios (servidor valida).

@@ -399,6 +399,10 @@ model Motoboy {
   DeliveryRoute      DeliveryRoute[]
   DeliveryOrder      DeliveryOrder[]
 
+  wrongOrders WrongOrderIncident[]
+  returns     MotoboyReturn[]
+  extraFees   ExtraFee[]
+
   @@map("motoboys")
 }
 
@@ -455,6 +459,10 @@ model Evidence {
   cashClosing   CashClosing?
   deliveryOrder DeliveryOrder?
 
+  wrongOrder    WrongOrderIncident?
+  motoboyReturn MotoboyReturn?
+  extraFee      ExtraFee?
+
   @@index([kind, createdAt])
   @@map("evidences")
 }
@@ -480,6 +488,10 @@ model DeliveryShift {
   assignments   CardMachineAssignment[]
   DeliveryRoute DeliveryRoute[]
   DeliveryOrder DeliveryOrder[]
+
+  wrongOrders WrongOrderIncident[]
+  returns     MotoboyReturn[]
+  extraFees   ExtraFee[]
 
   @@map("delivery_shifts")
 }
@@ -650,7 +662,8 @@ model DeliveryRoute {
   returnedAt  DateTime? // retorno normal: não gera cobrança
   createdById String
 
-  orders DeliveryOrder[]
+  orders      DeliveryOrder[]
+  wrongOrders WrongOrderIncident[]
 
   @@index([shiftId, motoboyId])
   @@map("delivery_routes")
@@ -705,4 +718,212 @@ model DeliveryOrder {
   @@index([shiftId, motoboyId])
   @@index([reviewStatus])
   @@map("delivery_orders")
+}
+
+// ---------------------------------------------------------------------------
+// OCORRÊNCIAS — pedido errado/reenvio, retorno de motoboy, taxa extra (fase 3)
+// Valores sempre em centavos. Nada é apagado: cancela com motivo.
+// ---------------------------------------------------------------------------
+
+enum IncidentOrigin {
+  IFOOD
+  SITE_PROPRIO
+  MANUAL
+}
+
+enum IncidentErrorType {
+  SABOR_INCORRETO
+  PRODUTO_ESQUECIDO
+  QUANTIDADE_INCORRETA
+  PEDIDO_TROCADO
+  PEDIDO_INCOMPLETO
+  PRODUTO_DANIFICADO
+  PROBLEMA_QUALIDADE
+  ERRO_ATENDIMENTO
+  ERRO_SEPARACAO
+  ERRO_EXPEDICAO
+  ERRO_ENTREGA
+  ENDERECO_INCORRETO
+  OUTROS
+}
+
+enum ProductDestination {
+  FICOU_COM_CLIENTE
+  RETORNOU_LOJA
+  DESCARTADO
+  NAO_ENVIADO_ORIGINALMENTE
+  OUTRO
+}
+
+// Identificar alguém NÃO é confirmar culpa: começa "em apuração".
+enum ResponsibilityStatus {
+  EM_APURACAO
+  CONFIRMADA
+  DESCARTADA
+}
+
+enum ReturnReason {
+  BUSCAR_PEDIDO_ERRADO
+  RETORNAR_AO_CLIENTE
+  DEVOLVER_A_LOJA
+  CLIENTE_NAO_LOCALIZADO
+  ENDERECO_INCORRETO
+  RECOLHER_PRODUTOS
+  OUTRO
+}
+
+enum ExtraFeeReason {
+  DESLOCAMENTO_ADICIONAL
+  MUDANCA_ENDERECO
+  ESPERA_ADICIONAL
+  RETORNO_SOLICITADO
+  DISTANCIA_MAIOR
+  OUTRA
+}
+
+// Reenvio de pedido errado (iFood, site próprio ou manual).
+model WrongOrderIncident {
+  id      String        @id @default(cuid())
+  shiftId String
+  shift   DeliveryShift @relation(fields: [shiftId], references: [id])
+
+  origin              IncidentOrigin
+  originalOrderNumber String?
+  originalOrderId     String? // pedido original, se foi lançado no sistema hoje
+  customerName        String?
+
+  // Motoboy que faz o reenvio e a ROTA dele (obrigatória): a taxa de reentrega vai pro fechamento dele.
+  motoboyId String
+  motoboy   Motoboy       @relation(fields: [motoboyId], references: [id])
+  routeId   String
+  route     DeliveryRoute @relation(fields: [routeId], references: [id])
+
+  errorType      IncidentErrorType
+  description    String
+  sector         String?
+  involvedName   String?
+  responsibility ResponsibilityStatus @default(EM_APURACAO)
+
+  // Foto da comanda REIMPRESSA (obrigatória) com valor da entrega e dos produtos.
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  comandaDeliveryFeeCents Int? // valor da entrega que aparece na comanda
+  reentregaFeeCents       Int // taxa adicional do reenvio — ENTRA no pagamento do motoboy
+  returnFeeCents          Int     @default(0) // taxa de retorno — entra no motoboy que retornou
+  returnMotoboyId         String?
+  otherExpenseCents       Int     @default(0)
+  otherExpenseNote        String?
+  // Indicador gerencial (preço de comanda dos produtos afetados + gastos extras).
+  // NÃO é custo de fabricação e o valor dos cookies NUNCA entra no pagamento do motoboy.
+  productsCents           Int
+  totalCents              Int
+
+  fieldOrigin   Json
+  reviewStatus  OrderReviewStatus @default(OK)
+  reviewReasons String[]
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+
+  status        DeliveryOrderStatus @default(ATIVO)
+  cancelReason  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+
+  createdById String
+  createdAt   DateTime @default(now())
+
+  products WrongOrderProduct[]
+  returns  MotoboyReturn[]
+
+  @@index([shiftId, motoboyId])
+  @@index([reviewStatus])
+  @@map("wrong_order_incidents")
+}
+
+// Cookies afetados: texto livre (não exige cadastro de produtos).
+model WrongOrderProduct {
+  id             String              @id @default(cuid())
+  incidentId     String
+  incident       WrongOrderIncident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  name           String
+  qtyAffected    Int
+  qtyResent      Int                 @default(0)
+  qtyReturned    Int                 @default(0)
+  qtyLost        Int                 @default(0)
+  unitPriceCents Int?
+  totalCents     Int? // qtyAffected × unitPrice (calculado no servidor)
+  priceSource    String // IA | MANUAL | CORRIGIDO | NAO_INFORMADO
+  comandaQty     Int? // quantidade dessa linha na comanda (leitura da IA)
+  destination    ProductDestination?
+
+  @@map("wrong_order_products")
+}
+
+model MotoboyReturn {
+  id        String        @id @default(cuid())
+  shiftId   String
+  shift     DeliveryShift @relation(fields: [shiftId], references: [id])
+  motoboyId String
+  motoboy   Motoboy       @relation(fields: [motoboyId], references: [id])
+
+  orderNumber     String?
+  origin          IncidentOrigin?
+  neighborhoodRaw String?
+  reason          ReturnReason
+  description     String
+  amountCents     Int
+  involvedName    String?
+
+  // Se já está na ocorrência de pedido errado, não soma duas vezes.
+  incidentId String?
+  incident   WrongOrderIncident? @relation(fields: [incidentId], references: [id])
+
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  status        DeliveryOrderStatus @default(ATIVO)
+  cancelReason  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+  createdById   String
+  createdAt     DateTime            @default(now())
+
+  @@index([shiftId, motoboyId])
+  @@map("motoboy_returns")
+}
+
+// Valor extra pedido pelo motoboy — sempre com justificativa e comprovante.
+model ExtraFee {
+  id        String        @id @default(cuid())
+  shiftId   String
+  shift     DeliveryShift @relation(fields: [shiftId], references: [id])
+  motoboyId String
+  motoboy   Motoboy       @relation(fields: [motoboyId], references: [id])
+
+  orderRef        String?
+  reason          ExtraFeeReason
+  description     String
+  requestedCents  Int // o que o motoboy pediu
+  registeredCents Int // o que foi registrado pra pagamento
+
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  reviewStatus  OrderReviewStatus @default(OK)
+  reviewReasons String[]
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+
+  status        DeliveryOrderStatus @default(ATIVO)
+  cancelReason  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+  createdById   String
+  createdAt     DateTime            @default(now())
+
+  @@index([shiftId, motoboyId])
+  @@map("extra_fees")
 }

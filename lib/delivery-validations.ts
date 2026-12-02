@@ -80,3 +80,57 @@ export const pedidoSchema = z.object({
 export const lerComandaSchema = z.object({ evidenceId: z.string().min(1) });
 export const novaRotaSchema = z.object({ motoboyId: z.string().min(1, "Escolha o motoboy.") });
 export const aprovarSchema = z.object({ note: z.string().optional().nullable() });
+
+export const reenvioSchema = z.object({
+  origin: z.enum(["IFOOD", "SITE_PROPRIO", "MANUAL"], { errorMap: () => ({ message: "Escolha a origem do pedido." }) }),
+  originalOrderNumber: z.string().optional().nullable(),
+  customerName: z.string().optional().nullable(),
+  motoboyId: z.string().min(1, "Escolha o motoboy do reenvio."),
+  routeId: z.string().optional().nullable(),
+  errorType: z.string().min(1, "Escolha o tipo de erro."),
+  description: z.string().default(""),
+  sector: z.string().optional().nullable(),
+  involvedName: z.string().optional().nullable(),
+  evidenceId: z.string().optional().nullable(),
+  comandaDeliveryFee: z.string().optional().nullable(),
+  reentregaFee: z.string().optional().nullable(),
+  returnFee: z.string().optional().nullable(),
+  returnMotoboyId: z.string().optional().nullable(),
+  otherExpense: z.string().optional().nullable(),
+  otherExpenseNote: z.string().optional().nullable(),
+  products: z
+    .array(
+      z.object({
+        name: z.string(),
+        qtyAffected: z.number(),
+        qtyResent: z.number().optional(),
+        qtyReturned: z.number().optional(),
+        qtyLost: z.number().optional(),
+        unitPrice: z.string().optional().nullable(),
+        destination: z.string().optional().nullable(),
+      })
+    )
+    .default([]),
+});
+export const responsabilidadeSchema = z.object({ status: z.string() });
+export const retornoSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  orderNumber: z.string().optional().nullable(),
+  origin: z.string().optional().nullable(),
+  neighborhoodRaw: z.string().optional().nullable(),
+  reason: z.string().min(1, "Escolha o motivo do retorno."),
+  description: z.string().default(""),
+  amount: z.string().optional().nullable(),
+  involvedName: z.string().optional().nullable(),
+  incidentId: z.string().optional().nullable(),
+  evidenceId: z.string().optional().nullable(),
+});
+export const taxaExtraSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  orderRef: z.string().optional().nullable(),
+  reason: z.string().min(1, "Escolha o motivo da cobrança."),
+  description: z.string().default(""),
+  requested: z.string().optional().nullable(),
+  registered: z.string().optional().nullable(),
+  evidenceId: z.string().optional().nullable(),
+});
