@@ -99,9 +99,6 @@ function LoginForm() {
         </form>
 
         <div className="mt-6 flex flex-col items-center gap-2 text-sm">
-          <Link href="/cadastro" className="font-semibold text-vinho-500 hover:underline">
-            Criar meu cadastro
-          </Link>
           <Link href="/esqueci-senha" className="text-carvao-500 hover:underline">
             Esqueci minha senha
           </Link>

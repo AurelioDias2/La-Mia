@@ -4,7 +4,13 @@ import { registerSchema } from "@/lib/validations";
 import { logAudit } from "@/lib/audit";
 import { hashPassword } from "@/lib/password";
 
+// Cadastro público desativado: só a Administração cria acessos (decisão da Diretora).
+const CADASTRO_PUBLICO_ATIVO = false;
+
 export async function POST(req: Request) {
+  if (!CADASTRO_PUBLICO_ATIVO) {
+    return NextResponse.json({ error: "CADASTRO_DESATIVADO", message: "O cadastro por conta própria está desativado. Peça o seu acesso à Administração." }, { status: 403 });
+  }
   const body = await req.json();
   const parsed = registerSchema.safeParse(body);
   if (!parsed.success) {

@@ -18,10 +18,19 @@ export const authOptions: NextAuthOptions = {
       async authorize(credentials) {
         if (!credentials?.username || !credentials?.password) return null;
 
-        const user = await prisma.user.findUnique({
+        let user = await prisma.user.findUnique({
           where: { username: credentials.username },
           include: { employee: true },
         });
+        if (!user) {
+          // Celular costuma trocar maiúscula/minúscula: aceita se houver UM único usuário igual ignorando isso.
+          const parecidos = await prisma.user.findMany({
+            where: { username: { equals: credentials.username.trim(), mode: "insensitive" } },
+            include: { employee: true },
+            take: 2,
+          });
+          if (parecidos.length === 1) user = parecidos[0];
+        }
         if (!user) return null;
 
         // Login bloqueado: funcionário PENDENTE, RECUSADO ou INATIVO não entra.
