@@ -26,10 +26,12 @@ describe("importador da tabela de taxas", () => {
     expect(r.ignoradas).toHaveLength(2);
   });
 
-  it("a lista real da loja: 32 bairros prontos e só 'Raposa' em conflito", () => {
+  it("a lista real da loja: 33 bairros prontos, sem conflito (Raposa = R$ 35,00; Raposa 2 = R$ 45,00)", () => {
     const r = lerTabelaBairros(TABELA_INICIAL_BAIRROS);
-    expect(r.itens).toHaveLength(32);
-    expect(r.conflitos.map((c) => c.name)).toEqual(["Raposa"]);
+    expect(r.itens).toHaveLength(33);
+    expect(r.conflitos).toEqual([]);
+    expect(r.itens.find((i) => i.name === "Raposa")!.feeCents).toBe(3500);
+    expect(r.itens.find((i) => i.name === "Raposa 2")!.feeCents).toBe(4500);
     expect(r.itens.find((i) => i.name === "Renascença")!.feeCents).toBe(750);
     expect(r.itens.find((i) => i.name === "Ponta do Farol")!.feeCents).toBe(800);
     expect(r.ignoradas).toEqual([]);

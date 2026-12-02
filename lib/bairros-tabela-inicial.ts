@@ -28,7 +28,6 @@ Ponta do Farol – R$ 8,00
 Próximo à La Mia – R$ 5,00
 Quintas do Calhau – R$ 17,00
 Raposa – R$ 35,00
-Raposa – R$ 45,00
 Raposa 2 – R$ 45,00
 Renascença – R$ 7,50
 Renascença Extra – R$ 7,50
