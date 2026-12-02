@@ -26,6 +26,7 @@ export function ReenvioForm({
   const [lendo, setLendo] = useState(false);
   const [leitura, setLeitura] = useState<Leitura | null>(null);
   const [motoboyId, setMotoboyId] = useState("");
+  const [motoboyOriginalId, setMotoboyOriginalId] = useState("");
   const [rotaId, setRotaId] = useState(""); // id da rota ou "NOVA"
   const [f, setF] = useState({
     originalOrderNumber: "", customerName: "", errorType: "", description: "", sector: "", involvedName: "",
@@ -101,7 +102,7 @@ export function ReenvioForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          origin, motoboyId, routeId, evidenceId: fotoId, ...f, returnMotoboyId: f.returnMotoboyId || null,
+          origin, motoboyId, originalMotoboyId: motoboyOriginalId || null, routeId, evidenceId: fotoId, ...f, returnMotoboyId: f.returnMotoboyId || null,
           products: linhas.map((l) => ({ name: l.nome, qtyAffected: num(l.qtd), qtyResent: num(l.reenviado), qtyReturned: num(l.devolvido), qtyLost: num(l.perdido), unitPrice: l.unit, destination: l.destino || null })),
         }),
       });
@@ -197,7 +198,7 @@ export function ReenvioForm({
 
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="field-label">Motoboy do reenvio</label>
+          <label className="field-label">Motoboy que vai fazer o reenvio (recebe a taxa)</label>
           <select className="field-input" value={motoboyId} onChange={(e) => { setMotoboyId(e.target.value); setRotaId(""); }} required>
             <option value="">Escolher…</option>
             {motoboys.map((m) => <option key={m.id} value={m.id}>{nomeMoto(m)}</option>)}
@@ -211,6 +212,15 @@ export function ReenvioForm({
             <option value="NOVA">+ Nova rota agora</option>
           </select>
         </div>
+      </div>
+
+      <div>
+        <label className="field-label">Motoboy que levou o pedido errado (opcional)</label>
+        <select className="field-input" value={motoboyOriginalId} onChange={(e) => setMotoboyOriginalId(e.target.value)}>
+          <option value="">Não sei / não precisa</option>
+          {motoboys.map((m) => <option key={m.id} value={m.id}>{nomeMoto(m)}</option>)}
+        </select>
+        <p className="mt-1 text-xs text-carvao-500">É só pra registro. A taxa da reentrega é paga ao motoboy que faz o reenvio, mesmo que a nota esteja no nome de outro.</p>
       </div>
 
       <div>

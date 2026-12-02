@@ -8,19 +8,19 @@ import { formatBRL, parseBRL } from "@/lib/money";
 type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; pendenciasQtd: number };
 type Fechamento = {
   id: string; siteCount: number; siteFeesCents: number; calculatedCents: number; reportedCents: number; divergenceCents: number;
-  divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null;
+  divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null; cardTotalCents: number; cardReportEvidenceId: string | null;
 };
 type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null };
 type Resumo = {
   shift: { id: string; status: string };
   motoboys: Linha[]; faltamFechar: string[];
-  totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number };
+  totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number; cartaoCents: number };
   caixa: { esperadoCents: number; fechado: boolean; divergenciaCents: number | null };
   saidasExcepcionais: { qtd: number; totalCents: number };
   pendencias: { pedidos: number; ocorrencias: number };
 };
 
-const VAZIO = { siteCount: "", siteFees: "", reported: "", divergenceReason: "", cashHanded: "", notes: "" };
+const VAZIO = { siteCount: "", siteFees: "", cardTotal: "", reported: "", divergenceReason: "", cashHanded: "", notes: "" };
 
 export default function FechamentoPage() {
   const [dados, setDados] = useState<{ expediente: Resumo | null } | undefined>(undefined);
@@ -29,6 +29,7 @@ export default function FechamentoPage() {
   const [f, setF] = useState(VAZIO);
   const [fotoSite, setFotoSite] = useState<string | null>(null);
   const [fotoDinheiro, setFotoDinheiro] = useState<string | null>(null);
+  const [fotoCartao, setFotoCartao] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +44,7 @@ export default function FechamentoPage() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   function abrir(id: string) {
-    setAberto(id); setF(VAZIO); setFotoSite(null); setFotoDinheiro(null); setErro(null);
+    setAberto(id); setF(VAZIO); setFotoSite(null); setFotoDinheiro(null); setFotoCartao(null); setErro(null);
   }
 
   async function anular(fe: Fechamento) {
@@ -72,9 +73,10 @@ export default function FechamentoPage() {
   const calc = atual ? atual.calculo.ifoodFeesCents + atual.calculo.manualFeesCents + atual.calculo.reentregaCents + atual.calculo.retornoCents + atual.calculo.extrasCents + siteFees : 0;
   const div = reported !== null ? reported - calc : 0;
   const cash = parseBRL(f.cashHanded || "0") ?? 0;
+  const cartao = parseBRL(f.cardTotal || "0") ?? 0;
   const pronto =
     reported !== null && (div === 0 || f.divergenceReason.trim().length >= 5) &&
-    (siteQtd === 0 ? siteFees === 0 : siteFees > 0 && !!fotoSite) && (cash === 0 || !!fotoDinheiro);
+    (siteQtd === 0 ? siteFees === 0 : siteFees > 0 && !!fotoSite) && (cash === 0 || !!fotoDinheiro) && (cartao === 0 || !!fotoCartao);
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -83,7 +85,7 @@ export default function FechamentoPage() {
     const res = await fetch("/api/delivery/fechamento", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        motoboyId: atual.motoboyId, siteCount: siteQtd, siteFees: f.siteFees, siteReportEvidenceId: siteQtd > 0 ? fotoSite : null, reported: f.reported,
+        motoboyId: atual.motoboyId, siteCount: siteQtd, siteFees: f.siteFees, siteReportEvidenceId: siteQtd > 0 ? fotoSite : null, cardTotal: f.cardTotal, cardReportEvidenceId: cartao > 0 ? fotoCartao : null, reported: f.reported,
         divergenceReason: f.divergenceReason, cashHanded: f.cashHanded, cashEvidenceId: cash > 0 ? fotoDinheiro : null, notes: f.notes,
       }),
     });
@@ -104,6 +106,7 @@ export default function FechamentoPage() {
         <p className="flex justify-between"><span>Calculado (motoboys fechados)</span><span className="font-semibold">{formatBRL(r.totais.calculadoCents)}</span></p>
         <p className="flex justify-between"><span>Informado pelos motoboys</span><span className="font-semibold">{formatBRL(r.totais.informadoCents)}</span></p>
         <p className="flex justify-between"><span>Divergência total</span><span className={`font-semibold ${r.totais.divergenciaCents !== 0 ? "text-vinho-500" : ""}`}>{formatBRL(r.totais.divergenciaCents)}</span></p>
+        <p className="flex justify-between"><span>Passado no cartão (extratos)</span><span className="font-semibold">{formatBRL(r.totais.cartaoCents)}</span></p>
         <p className="flex justify-between"><span>Dinheiro entregue no fechamento</span><span className="font-semibold">{formatBRL(r.totais.dinheiroEntregueCents)}</span></p>
         <hr className="border-carvao-100" />
         <p className="flex justify-between"><span>Caixa esperado agora</span><span className="font-semibold">{formatBRL(r.caixa.esperadoCents)}</span></p>
@@ -143,9 +146,11 @@ export default function FechamentoPage() {
               {m.fechamento.divergenceCents !== 0 && (
                 <p className="text-xs text-vinho-500">Divergência de {formatBRL(m.fechamento.divergenceCents)}: {m.fechamento.divergenceReason}</p>
               )}
+              {m.fechamento.cardTotalCents > 0 && <p className="text-xs text-carvao-500">Extrato da maquininha: {formatBRL(m.fechamento.cardTotalCents)} no cartão.</p>}
               {m.fechamento.cashHandedCents > 0 && <p className="text-xs text-carvao-500">Entregou {formatBRL(m.fechamento.cashHandedCents)} em dinheiro (já lançado no caixa).</p>}
               <div className="flex gap-3 text-xs font-semibold">
                 {m.fechamento.siteReportEvidenceId && <a href={`/api/delivery/evidence/${m.fechamento.siteReportEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver relatório do site</a>}
+                {m.fechamento.cardReportEvidenceId && <a href={`/api/delivery/evidence/${m.fechamento.cardReportEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver extrato da maquininha</a>}
                 {nivel === "ADMIN" && !r.caixa.fechado && <button onClick={() => anular(m.fechamento!)} className="text-vinho-500 hover:underline">Anular fechamento</button>}
               </div>
             </div>
@@ -162,8 +167,18 @@ export default function FechamentoPage() {
               </div>
               {siteQtd > 0 && <PhotoCapture kind="RELATORIO_SITE" label="Foto do relatório do site próprio (obrigatória)" onChange={setFotoSite} />}
 
+              <p className="text-sm font-semibold text-carvao-900">Extrato da maquininha</p>
+              <div>
+                <label className="field-label">Quanto o motoboy passou no cartão (R$)</label>
+                <input className="field-input" inputMode="decimal" value={f.cardTotal} onChange={set("cardTotal")} placeholder="0,00" />
+                <p className="mt-1 text-xs text-carvao-500">Digite o total que aparece no extrato da maquininha. Se não passou nada, deixe vazio.</p>
+              </div>
+              {cartao > 0 && <PhotoCapture kind="EXTRATO_MAQUININHA" label="Foto do extrato da maquininha (obrigatória)" onChange={setFotoCartao} />}
+
               <div className="rounded-card bg-crosta-50 p-2 text-sm">
-                <p className="flex justify-between"><span>Total calculado</span><span className="font-semibold">{formatBRL(calc)}</span></p>
+                <p className="flex justify-between text-xs text-carvao-700"><span>Site próprio</span><span>{formatBRL(siteFees)}</span></p>
+                <p className="flex justify-between text-xs text-carvao-700"><span>+ iFood, manuais e ocorrências (digitados nas entregas)</span><span>{formatBRL(calc - siteFees)}</span></p>
+                <p className="mt-1 flex justify-between border-t border-carvao-100 pt-1"><span className="font-semibold">Total que o motoboy fez</span><span className="font-semibold">{formatBRL(calc)}</span></p>
               </div>
               <div>
                 <label className="field-label">Quanto o motoboy diz ter a receber (R$)</label>

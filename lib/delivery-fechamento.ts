@@ -13,9 +13,9 @@ async function conferirFoto(tx: Tx, evidenceId: string | null | undefined, kind:
   if (!evidenceId) throw new RegraDeliveryError("FOTO_OBRIGATORIA", msg);
   const f = await tx.evidence.findUnique({
     where: { id: evidenceId },
-    select: { kind: true, uploadedById: true, closingSiteReport: { select: { id: true } }, cashMovement: { select: { id: true } }, motoboyPayment: { select: { id: true } } },
+    select: { kind: true, uploadedById: true, closingSiteReport: { select: { id: true } }, closingCardReport: { select: { id: true } }, cashMovement: { select: { id: true } }, motoboyPayment: { select: { id: true } } },
   });
-  if (!f || f.kind !== kind || f.uploadedById !== userId || f.closingSiteReport || f.cashMovement || f.motoboyPayment) {
+  if (!f || f.kind !== kind || f.uploadedById !== userId || f.closingSiteReport || f.closingCardReport || f.cashMovement || f.motoboyPayment) {
     throw new RegraDeliveryError("FOTO_INVALIDA", "Foto inválida. Envie de novo.");
   }
 }
@@ -84,6 +84,9 @@ export async function fecharMotoboy(
     siteCount: number;
     siteFeesCents: number;
     siteReportEvidenceId?: string | null;
+    /** Extrato da maquininha: quanto o motoboy passou no cartão (digitado do extrato) + foto do extrato. */
+    cardTotalCents?: number;
+    cardReportEvidenceId?: string | null;
     reportedCents: number;
     divergenceReason?: string | null;
     cashHandedCents?: number;
@@ -104,13 +107,16 @@ export async function fecharMotoboy(
     throw new RegraDeliveryError("FECHAMENTO_JA_FEITO", "Esse motoboy já foi fechado hoje. Se foi um engano, a Administração anula e refaz.");
   }
 
-  if (!naoNegativo(p.siteCount) || !naoNegativo(p.siteFeesCents) || !naoNegativo(p.reportedCents) || !naoNegativo(p.cashHandedCents ?? 0)) {
+  if (!naoNegativo(p.siteCount) || !naoNegativo(p.siteFeesCents) || !naoNegativo(p.reportedCents) || !naoNegativo(p.cashHandedCents ?? 0) || !naoNegativo(p.cardTotalCents ?? 0)) {
     throw new RegraDeliveryError("VALOR_INVALIDO", "Os valores e quantidades não podem ser negativos.");
   }
   if (p.siteCount === 0 && p.siteFeesCents > 0) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe quantas entregas do site próprio o relatório mostra.");
   if (p.siteCount > 0 && p.siteFeesCents === 0) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o valor das entregas do site próprio.");
   const temSite = p.siteCount > 0;
   if (temSite) await conferirFoto(tx, p.siteReportEvidenceId, "RELATORIO_SITE", p.userId, "A foto do relatório do site próprio é obrigatória.");
+
+  const cartao = p.cardTotalCents ?? 0;
+  if (cartao > 0) await conferirFoto(tx, p.cardReportEvidenceId, "EXTRATO_MAQUININHA", p.userId, "A foto do extrato da maquininha é obrigatória.");
 
   const calc = await calcularMotoboyDoExpediente(tx, p.shiftId, p.motoboyId);
   const calculatedCents = totalCalculado(calc, p.siteFeesCents);
@@ -140,6 +146,7 @@ export async function fecharMotoboy(
     data: {
       shiftId: p.shiftId, motoboyId: p.motoboyId,
       siteCount: p.siteCount, siteFeesCents: p.siteFeesCents, siteReportEvidenceId: temSite ? p.siteReportEvidenceId! : null,
+      cardTotalCents: cartao, cardReportEvidenceId: cartao > 0 ? p.cardReportEvidenceId! : null,
       ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
       reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents,
       calculatedCents, reportedCents: p.reportedCents, divergenceCents, divergenceReason: motivo || null,
@@ -213,6 +220,7 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
       informadoCents: fechamentos.reduce((a, f) => a + f.reportedCents, 0),
       divergenciaCents: fechamentos.reduce((a, f) => a + f.divergenceCents, 0),
       dinheiroEntregueCents: fechamentos.reduce((a, f) => a + f.cashHandedCents, 0),
+      cartaoCents: fechamentos.reduce((a, f) => a + f.cardTotalCents, 0),
     },
     caixa: { ...caixa, fechado: !!fechamentoCaixa, divergenciaCents: fechamentoCaixa?.divergenceCents ?? null },
     saidasExcepcionais: { qtd: excepcionais.length, totalCents: excepcionais.reduce((a, m) => a + m.amountCents, 0) },

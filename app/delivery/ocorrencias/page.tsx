@@ -6,6 +6,7 @@ import { ReenvioForm } from "@/components/ReenvioForm";
 import { RetornoForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { DESTINOS_PRODUTO, MOTIVOS_RETORNO, MOTIVOS_TAXA_EXTRA, ORIGENS_PEDIDO, ROTULO_RESPONSABILIDADE, TIPOS_ERRO } from "@/lib/delivery-labels";
+import { pedirCorrecao } from "@/lib/pedir-correcao";
 import { formatBRL } from "@/lib/money";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null };
@@ -131,7 +132,9 @@ export default function OcorrenciasPage() {
             {o.reviewStatus === "APROVADO" && <p className="text-xs font-semibold text-oliva-500">Conferido pela Administração</p>}
             <div className="mt-1 flex flex-wrap gap-3 text-xs font-semibold">
               {ver(o.evidenceId)}
-              {o.status === "ATIVO" && <button onClick={() => cancelar(`/api/delivery/reenvios/${o.id}/cancelar`, "essa ocorrência")} className="text-vinho-500 hover:underline">Cancelar</button>}
+              {o.status === "ATIVO" && (nivel === "ADMIN"
+                ? <button onClick={() => cancelar(`/api/delivery/reenvios/${o.id}/cancelar`, "essa ocorrência")} className="text-vinho-500 hover:underline">Cancelar</button>
+                : <button onClick={() => pedirCorrecao("CANCELAR_REENVIO", o.id, "Pedir à Administração para cancelar essa ocorrência de pedido errado.")} className="text-vinho-500 hover:underline">Pedir correção</button>)}
               {nivel === "ADMIN" && o.status === "ATIVO" && o.reviewStatus === "PENDENTE" && <button onClick={() => aprovar(`/api/delivery/reenvios/${o.id}/aprovar`)} className="text-oliva-500 hover:underline">Aprovar</button>}
               {nivel === "ADMIN" && o.status === "ATIVO" && o.involvedName && o.responsibility === "EM_APURACAO" && (
                 <>
@@ -155,7 +158,9 @@ export default function OcorrenciasPage() {
               </div>
               <p className="text-xs text-carvao-500">{o.description}{o.incidentId && " · ligado a pedido errado"}</p>
               {o.status === "CANCELADO" && <p className="text-xs font-semibold text-vinho-500">Cancelado: {o.cancelReason}</p>}
-              <div className="mt-1 flex gap-3 text-xs font-semibold">{ver(o.evidenceId)}{o.status === "ATIVO" && <button onClick={() => cancelar(`/api/delivery/retornos/${o.id}/cancelar`, "esse retorno")} className="text-vinho-500 hover:underline">Cancelar</button>}</div>
+              <div className="mt-1 flex gap-3 text-xs font-semibold">{ver(o.evidenceId)}{o.status === "ATIVO" && (nivel === "ADMIN"
+                ? <button onClick={() => cancelar(`/api/delivery/retornos/${o.id}/cancelar`, "esse retorno")} className="text-vinho-500 hover:underline">Cancelar</button>
+                : <button onClick={() => pedirCorrecao("CANCELAR_RETORNO", o.id, "Pedir à Administração para cancelar esse retorno.")} className="text-vinho-500 hover:underline">Pedir correção</button>)}</div>
             </div>
           ))}
         </div>
@@ -176,7 +181,9 @@ export default function OcorrenciasPage() {
               {o.status === "CANCELADO" && <p className="text-xs font-semibold text-vinho-500">Cancelado: {o.cancelReason}</p>}
               <div className="mt-1 flex gap-3 text-xs font-semibold">
                 {ver(o.evidenceId)}
-                {o.status === "ATIVO" && <button onClick={() => cancelar(`/api/delivery/taxas-extras/${o.id}/cancelar`, "essa taxa extra")} className="text-vinho-500 hover:underline">Cancelar</button>}
+                {o.status === "ATIVO" && (nivel === "ADMIN"
+                  ? <button onClick={() => cancelar(`/api/delivery/taxas-extras/${o.id}/cancelar`, "essa taxa extra")} className="text-vinho-500 hover:underline">Cancelar</button>
+                  : <button onClick={() => pedirCorrecao("CANCELAR_TAXA_EXTRA", o.id, "Pedir à Administração para cancelar essa taxa extra.")} className="text-vinho-500 hover:underline">Pedir correção</button>)}
                 {nivel === "ADMIN" && o.status === "ATIVO" && o.reviewStatus === "PENDENTE" && <button onClick={() => aprovar(`/api/delivery/taxas-extras/${o.id}/aprovar`)} className="text-oliva-500 hover:underline">Aprovar</button>}
               </div>
             </div>

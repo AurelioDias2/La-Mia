@@ -6,6 +6,7 @@ import { abrirExpediente } from "../lib/delivery-shift";
 import { criarMotoboy } from "../lib/delivery-cadastros";
 import { criarRota, registrarPedido } from "../lib/delivery-pedidos";
 import { interpretarProdutos, lerProdutosComanda, type LeituraProdutos } from "../lib/comanda-produtos-ia";
+import { analisarErros, analisarPeriodo } from "../lib/delivery-analises";
 import {
   aprovarReenvio, aprovarTaxaExtra, cancelarReenvio, definirResponsabilidade, registrarRetorno,
   registrarReenvio, registrarTaxaExtra, resumoOcorrencias,
@@ -218,5 +219,40 @@ describe("retorno de motoboy e taxa extra", () => {
     await registrarTaxaExtra(prisma, { userId: c.u.id, shiftId: c.shift.id, motoboyId: c.ze.id, reason: "ESPERA_ADICIONAL", description: "Esperou 20 min", requestedCents: 1000, registeredCents: 1000, evidenceId: await foto(c.u.id, "TAXA_EXTRA") });
     const r = await resumoOcorrencias(prisma, c.shift.id);
     expect(r).toMatchObject({ produtosCents: 3200, reentregaCents: 800, retornoCents: 600, outrasDespesasCents: 200, totalErrosCents: 3200 + 800 + 600 + 200, taxasExtrasCents: 1000, noPagamentoDosMotoboysCents: 800 + 600 + 1000 });
+  });
+});
+
+describe("análise de erros e prejuízo", () => {
+  beforeEach(resetDb);
+
+  it("taxa vai pro motoboy do REENVIO (mesmo que a nota seja de outro); prejuízo = cookies + taxas", async () => {
+    const c = await cenario(); // Zé faz o reenvio
+    const beto = await criarMotoboy(prisma, c.u.id, { fullName: "Beto", modality: "EXTRA" }); // levou o pedido errado
+    const inc = await registrarReenvio(prisma, {
+      ...base(c), originalMotoboyId: beto.id, evidenceId: await foto(c.u.id, "COMANDA_REENVIO", LEITURA()),
+      products: [{ name: "Red Ninho", qtyAffected: 2, unitPriceCents: 1600 }], sector: "Pronta Entrega",
+    });
+    expect(inc.originalMotoboyId).toBe(beto.id);
+
+    const a = await analisarPeriodo(prisma, HOJE, HOJE);
+    expect(a.motoboys.find((m) => m.nome === "Zé")?.reentregaCents).toBe(800);
+    expect(a.motoboys.find((m) => m.nome === "Beto")).toBeUndefined(); // quem levou errado não recebe a taxa
+
+    const e = await analisarErros(prisma, HOJE, HOJE);
+    expect(e.totais).toMatchObject({ qtd: 1, produtosCents: 3200, reentregaCents: 800, prejuizoCents: 4000 });
+    expect(e.taxasPorMotoboy).toEqual([{ nome: "Zé", qtd: 1, taxaCents: 800 }]);
+    expect(e.porTipo[0]).toMatchObject({ chave: "SABOR_INCORRETO", qtd: 1, prejuizoCents: 4000 });
+    expect(e.porSetor[0].chave).toBe("Pronta Entrega");
+    expect(e.lista[0]).toMatchObject({ motoboyReenvio: "Zé", motoboyOriginal: "Beto", prejuizoCents: 4000 });
+    expect(e.insights.join(" ")).toContain("R$");
+  });
+
+  it("ocorrência cancelada não entra na conta", async () => {
+    const c = await cenario();
+    const inc = await registrarReenvio(prisma, { ...base(c), evidenceId: await foto(c.u.id, "COMANDA_REENVIO", LEITURA()), products: [{ name: "Red Ninho", qtyAffected: 2, unitPriceCents: 1600 }] });
+    await cancelarReenvio(prisma, { userId: c.u.id, id: inc.id, reason: "Lançado em duplicidade" });
+    const e = await analisarErros(prisma, HOJE, HOJE);
+    expect(e.totais.prejuizoCents).toBe(0);
+    expect(e.lista).toHaveLength(0);
   });
 });

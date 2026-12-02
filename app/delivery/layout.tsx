@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireDelivery } from "@/lib/session";
 import { SignOutButton } from "@/components/SignOutButton";
+import { prisma } from "@/lib/prisma";
 
 const nav = [
   { href: "/delivery", label: "Painel" },
@@ -19,6 +20,9 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
   const { session, level, error } = await requireDelivery();
   if (error) redirect("/modulos");
 
+  // Administração vê quantos pedidos de correção estão esperando resposta.
+  const pendentes = level === "ADMIN" ? await prisma.deliveryChangeRequest.count({ where: { status: "PENDENTE" } }) : 0;
+
   return (
     <div className="min-h-screen bg-crosta-50">
       <header className="border-b border-carvao-100 bg-white">
@@ -29,13 +33,20 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
           </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="hidden text-carvao-500 sm:inline">{session!.user.name}</span>
-            <Link href="/modulos" className="font-semibold text-vinho-500 hover:underline">
-              Trocar módulo
-            </Link>
+            {(session!.user.role === "DIRETOR_ADMIN" || session!.user.employeeId) && (
+              <Link href="/modulos" className="font-semibold text-vinho-500 hover:underline">
+                Trocar módulo
+              </Link>
+            )}
           </div>
         </div>
         <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
-          {[...nav, ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }] : [])].map((n) => (
+          {[
+            ...nav,
+            { href: "/delivery/solicitacoes", label: pendentes > 0 ? `Solicitações (${pendentes})` : "Solicitações" },
+            ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }] : []),
+            ...(level === "ADMIN" ? [{ href: "/delivery/acessos", label: "Logins" }] : []),
+          ].map((n) => (
             <Link
               key={n.href}
               href={n.href}

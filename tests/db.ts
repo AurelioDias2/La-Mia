@@ -5,6 +5,7 @@ export const prisma = new PrismaClient();
 
 /** Limpa todas as tabelas entre testes, respeitando as FKs. */
 export async function resetDb() {
+  await prisma.deliveryChangeRequest.deleteMany();
   await prisma.extraFee.deleteMany();
   await prisma.motoboyReturn.deleteMany();
   await prisma.wrongOrderProduct.deleteMany();

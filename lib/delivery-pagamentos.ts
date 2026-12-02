@@ -51,9 +51,9 @@ async function conferirComprovante(tx: Tx, evidenceId: string | null | undefined
   if (!evidenceId) throw new RegraDeliveryError("FOTO_OBRIGATORIA", "O comprovante do pagamento é obrigatório.");
   const f = await tx.evidence.findUnique({
     where: { id: evidenceId },
-    select: { kind: true, uploadedById: true, closingSiteReport: { select: { id: true } }, cashMovement: { select: { id: true } }, motoboyPayment: { select: { id: true } } },
+    select: { kind: true, uploadedById: true, closingSiteReport: { select: { id: true } }, closingCardReport: { select: { id: true } }, cashMovement: { select: { id: true } }, motoboyPayment: { select: { id: true } } },
   });
-  if (!f || f.kind !== "PAGAMENTO_MOTOBOY" || f.uploadedById !== userId || f.closingSiteReport || f.cashMovement || f.motoboyPayment) {
+  if (!f || f.kind !== "PAGAMENTO_MOTOBOY" || f.uploadedById !== userId || f.closingSiteReport || f.closingCardReport || f.cashMovement || f.motoboyPayment) {
     throw new RegraDeliveryError("FOTO_INVALIDA", "Comprovante inválido. Envie de novo.");
   }
   return tx.evidence.findUniqueOrThrow({ where: { id: evidenceId } });

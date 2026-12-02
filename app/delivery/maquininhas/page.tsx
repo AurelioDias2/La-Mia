@@ -14,6 +14,7 @@ export default function MaquininhasPage() {
   const [novo, setNovo] = useState({ label: "", operator: "", serialNumber: "" });
   const [destino, setDestino] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
+  const [nivel, setNivel] = useState<string | null>(null);
 
   async function load() {
     const [m, s] = await Promise.all([fetch("/api/delivery/maquininhas").then((r) => r.json()), fetch("/api/delivery/expediente").then((r) => r.json())]);
@@ -22,6 +23,7 @@ export default function MaquininhasPage() {
   }
   useEffect(() => {
     load();
+    fetch("/api/delivery/me").then((r) => r.json()).then((d) => setNivel(d.level));
   }, []);
 
   async function chamar(url: string, method: string, body?: unknown) {
@@ -92,7 +94,7 @@ export default function MaquininhasPage() {
             )}
             <div className="mt-2 flex gap-3 text-xs font-semibold">
               {m.comQuem && <button onClick={() => chamar(`/api/delivery/maquininhas/${m.id}/devolver`, "POST")} className="text-carvao-700 hover:underline">Registrar devolução</button>}
-              <button onClick={() => chamar(`/api/delivery/maquininhas/${m.id}`, "PATCH", { active: !m.active })} className="text-vinho-500 hover:underline">{m.active ? "Inativar" : "Reativar"}</button>
+              {nivel === "ADMIN" && <button onClick={() => chamar(`/api/delivery/maquininhas/${m.id}`, "PATCH", { active: !m.active })} className="text-vinho-500 hover:underline">{m.active ? "Inativar" : "Reativar"}</button>}
             </div>
           </div>
         ))}

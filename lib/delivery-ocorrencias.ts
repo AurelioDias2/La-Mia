@@ -71,6 +71,8 @@ export async function registrarReenvio(
     reentregaFeeCents?: number | null;
     returnFeeCents?: number | null;
     returnMotoboyId?: string | null;
+    /** Quem levou o pedido errado na 1ª vez (informativo). */
+    originalMotoboyId?: string | null;
     otherExpenseCents?: number | null;
     otherExpenseNote?: string | null;
     products: ProdutoReenvio[];
@@ -162,7 +164,7 @@ export async function registrarReenvio(
 
   const inc = await tx.wrongOrderIncident.create({
     data: {
-      shiftId: p.shiftId, origin: p.origin as IncidentOrigin, originalOrderNumber: numero, originalOrderId,
+      shiftId: p.shiftId, origin: p.origin as IncidentOrigin, originalOrderNumber: numero, originalOrderId, originalMotoboyId: p.originalMotoboyId || null,
       customerName: p.customerName?.trim() || null, motoboyId: p.motoboyId, routeId: p.routeId,
       errorType: p.errorType as IncidentErrorType, description: p.description.trim(),
       sector: p.sector?.trim() || null, involvedName: p.involvedName?.trim() || null,

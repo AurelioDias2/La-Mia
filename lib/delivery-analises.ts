@@ -1,4 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import { formatBRL } from "@/lib/money";
+import { TIPOS_ERRO } from "@/lib/delivery-labels";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -10,6 +12,7 @@ export type LinhaMotoboy = {
   manuais: number;
   sitePropriaCents: number; // relatório do site próprio, digitado no fechamento do motoboy
   sitePropriaQtd: number;
+  cartaoCents: number; // extrato da maquininha lançado nos fechamentos (informativo: não entra no pagamento)
   taxasInternasCents: number; // o que a loja paga pelas entregas (tabela + valores manuais)
   taxasManuaisCents: number; // parte acima que NÃO veio da tabela (a avaliar)
   taxasManuaisQtd: number;
@@ -65,7 +68,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   const linha = (id: string) => {
     let l = linhas.get(id);
     if (!l) {
-      l = { motoboyId: id, nome: nome.get(id) ?? "—", dias: 0, ifood: 0, manuais: 0, sitePropriaCents: 0, sitePropriaQtd: 0, taxasInternasCents: 0, taxasManuaisCents: 0, taxasManuaisQtd: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, totalCents: 0, diferencaIfoodCents: 0 };
+      l = { motoboyId: id, nome: nome.get(id) ?? "—", dias: 0, ifood: 0, manuais: 0, sitePropriaCents: 0, sitePropriaQtd: 0, cartaoCents: 0, taxasInternasCents: 0, taxasManuaisCents: 0, taxasManuaisQtd: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, totalCents: 0, diferencaIfoodCents: 0 };
       linhas.set(id, l);
       dias.set(id, new Set());
     }
@@ -102,6 +105,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
     const l = linha(c.motoboyId);
     l.sitePropriaCents += c.siteFeesCents;
     l.sitePropriaQtd += c.siteCount;
+    l.cartaoCents += c.cardTotalCents;
     dias.get(c.motoboyId)!.add(c.shiftId);
   }
 
@@ -116,9 +120,102 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   return {
     de: iso(de), ate: iso(ate), expedientes: shifts.length, motoboys: lista, taxasManuais,
     totais: {
-      sitePropriaCents: soma((l) => l.sitePropriaCents), taxasInternasCents: soma((l) => l.taxasInternasCents), taxasManuaisCents: soma((l) => l.taxasManuaisCents), taxasManuaisQtd: soma((l) => l.taxasManuaisQtd),
+      sitePropriaCents: soma((l) => l.sitePropriaCents), cartaoCents: soma((l) => l.cartaoCents), taxasInternasCents: soma((l) => l.taxasInternasCents), taxasManuaisCents: soma((l) => l.taxasManuaisCents), taxasManuaisQtd: soma((l) => l.taxasManuaisQtd),
       reentregaCents: soma((l) => l.reentregaCents), retornoCents: soma((l) => l.retornoCents), extrasCents: soma((l) => l.extrasCents), totalCents: soma((l) => l.totalCents),
       diferencaIfoodCents: soma((l) => l.diferencaIfoodCents),
     },
+  };
+}
+
+export type ErroLinha = {
+  id: string;
+  data: string;
+  origem: string;
+  numero: string | null;
+  cliente: string | null;
+  tipoErro: string;
+  descricao: string;
+  setor: string | null;
+  envolvido: string | null;
+  responsabilidade: string;
+  motoboyReenvio: string; // recebe a taxa da reentrega
+  motoboyOriginal: string | null; // levou o pedido errado na 1ª vez (só registro)
+  produtos: string[];
+  produtosCents: number;
+  reentregaCents: number;
+  retornoCents: number;
+  outrasCents: number;
+  prejuizoCents: number;
+  evidenceId: string;
+};
+
+/**
+ * Pedidos errados/reenvios do período: quanto custaram (prejuízo = cookies afetados no preço da comanda
+ * + taxa de reentrega + retorno + outras despesas), por tipo de erro, por setor e quem recebeu a taxa.
+ * Só ocorrências ATIVAS. O valor dos cookies é indicador gerencial — nunca vai pro pagamento do motoboy.
+ */
+export async function analisarErros(tx: Tx, de: Date, ate: Date) {
+  const shifts = await tx.deliveryShift.findMany({ where: { businessDate: { gte: de, lte: ate } }, select: { id: true, businessDate: true } });
+  const dataDoShift = new Map(shifts.map((s) => [s.id, s.businessDate]));
+  const ids = shifts.map((s) => s.id);
+  const [incs, motoboys, entregas] = await Promise.all([
+    tx.wrongOrderIncident.findMany({ where: { shiftId: { in: ids }, status: "ATIVO" }, include: { products: true }, orderBy: { createdAt: "asc" } }),
+    tx.motoboy.findMany({ select: { id: true, fullName: true, nickname: true } }),
+    tx.deliveryOrder.count({ where: { shiftId: { in: ids }, status: "ATIVO" } }),
+  ]);
+  const nomes = new Map(motoboys.map((m) => [m.id, m.nickname || m.fullName]));
+  const nome = (id: string | null) => (id ? nomes.get(id) ?? "—" : null);
+
+  const lista: ErroLinha[] = incs.map((i) => ({
+    id: i.id, data: iso(dataDoShift.get(i.shiftId)!), origem: i.origin, numero: i.originalOrderNumber, cliente: i.customerName,
+    tipoErro: i.errorType, descricao: i.description, setor: i.sector, envolvido: i.involvedName, responsabilidade: i.responsibility,
+    motoboyReenvio: nome(i.motoboyId) ?? "—", motoboyOriginal: nome(i.originalMotoboyId),
+    produtos: i.products.map((p) => `${p.qtyAffected}× ${p.name}`),
+    produtosCents: i.productsCents, reentregaCents: i.reentregaFeeCents, retornoCents: i.returnFeeCents, outrasCents: i.otherExpenseCents,
+    prejuizoCents: i.totalCents, evidenceId: i.evidenceId,
+  }));
+
+  const soma = (f: (l: ErroLinha) => number) => lista.reduce((a, l) => a + f(l), 0);
+  const agrupar = (chave: (l: ErroLinha) => string) => {
+    const m = new Map<string, { chave: string; qtd: number; prejuizoCents: number }>();
+    for (const l of lista) {
+      const k = chave(l);
+      const x = m.get(k) ?? { chave: k, qtd: 0, prejuizoCents: 0 };
+      x.qtd++;
+      x.prejuizoCents += l.prejuizoCents;
+      m.set(k, x);
+    }
+    return Array.from(m.values()).sort((a, b) => b.prejuizoCents - a.prejuizoCents);
+  };
+  const porTipo = agrupar((l) => l.tipoErro);
+  const porSetor = agrupar((l) => l.setor?.trim() || "Sem setor informado");
+
+  const taxaPorMotoboy = new Map<string, { nome: string; qtd: number; taxaCents: number }>();
+  for (const i of incs) {
+    const x = taxaPorMotoboy.get(i.motoboyId) ?? { nome: nome(i.motoboyId) ?? "—", qtd: 0, taxaCents: 0 };
+    x.qtd++;
+    x.taxaCents += i.reentregaFeeCents;
+    taxaPorMotoboy.set(i.motoboyId, x);
+  }
+
+  const prejuizoCents = soma((l) => l.prejuizoCents);
+  const insights: string[] = [];
+  if (lista.length > 0) {
+    insights.push(`${lista.length} pedido${lista.length === 1 ? "" : "s"} errado${lista.length === 1 ? "" : "s"} no período, custando ${formatBRL(prejuizoCents)}.`);
+    if (entregas > 0) insights.push(`Isso é ${((lista.length / entregas) * 100).toFixed(1).replace(".", ",")}% das ${entregas} entregas lançadas.`);
+    if (porTipo[0]) insights.push(`Maior causa: ${(TIPOS_ERRO as Record<string, string>)[porTipo[0].chave] ?? porTipo[0].chave} (${porTipo[0].qtd} caso${porTipo[0].qtd === 1 ? "" : "s"}).`);
+    const comSetor = porSetor.filter((s) => s.chave !== "Sem setor informado");
+    if (comSetor[0]) insights.push(`Setor com maior prejuízo: ${comSetor[0].chave}.`);
+    const maior = [...lista].sort((a, b) => b.prejuizoCents - a.prejuizoCents)[0];
+    insights.push(`Maior ocorrência: ${maior.numero ? `pedido ${maior.numero}` : "sem número"} (${maior.data.split("-").reverse().join("/")}), ${formatBRL(maior.prejuizoCents)}.`);
+  }
+
+  return {
+    totais: {
+      qtd: lista.length, entregasNoPeriodo: entregas, produtosCents: soma((l) => l.produtosCents), reentregaCents: soma((l) => l.reentregaCents),
+      retornoCents: soma((l) => l.retornoCents), outrasCents: soma((l) => l.outrasCents), prejuizoCents,
+    },
+    porTipo, porSetor, taxasPorMotoboy: Array.from(taxaPorMotoboy.values()).sort((a, b) => b.taxaCents - a.taxaCents),
+    insights, lista: lista.reverse(),
   };
 }

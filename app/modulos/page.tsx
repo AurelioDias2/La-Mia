@@ -19,6 +19,8 @@ export default async function ModulosPage() {
     temDelivery = !!u && u.status === "ATIVO" && !!u.deliveryAccess;
   }
   if (!temDelivery) redirect(folgasHref);
+  // Login só do Delivery (sem ficha de funcionário) não tem a área de folgas: vai direto.
+  if (!admin && !session.user.employeeId) redirect("/delivery");
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-crosta-50 px-6 py-12">

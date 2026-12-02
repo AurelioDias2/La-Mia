@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 export const motoboySchema = z.object({
-  fullName: z.string().trim().min(3, "Informe o nome completo."),
+  fullName: z.string().trim().min(2, "Informe o nome do motoboy."),
   nickname: z.string().trim().optional().nullable(),
   phone: z.string().trim().optional().nullable(),
-  modality: z.enum(["FIXO", "EXTRA"]),
+  modality: z.enum(["FIXO", "EXTRA"]).default("FIXO"),
   notes: z.string().trim().optional().nullable(),
   pixKeyType: z.enum(["CPF", "CNPJ", "TELEFONE", "EMAIL", "ALEATORIA"]).optional().nullable(),
   pixKey: z.string().trim().optional().nullable(),
@@ -86,6 +86,7 @@ export const reenvioSchema = z.object({
   originalOrderNumber: z.string().optional().nullable(),
   customerName: z.string().optional().nullable(),
   motoboyId: z.string().min(1, "Escolha o motoboy do reenvio."),
+  originalMotoboyId: z.string().optional().nullable(),
   routeId: z.string().optional().nullable(),
   errorType: z.string().min(1, "Escolha o tipo de erro."),
   description: z.string().default(""),
@@ -140,6 +141,8 @@ export const fechamentoMotoboySchema = z.object({
   siteCount: z.coerce.number().int("Quantidade inválida.").min(0, "Quantidade inválida.").default(0),
   siteFees: z.string().default(""),
   siteReportEvidenceId: z.string().optional().nullable(),
+  cardTotal: z.string().optional().nullable(),
+  cardReportEvidenceId: z.string().optional().nullable(),
   reported: z.string().min(1, "Informe quanto o motoboy diz ter a receber."),
   divergenceReason: z.string().optional().nullable(),
   cashHanded: z.string().optional().nullable(),
@@ -161,3 +164,11 @@ export const pagamentoSchema = z.object({
   note: z.string().optional().nullable(),
   confirmarDuplicado: z.boolean().optional(),
 });
+
+export const solicitacaoSchema = z.object({
+  kind: z.enum(["CANCELAR_PEDIDO", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "OUTRO"]),
+  targetId: z.string().optional().nullable(),
+  message: z.string().default(""),
+  summary: z.string().optional().nullable(),
+});
+export const decisaoSchema = z.object({ decisao: z.enum(["APROVAR", "RECUSAR"]), note: z.string().optional().nullable() });

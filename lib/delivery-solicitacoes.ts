@@ -1,0 +1,137 @@
+import { randomBytes } from "crypto";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { logAudit } from "@/lib/audit";
+import { RegraDeliveryError } from "@/lib/delivery-errors";
+import { cancelarPedido } from "@/lib/delivery-pedidos";
+import { estornarMovimento } from "@/lib/delivery-caixa";
+import { cancelarReenvio, cancelarRetorno, cancelarTaxaExtra } from "@/lib/delivery-ocorrencias";
+import { ROTULO_CATEGORIA } from "@/lib/delivery-labels";
+import { formatBRL } from "@/lib/money";
+
+type Tx = PrismaClient | Prisma.TransactionClient;
+
+export const TIPOS_SOLICITACAO = {
+  CANCELAR_PEDIDO: { alvo: "DeliveryOrder", rotulo: "Cancelar entrega" },
+  ESTORNAR_MOVIMENTO: { alvo: "CashMovement", rotulo: "Estornar lançamento do caixa" },
+  CANCELAR_REENVIO: { alvo: "WrongOrderIncident", rotulo: "Cancelar pedido errado/reenvio" },
+  CANCELAR_RETORNO: { alvo: "MotoboyReturn", rotulo: "Cancelar retorno" },
+  CANCELAR_TAXA_EXTRA: { alvo: "ExtraFee", rotulo: "Cancelar taxa extra" },
+  OUTRO: { alvo: "OUTRO", rotulo: "Outro pedido" },
+} as const;
+export type TipoSolicitacao = keyof typeof TIPOS_SOLICITACAO;
+
+/** Descrição do lançamento NA HORA do pedido (a Administração entende sem abrir nada) + confere que ainda está ativo. */
+async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<string> {
+  const naoAchou = () => new RegraDeliveryError("NAO_ENCONTRADO", "Lançamento não encontrado.");
+  const jaFoi = () => new RegraDeliveryError("JA_CANCELADO", "Esse lançamento já foi cancelado/estornado.");
+  const moto = async (motoboyId: string) => {
+    const m = await tx.motoboy.findUnique({ where: { id: motoboyId }, select: { fullName: true, nickname: true } });
+    return m ? m.nickname || m.fullName : "—";
+  };
+  switch (kind) {
+    case "CANCELAR_PEDIDO": {
+      const o = await tx.deliveryOrder.findUnique({ where: { id } });
+      if (!o) throw naoAchou();
+      if (o.status !== "ATIVO") throw jaFoi();
+      return `Entrega ${o.source === "IFOOD" ? "iFood" : "manual"}${o.orderNumber ? ` #${o.orderNumber}` : ""} · ${o.customerName ?? "sem nome"} · ${await moto(o.motoboyId)} · ${o.internalFeeCents != null ? formatBRL(o.internalFeeCents) : "sem valor"}`;
+    }
+    case "ESTORNAR_MOVIMENTO": {
+      const m = await tx.cashMovement.findUnique({ where: { id } });
+      if (!m) throw naoAchou();
+      if (m.status !== "ATIVO") throw jaFoi();
+      return `${m.kind === "SAIDA" ? "Saída" : "Entrada"} de ${formatBRL(m.amountCents)} · ${ROTULO_CATEGORIA[m.category] ?? m.category} · ${m.party}`;
+    }
+    case "CANCELAR_REENVIO": {
+      const o = await tx.wrongOrderIncident.findUnique({ where: { id } });
+      if (!o) throw naoAchou();
+      if (o.status !== "ATIVO") throw jaFoi();
+      return `Pedido errado${o.originalOrderNumber ? ` #${o.originalOrderNumber}` : ""} · ${o.customerName ?? "sem nome"} · ${await moto(o.motoboyId)} · reentrega ${formatBRL(o.reentregaFeeCents)}`;
+    }
+    case "CANCELAR_RETORNO": {
+      const o = await tx.motoboyReturn.findUnique({ where: { id } });
+      if (!o) throw naoAchou();
+      if (o.status !== "ATIVO") throw jaFoi();
+      return `Retorno${o.orderNumber ? ` do pedido #${o.orderNumber}` : ""} · ${await moto(o.motoboyId)} · ${formatBRL(o.amountCents)}`;
+    }
+    case "CANCELAR_TAXA_EXTRA": {
+      const o = await tx.extraFee.findUnique({ where: { id } });
+      if (!o) throw naoAchou();
+      if (o.status !== "ATIVO") throw jaFoi();
+      return `Taxa extra${o.orderRef ? ` do pedido ${o.orderRef}` : ""} · ${await moto(o.motoboyId)} · ${formatBRL(o.registeredCents)}`;
+    }
+    default:
+      throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
+  }
+}
+
+/** Qualquer pessoa com acesso ao Delivery pede; quem decide é só a Administração. */
+export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null }) {
+  if (!(p.kind in TIPOS_SOLICITACAO)) throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
+  const message = p.message.trim();
+  if (message.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o que está errado (mínimo de 5 letras).");
+
+  let summary: string;
+  let targetId: string;
+  if (p.kind === "OUTRO") {
+    summary = p.summary?.trim() || "Pedido livre";
+    targetId = randomBytes(8).toString("hex"); // sem alvo: cada pedido é único
+  } else {
+    if (!p.targetId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o lançamento.");
+    targetId = p.targetId;
+    summary = await descrever(tx, p.kind, targetId);
+    const ja = await tx.deliveryChangeRequest.findFirst({ where: { targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, status: "PENDENTE" } });
+    if (ja) throw new RegraDeliveryError("SOLICITACAO_JA_ENVIADA", "Já existe um pedido de correção pendente pra esse lançamento. Aguarde a Administração.");
+  }
+
+  const s = await tx.deliveryChangeRequest.create({
+    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId },
+  });
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_CHANGE_REQUESTED", targetType: "DeliveryChangeRequest", targetId: s.id, metadata: { kind: p.kind, alvo: targetId } });
+  return s;
+}
+
+/**
+ * Só a Administração. Aprovar EXECUTA a ação (cancelar/estornar, com o texto da pessoa como motivo) e marca como aprovada;
+ * se a ação não puder ser feita (ex: caixa fechado), nada muda e o pedido continua pendente. Recusar exige uma explicação.
+ */
+export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: string; decisao: "APROVAR" | "RECUSAR"; note?: string | null }) {
+  const s = await tx.deliveryChangeRequest.findUnique({ where: { id: p.id } });
+  if (!s) throw new RegraDeliveryError("NAO_ENCONTRADO", "Pedido não encontrado.");
+  if (s.status !== "PENDENTE") throw new RegraDeliveryError("JA_RESOLVIDA", "Esse pedido já foi respondido.");
+  const note = p.note?.trim() ?? "";
+
+  if (p.decisao === "RECUSAR") {
+    if (note.length < 3) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Diga o motivo de recusar.");
+  } else {
+    const motivo = s.message;
+    const dados = { userId: p.adminId, reason: motivo };
+    switch (s.kind as TipoSolicitacao) {
+      case "CANCELAR_PEDIDO": await cancelarPedido(tx, { ...dados, orderId: s.targetId }); break;
+      case "ESTORNAR_MOVIMENTO": await estornarMovimento(tx, { ...dados, movementId: s.targetId }); break;
+      case "CANCELAR_REENVIO": await cancelarReenvio(tx, { ...dados, id: s.targetId }); break;
+      case "CANCELAR_RETORNO": await cancelarRetorno(tx, { ...dados, id: s.targetId }); break;
+      case "CANCELAR_TAXA_EXTRA": await cancelarTaxaExtra(tx, { ...dados, id: s.targetId }); break;
+      default: break; // OUTRO: a Administração resolve por fora e registra aqui
+    }
+  }
+  const up = await tx.deliveryChangeRequest.update({
+    where: { id: s.id },
+    data: { status: p.decisao === "APROVAR" ? "APROVADA" : "RECUSADA", resolvedById: p.adminId, resolvedAt: new Date(), resolutionNote: note || null },
+  });
+  await logAudit(tx, { actorId: p.adminId, action: p.decisao === "APROVAR" ? "DELIVERY_CHANGE_APPROVED" : "DELIVERY_CHANGE_REFUSED", targetType: "DeliveryChangeRequest", targetId: s.id, metadata: { kind: s.kind } });
+  return up;
+}
+
+export async function listarSolicitacoes(tx: Tx, opts: { somentePendentes?: boolean; userId?: string } = {}) {
+  const lista = await tx.deliveryChangeRequest.findMany({
+    where: { ...(opts.somentePendentes ? { status: "PENDENTE" as const } : {}), ...(opts.userId ? { requestedById: opts.userId } : {}) },
+    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    take: 100,
+  });
+  const ids = Array.from(new Set(lista.map((s) => s.requestedById)));
+  const usuarios = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, employee: { select: { fullName: true } } } });
+  const nome = new Map(usuarios.map((u) => [u.id, u.employee?.fullName ?? u.username]));
+  return lista.map((s) => ({ ...s, rotulo: TIPOS_SOLICITACAO[s.kind as TipoSolicitacao]?.rotulo ?? s.kind, solicitante: nome.get(s.requestedById) ?? "—" }));
+}
+
+export const contarPendentes = (tx: Tx) => tx.deliveryChangeRequest.count({ where: { status: "PENDENTE" } });

@@ -29,8 +29,8 @@ export async function POST(req: Request) {
   const { data, resposta } = await lerCorpo(req, fechamentoMotoboySchema);
   if (resposta) return resposta;
 
-  const siteFees = centavos(data.siteFees), reported = parseBRL(data.reported), cash = centavos(data.cashHanded);
-  if (siteFees === null || reported === null || cash === null) {
+  const siteFees = centavos(data.siteFees), reported = parseBRL(data.reported), cash = centavos(data.cashHanded), card = centavos(data.cardTotal);
+  if (siteFees === null || reported === null || cash === null || card === null) {
     return NextResponse.json({ error: "VALOR_INVALIDO", message: "Algum valor está inválido." }, { status: 400 });
   }
   const shift = await prisma.deliveryShift.findUnique({ where: { businessDate: dataDoExpediente() } });
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     const f = await prisma.$transaction((tx) =>
       fecharMotoboy(tx, {
         userId: session!.user.id, shiftId: shift.id, motoboyId: data.motoboyId, siteCount: data.siteCount, siteFeesCents: siteFees,
-        siteReportEvidenceId: data.siteReportEvidenceId, reportedCents: reported, divergenceReason: data.divergenceReason,
+        siteReportEvidenceId: data.siteReportEvidenceId, cardTotalCents: card, cardReportEvidenceId: data.cardReportEvidenceId, reportedCents: reported, divergenceReason: data.divergenceReason,
         cashHandedCents: cash, cashEvidenceId: data.cashEvidenceId, notes: data.notes,
       })
     );

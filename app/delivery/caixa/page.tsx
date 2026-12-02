@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA_MANUAL, ROTULO_CATEGORIA, SAIDA_COMUM, ehSaidaExcepcional, mensagemDivergencia } from "@/lib/delivery-labels";
 import { formatBRL, parseBRL } from "@/lib/money";
+import { pedirCorrecao } from "@/lib/pedir-correcao";
 
 type Mov = {
   id: string; kind: "ENTRADA" | "SAIDA"; category: string; amountCents: number; party: string; reason: string;
@@ -248,7 +249,9 @@ export default function CaixaPage() {
             </div>
             <div className="mt-1 flex gap-3 text-xs font-semibold">
               <a href={`/api/delivery/evidence/${m.evidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver comprovante</a>
-              {m.status === "ATIVO" && !fechado && <button onClick={() => estornar(m)} className="text-vinho-500 hover:underline">Estornar</button>}
+              {m.status === "ATIVO" && !fechado && (nivel === "ADMIN"
+                ? <button onClick={() => estornar(m)} className="text-vinho-500 hover:underline">Estornar</button>
+                : <button onClick={() => pedirCorrecao("ESTORNAR_MOVIMENTO", m.id, `Pedir à Administração para estornar ${m.kind === "SAIDA" ? "a saída" : "a entrada"} de ${formatBRL(m.amountCents)}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}
             </div>
           </div>
         ))}

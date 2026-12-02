@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Sol = {
+  id: string; rotulo: string; summary: string; message: string; status: "PENDENTE" | "APROVADA" | "RECUSADA";
+  solicitante: string; createdAt: string; resolvedAt: string | null; resolutionNote: string | null;
+};
+
+const quando = (d: string) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+export default function SolicitacoesPage() {
+  const [lista, setLista] = useState<Sol[] | undefined>(undefined);
+  const [nivel, setNivel] = useState<string | null>(null);
+  const [msg, setMsg] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function load() {
+    const res = await fetch("/api/delivery/solicitacoes");
+    setLista(res.ok ? await res.json() : []);
+  }
+  useEffect(() => {
+    load();
+    fetch("/api/delivery/me").then((r) => r.json()).then((d) => setNivel(d.level));
+  }, []);
+
+  async function decidir(s: Sol, decisao: "APROVAR" | "RECUSAR") {
+    let note = "";
+    if (decisao === "RECUSAR") {
+      note = prompt("Por que está recusando? (a pessoa vai ver)") ?? "";
+      if (!note.trim()) return;
+    } else if (!confirm(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}\n\nO lançamento continua guardado, marcado como cancelado/estornado.`)) return;
+    const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note }) });
+    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
+    load();
+  }
+
+  async function enviarLivre(e: React.FormEvent) {
+    e.preventDefault();
+    if (enviando) return;
+    setEnviando(true); setErro(null);
+    const res = await fetch("/api/delivery/solicitacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "OUTRO", message: msg }) });
+    setEnviando(false);
+    if (!res.ok) return setErro((await res.json().catch(() => null))?.message ?? "Não foi possível enviar.");
+    setMsg("");
+    load();
+  }
+
+  if (lista === undefined) return <p className="text-carvao-500">Carregando…</p>;
+  const admin = nivel === "ADMIN";
+  const pendentes = lista.filter((s) => s.status === "PENDENTE");
+  const resolvidas = lista.filter((s) => s.status !== "PENDENTE");
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="font-display text-xl font-semibold text-vinho-500">Solicitações de correção</h1>
+        <p className="text-sm text-carvao-500">
+          {admin ? "Pedidos da equipe para cancelar ou estornar lançamentos. Ao aprovar, o sistema faz a correção (nada é apagado: fica marcado com o motivo)."
+            : "Colocou algo errado? Use “Pedir correção” no lançamento. Só a Administração cancela ou estorna — aqui você acompanha a resposta."}
+        </p>
+      </div>
+
+      {!admin && (
+        <form onSubmit={enviarLivre} className="card space-y-2">
+          <label className="field-label">Outro pedido para a Administração</label>
+          <textarea className="field-input" rows={2} value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Ex: lancei o valor do caixa errado hoje cedo…" />
+          {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+          <button type="submit" disabled={enviando || msg.trim().length < 5} className="btn-primary w-full text-sm">{enviando ? "Enviando…" : "Enviar pedido"}</button>
+        </form>
+      )}
+
+      <div className="space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Aguardando resposta ({pendentes.length})</p>
+        {pendentes.length === 0 && <p className="text-sm text-carvao-500">Nenhum pedido pendente.</p>}
+        {pendentes.map((s) => (
+          <div key={s.id} className="card space-y-1">
+            <p className="text-sm font-semibold text-carvao-900">{s.rotulo}</p>
+            <p className="text-xs text-carvao-700">{s.summary}</p>
+            <p className="rounded-card bg-crosta-50 p-2 text-sm text-carvao-900">“{s.message}”</p>
+            <p className="text-xs text-carvao-500">{s.solicitante} · {quando(s.createdAt)}</p>
+            {admin && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : "Aprovar e executar"}</button>
+                <button onClick={() => decidir(s, "RECUSAR")} className="btn-secondary text-sm">Recusar</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {resolvidas.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Respondidas</p>
+          {resolvidas.map((s) => (
+            <div key={s.id} className="card space-y-0.5 opacity-80">
+              <p className="text-sm font-semibold text-carvao-900">{s.rotulo} — <span className={s.status === "APROVADA" ? "text-oliva-500" : "text-vinho-500"}>{s.status === "APROVADA" ? "aprovada" : "recusada"}</span></p>
+              <p className="text-xs text-carvao-700">{s.summary}</p>
+              <p className="text-xs text-carvao-500">“{s.message}” · {s.solicitante} · {quando(s.createdAt)}</p>
+              {s.resolutionNote && <p className="text-xs text-carvao-500">Resposta: {s.resolutionNote}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -11,7 +11,7 @@ import { analisarPeriodo } from "../lib/delivery-analises";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
 const HOJE = new Date(Date.UTC(2026, 11, 1));
-type K = "COMANDA" | "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "RELATORIO_SITE";
+type K = "COMANDA" | "CAIXA_ABERTURA" | "CAIXA_MOVIMENTO" | "RELATORIO_SITE" | "EXTRATO_MAQUININHA";
 const foto = async (u: string, kind: K) => (await salvarEvidencia(prisma, { kind, data: JPEG, uploadedById: u })).id;
 
 async function cenario() {
@@ -99,6 +99,30 @@ describe("fechamento individual do motoboy", () => {
     await mov("TROCO_ENTREGA", "Troco do pedido 1");
     await mov("COMPRA_MATERIAL", "Compra de fita adesiva na papelaria");
     expect((await resumoGeral(prisma, shift.id)).saidasExcepcionais).toEqual({ qtd: 1, totalCents: 1000 });
+  });
+});
+
+describe("extrato da maquininha no fechamento", () => {
+  beforeEach(resetDb);
+
+  it("total no cartão exige a foto do extrato, fica guardado e aparece nas Análises (sem entrar no pagamento)", async () => {
+    const { u, ze, shift } = await cenario();
+    const args = { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400, cardTotalCents: 15000 };
+    await expect(fecharMotoboy(prisma, args)).rejects.toMatchObject({ codigo: "FOTO_OBRIGATORIA" });
+    await expect(fecharMotoboy(prisma, { ...args, cardReportEvidenceId: await foto(u.id, "COMANDA") })).rejects.toMatchObject({ codigo: "FOTO_INVALIDA" });
+    const f = await fecharMotoboy(prisma, { ...args, cardReportEvidenceId: await foto(u.id, "EXTRATO_MAQUININHA") });
+    expect(f.cardTotalCents).toBe(15000);
+    expect(f.calculatedCents).toBe(2400); // cartão não muda o que o motoboy ganha
+    const a = await analisarPeriodo(prisma, HOJE, HOJE);
+    expect(a.motoboys[0]).toMatchObject({ cartaoCents: 15000, totalCents: 2400 });
+    expect(a.totais.cartaoCents).toBe(15000);
+  });
+
+  it("sem cartão passado, nada é exigido", async () => {
+    const { u, ze, shift } = await cenario();
+    const f = await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 0, siteFeesCents: 0, reportedCents: 2400 });
+    expect(f.cardTotalCents).toBe(0);
+    expect(f.cardReportEvidenceId).toBeNull();
   });
 });
 

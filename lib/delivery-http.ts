@@ -42,3 +42,10 @@ export function dinheiroOpcional(t: string | null | undefined, nome: string): { 
   if (v === null) return { ok: false, resposta: NextResponse.json({ error: "VALOR_INVALIDO", message: `${nome} inválido.` }, { status: 400 }) };
   return { ok: true, v };
 }
+
+/** Cancelar, estornar e apagar são só da Administração; quem só registra pede em "Pedir correção". */
+export const soAdministracao = () =>
+  NextResponse.json(
+    { error: "SO_ADMINISTRACAO", message: "Só a Administração cancela ou estorna. Use “Pedir correção” e explique o que está errado." },
+    { status: 403 }
+  );

@@ -15,6 +15,20 @@ export default function MotoboysPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [nomeRapido, setNomeRapido] = useState("");
+
+  // Cadastro rápido: só o nome. Pix, WhatsApp etc. dá pra completar depois em "Editar".
+  async function cadastroRapido(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || nomeRapido.trim().length < 2) return;
+    setBusy(true);
+    setErro(null);
+    const res = await fetch("/api/delivery/motoboys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: nomeRapido.trim() }) });
+    setBusy(false);
+    if (!res.ok) return setErro((await res.json().catch(() => null))?.message ?? "Não foi possível cadastrar.");
+    setNomeRapido("");
+    load();
+  }
 
   async function load() {
     setLista(await fetch("/api/delivery/motoboys").then((r) => r.json()));
@@ -68,10 +82,19 @@ export default function MotoboysPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="font-display text-xl font-semibold text-vinho-500">Motoboys</h1>
-        {!form && <button onClick={() => abrirForm()} className="btn-primary px-3 py-1.5 text-sm">Cadastrar</button>}
-      </div>
+      <h1 className="font-display text-xl font-semibold text-vinho-500">Motoboys</h1>
+
+      {!form && (
+        <form onSubmit={cadastroRapido} className="card space-y-2">
+          <label className="field-label">Cadastrar motoboy (só o nome)</label>
+          <div className="flex gap-2">
+            <input className="field-input flex-1" value={nomeRapido} onChange={(e) => setNomeRapido(e.target.value)} placeholder="Nome do motoboy" />
+            <button type="submit" disabled={busy || nomeRapido.trim().length < 2} className="btn-primary px-4 text-sm">Adicionar</button>
+          </div>
+          {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+          <button type="button" onClick={() => abrirForm()} className="text-xs font-semibold text-carvao-500 hover:underline">Cadastro completo (Pix, WhatsApp…)</button>
+        </form>
+      )}
 
       {form && (
         <form onSubmit={salvar} className="card space-y-3">
@@ -128,7 +151,7 @@ export default function MotoboysPage() {
             </div>
             <div className="mt-2 flex gap-3 text-xs font-semibold">
               <button onClick={() => abrirForm(m)} className="text-carvao-700 hover:underline">Editar</button>
-              <button onClick={() => alternarAtivo(m)} className="text-vinho-500 hover:underline">{m.active ? "Inativar" : "Reativar"}</button>
+              {nivel === "ADMIN" && <button onClick={() => alternarAtivo(m)} className="text-vinho-500 hover:underline">{m.active ? "Inativar" : "Reativar"}</button>}
               {nivel === "ADMIN" && m.pixPendingReview && <button onClick={() => aprovarPix(m)} className="text-oliva-500 hover:underline">Aprovar Pix</button>}
             </div>
           </div>

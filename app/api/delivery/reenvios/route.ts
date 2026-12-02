@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     const inc = await prisma.$transaction((tx) =>
       registrarReenvio(tx, {
         userId: session!.user.id, shiftId: shift.id, origin: data.origin, originalOrderNumber: data.originalOrderNumber, customerName: data.customerName,
-        motoboyId: data.motoboyId, routeId: data.routeId, errorType: data.errorType, description: data.description, sector: data.sector,
+        motoboyId: data.motoboyId, originalMotoboyId: data.originalMotoboyId || null, routeId: data.routeId, errorType: data.errorType, description: data.description, sector: data.sector,
         involvedName: data.involvedName, evidenceId: data.evidenceId,
         comandaDeliveryFeeCents: (comanda as any).v, reentregaFeeCents: (reentrega as any).v, returnFeeCents: (retorno as any).v,
         returnMotoboyId: data.returnMotoboyId, otherExpenseCents: (outra as any).v, otherExpenseNote: data.otherExpenseNote, products: produtos,

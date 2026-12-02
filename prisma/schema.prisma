@@ -467,6 +467,7 @@ model Evidence {
   extraFee      ExtraFee?
 
   closingSiteReport MotoboyClosing? @relation("ClosingSiteReport")
+  closingCardReport MotoboyClosing? @relation("ClosingCardReport")
   motoboyPayment    MotoboyPayment?
 
   @@index([kind, createdAt])
@@ -802,6 +803,8 @@ model WrongOrderIncident {
   origin              IncidentOrigin
   originalOrderNumber String?
   originalOrderId     String? // pedido original, se foi lançado no sistema hoje
+  // Motoboy que levou o pedido errado na 1ª vez (só informativo: a taxa da reentrega é paga a quem faz o REENVIO).
+  originalMotoboyId   String?
   customerName        String?
 
   // Motoboy que faz o reenvio e a ROTA dele (obrigatória): a taxa de reentrega vai pro fechamento dele.
@@ -989,6 +992,11 @@ model MotoboyClosing {
   siteReportEvidenceId String?   @unique
   siteReportEvidence   Evidence? @relation("ClosingSiteReport", fields: [siteReportEvidenceId], references: [id])
 
+  // Extrato da maquininha que o motoboy mostra no fechamento (quanto passou no cartão): digitado + foto.
+  cardTotalCents       Int       @default(0)
+  cardReportEvidenceId String?   @unique
+  cardReportEvidence   Evidence? @relation("ClosingCardReport", fields: [cardReportEvidenceId], references: [id])
+
   // Congelado do sistema.
   ifoodCount      Int @default(0)
   ifoodFeesCents  Int @default(0)
@@ -1056,4 +1064,31 @@ model MotoboyPayment {
 
   @@index([motoboyId, periodStart, periodEnd])
   @@map("motoboy_payments")
+}
+
+// Quem só registra (Operacional/Responsável) não cancela, estorna nem apaga nada:
+// pede à Administração, que aprova (e o sistema executa) ou recusa. Nada é apagado.
+enum ChangeRequestStatus {
+  PENDENTE
+  APROVADA
+  RECUSADA
+}
+
+model DeliveryChangeRequest {
+  id         String @id @default(cuid())
+  kind       String // CANCELAR_PEDIDO | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | OUTRO
+  targetType String // DeliveryOrder | CashMovement | WrongOrderIncident | MotoboyReturn | ExtraFee | OUTRO
+  targetId   String
+  summary    String // descrição do lançamento na hora do pedido (a Administração entende sem abrir)
+  message    String // o que a pessoa escreveu
+
+  status         ChangeRequestStatus @default(PENDENTE)
+  requestedById  String
+  createdAt      DateTime            @default(now())
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  @@index([status, createdAt])
+  @@map("delivery_change_requests")
 }

@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireDelivery } from "@/lib/session";
-import { lerCorpo, naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
+import { lerCorpo, naoAutorizado, soAdministracao, tratarErroDelivery } from "@/lib/delivery-http";
 import { motivoSchema } from "@/lib/delivery-validations";
 import { cancelarPedido } from "@/lib/delivery-pedidos";
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
-  const { session, error } = await requireDelivery();
+  const { session, level, error } = await requireDelivery();
   if (error) return naoAutorizado();
+  if (level !== "ADMIN") return soAdministracao();
   const { data, resposta } = await lerCorpo(req, motivoSchema);
   if (resposta) return resposta;
   try {

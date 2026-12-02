@@ -40,6 +40,20 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 - A saída normal do caixa é só **dar troco** ("Troco para entrega"). Qualquer outra saída é **exceção**: justificativa escrita com pelo menos 15 letras + comprovante, destaque "Saída excepcional" na lista e contagem no fechamento do dia.
 - Pagamento e adiantamento de motoboy não são lançados à mão no caixa: vêm da tela Pagamentos (a saída do caixa é lançada sozinha).
 
+## Simplificação do dia a dia (pedido da Diretora)
+- **Pedido iFood rápido** (topo de Entregas): nome da cliente, foto, valor da entrega, motoboy, Enviar. A IA lê número/endereço/bairro/horário da foto; a rota do motoboy é criada/usada sozinha (fica guardado quem saiu com cada pedido); o bairro só aparece pra preencher se a IA não achou na tabela. Lembra o último motoboy usado. Entrega manual fica recolhida abaixo.
+- **Motoboy**: cadastro rápido só com o nome (Pix, WhatsApp etc. depois, em "Editar"); também dá pra cadastrar direto no pedido.
+- **Logins do Delivery** (aba "Logins", só Administração): cria usuário + senha só do Delivery (sem ficha de funcionário), um por pessoa ou genérico; senha aparece uma vez; nova senha, desativar, operacional/responsável. Quem tem só login do Delivery entra direto no Delivery.
+
+## Permissões e pedido de correção
+- Quem só registra (Operacional/Responsável) executa tudo do dia a dia, mas **não cancela, estorna nem inativa**: usa "Pedir correção" (escreve o motivo do erro) e a Administração aprova (o sistema executa o cancelamento/estorno, com o texto da pessoa como motivo) ou recusa com explicação. Aba **Solicitações** (contador pra Administração). Um pedido pendente por lançamento (trava no banco). Nada é apagado.
+- Cancelar/estornar/inativar (pedido, caixa, reenvio, retorno, taxa extra, motoboy, maquininha) é **só da Administração** — a trava é no servidor, não só na tela.
+
+## Fechamento: extrato da maquininha e análises
+- No fechamento do motoboy: total passado no cartão (digitado do extrato) + foto do extrato; é informativo (não entra no pagamento) e aparece nos totais/Análises.
+- Análises com atalhos (hoje, ontem, últimos 3 dias, semana, mês), total de todos os motoboys e filtro por motoboy.
+- **Pedidos errados e prejuízo** (Análises): prejuízo = cookies afetados (preço da comanda) + taxa de reentrega + retorno + outras despesas; por tipo de erro, por setor, taxa paga a quem fez o reenvio, resumo do que o sistema percebeu e cada nota com foto. A taxa vai pro motoboy do REENVIO; o motoboy que levou o pedido errado fica só como registro.
+
 ## Fase 5 — Fechamento dos motoboys e pagamentos (feita, exceto o relatório da maquininha)
 - **Fechamento individual** (tela Fechamento): o sistema soma iFood + entregas manuais + reentrega/retorno/taxas extras (nunca o valor dos cookies, e entrega marcada "já no site próprio" não conta de novo); a atendente digita o relatório do site próprio (quantidade + valor + **foto do relatório**); o motoboy informa quanto diz ter a receber; qualquer divergência exige justificativa e fica registrada (não é apagada). Um fechamento ativo por motoboy/dia (trava no banco); a Administração pode anular (fica guardado, com motivo).
 - **Dinheiro entregue pelo motoboy** no fechamento entra no caixa sozinho (entrada "Dinheiro entregue por motoboy"), com foto do dinheiro.

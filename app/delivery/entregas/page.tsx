@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PedidoForm } from "@/components/PedidoForm";
+import { PedidoRapido } from "@/components/PedidoRapido";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
+import { pedirCorrecao } from "@/lib/pedir-correcao";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null };
 type Rota = { id: string; motoboyId: string; departedAt: string; returnedAt: string | null };
@@ -43,9 +45,20 @@ export default function EntregasPage() {
     return res.json();
   }
 
-  async function novaRota(m: Motoboy) {
-    const r = await chamar("/api/delivery/rotas", { motoboyId: m.id });
-    if (r) { await load(); setForm({ motoboy: { id: m.id, nome: nome(m) }, routeId: r.id, source: "IFOOD" }); }
+  // Rota automática: usa a rota em aberto do motoboy (dados frescos do servidor) ou cria uma.
+  async function obterRota(motoboyId: string): Promise<string | null> {
+    const fresco = await fetch("/api/delivery/entregas").then((r) => r.json()).catch(() => null);
+    const aberta = (fresco?.rotas as Rota[] | undefined)?.filter((r) => r.motoboyId === motoboyId && !r.returnedAt).pop();
+    if (aberta) return aberta.id;
+    const nova = await chamar("/api/delivery/rotas", { motoboyId });
+    return nova?.id ?? null;
+  }
+
+  async function novoMotoboy(nomeNovo: string): Promise<Motoboy | null> {
+    const r = await chamar("/api/delivery/motoboys", { fullName: nomeNovo });
+    if (!r) return null;
+    await load();
+    return r as Motoboy;
   }
 
   async function cancelar(p: Pedido) {
@@ -92,18 +105,20 @@ export default function EntregasPage() {
         </div>
       </div>
 
-      <div className="card space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Registrar</p>
-        <select className="field-input" value={escolhido} onChange={(e) => setEscolhido(e.target.value)}>
-          <option value="">Escolher motoboy…</option>
-          {todosParaEscolher.map((m) => <option key={m.id} value={m.id}>{nome(m)}</option>)}
-        </select>
-        <div className="grid grid-cols-2 gap-2">
-          <button disabled={!escolhido} onClick={() => novaRota(noDia(escolhido)!)} className="btn-primary text-sm">Nova rota iFood</button>
-          <button disabled={!escolhido} onClick={() => setForm({ motoboy: { id: escolhido, nome: nome(noDia(escolhido)!) }, routeId: null, source: "MANUAL" })} className="btn-secondary text-sm">Entrega manual</button>
+      <PedidoRapido motoboys={todosParaEscolher} obterRota={obterRota} onNovoMotoboy={novoMotoboy} onSalvo={load} />
+      {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+
+      <details className="card">
+        <summary className="cursor-pointer text-sm font-semibold text-carvao-700">Entrega manual (balcão, telefone, site)</summary>
+        <div className="mt-2 space-y-2">
+          <select className="field-input" value={escolhido} onChange={(e) => setEscolhido(e.target.value)}>
+            <option value="">Escolher motoboy…</option>
+            {todosParaEscolher.map((m) => <option key={m.id} value={m.id}>{nome(m)}</option>)}
+          </select>
+          <button disabled={!escolhido} onClick={() => setForm({ motoboy: { id: escolhido, nome: nome(noDia(escolhido)!) }, routeId: null, source: "MANUAL" })} className="btn-secondary w-full text-sm">Registrar entrega manual</button>
+          {erro && <p className="text-sm text-vinho-500">{erro}</p>}
         </div>
-        {erro && <p className="text-sm text-vinho-500">{erro}</p>}
-      </div>
+      </details>
 
       {dia.motoboys.map((m) => {
         const rotas = dia.rotas.filter((r) => r.motoboyId === m.id);
@@ -135,7 +150,9 @@ export default function EntregasPage() {
             {p.reviewStatus === "APROVADO" && <p className="text-xs font-semibold text-oliva-500">Conferido pela Administração</p>}
             <div className="mt-1 flex gap-3 text-xs font-semibold">
               <a href={`/api/delivery/evidence/${p.evidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver comanda</a>
-              {p.status === "ATIVO" && <button onClick={() => cancelar(p)} className="text-vinho-500 hover:underline">Cancelar</button>}
+              {p.status === "ATIVO" && (nivel === "ADMIN"
+                ? <button onClick={() => cancelar(p)} className="text-vinho-500 hover:underline">Cancelar</button>
+                : <button onClick={() => pedirCorrecao("CANCELAR_PEDIDO", p.id, `Pedir à Administração para cancelar o pedido ${p.orderNumber ?? ""} de ${p.customerName ?? "cliente"}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}
               {nivel === "ADMIN" && p.status === "ATIVO" && p.reviewStatus === "PENDENTE" && <button onClick={() => aprovar(p)} className="text-oliva-500 hover:underline">Aprovar</button>}
             </div>
           </div>

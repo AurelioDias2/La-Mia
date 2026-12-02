@@ -4,7 +4,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 type Tx = PrismaClient | Prisma.TransactionClient;
 
 // Tipos de comprovante aceitos (cresce conforme os módulos do Delivery).
-export const TIPOS_EVIDENCIA = ["CAIXA_ABERTURA", "CAIXA_MOVIMENTO", "CAIXA_FECHAMENTO", "COMANDA", "COMANDA_REENVIO", "RETORNO", "TAXA_EXTRA", "RELATORIO_SITE", "PAGAMENTO_MOTOBOY"] as const;
+export const TIPOS_EVIDENCIA = ["CAIXA_ABERTURA", "CAIXA_MOVIMENTO", "CAIXA_FECHAMENTO", "COMANDA", "COMANDA_REENVIO", "RETORNO", "TAXA_EXTRA", "RELATORIO_SITE", "EXTRATO_MAQUININHA", "PAGAMENTO_MOTOBOY"] as const;
 export type TipoEvidencia = (typeof TIPOS_EVIDENCIA)[number];
 
 // Vercel limita o corpo da requisição a ~4,5MB; a tela já reduz a foto antes
