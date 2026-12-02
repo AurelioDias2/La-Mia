@@ -47,12 +47,12 @@ describe("logins só do Delivery", () => {
 
   it("Administração pode escolher usuário e senha; usuário repetido e senha curta são recusados", async () => {
     const adm = await criarDiretor();
-    const a = await criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Delivery", senha: "12345678" });
-    expect(a).toMatchObject({ username: "Delivery", senha: "12345678" });
-    const u = await prisma.user.findUniqueOrThrow({ where: { username: "Delivery" } });
-    expect(await verifyPassword(u.passwordHash, "12345678")).toBe(true);
-    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Delivery" })).rejects.toMatchObject({ codigo: "USUARIO_EM_USO" });
-    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Delivery2", senha: "123" })).rejects.toMatchObject({ codigo: "SENHA_CURTA" });
+    const a = await criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Teste.Login", senha: "senha-de-teste-9" });
+    expect(a).toMatchObject({ username: "Teste.Login", senha: "senha-de-teste-9" });
+    const u = await prisma.user.findUniqueOrThrow({ where: { username: "Teste.Login" } });
+    expect(await verifyPassword(u.passwordHash, "senha-de-teste-9")).toBe(true);
+    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Teste.Login" })).rejects.toMatchObject({ codigo: "USUARIO_EM_USO" });
+    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Teste.Login2", senha: "123" })).rejects.toMatchObject({ codigo: "SENHA_CURTA" });
     await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "com espaço" })).rejects.toMatchObject({ codigo: "USUARIO_INVALIDO" });
   });
 

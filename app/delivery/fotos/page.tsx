@@ -33,7 +33,12 @@ export default function FotosPage() {
     if (!res.ok) { setErro(j?.message ?? "Não foi possível carregar."); return; }
     setDados(j);
   }
-  useEffect(() => { carregar(); /* eslint-disable-next-line */ }, []);
+  useEffect(() => {
+    // Link do checklist: /delivery/fotos?filtro=ATENCAO
+    const f = new URLSearchParams(window.location.search).get("filtro");
+    if (f === "ATENCAO" || f === "ERROS" || f === "CANCELADOS") setFiltro(f);
+    carregar(); /* eslint-disable-next-line */
+  }, []);
 
   if (dados === undefined) return <p className="text-carvao-500">Carregando…</p>;
   if (dados === null) return <div className="card"><p className="text-sm text-carvao-700">A conferência das fotos é da Administração.</p></div>;

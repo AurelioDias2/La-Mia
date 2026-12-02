@@ -173,6 +173,7 @@ export default function DeliveryPainel() {
         <div className="grid grid-cols-2 gap-2">
           <Link href="/delivery/entregas" className="btn-secondary text-center text-sm">Entregas iFood / manuais</Link>
           <Link href="/delivery/ocorrencias" className="btn-secondary text-center text-sm">Pedido errado / retorno / taxa extra</Link>
+          <Link href="/delivery/checklist" className="btn-secondary text-center text-sm">Checklist do dia</Link>
           <Link href="/delivery/caixa" className="btn-secondary text-center text-sm">Caixa</Link>
           <Link href="/delivery/fechamento" className="btn-secondary text-center text-sm">Fechamento e encerrar o dia</Link>
           <Link href="/delivery/relatorio" className="btn-secondary text-center text-sm">Relatório do motoboy</Link>

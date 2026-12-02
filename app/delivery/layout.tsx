@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 
 const nav = [
   { href: "/delivery", label: "Painel" },
+  { href: "/delivery/checklist", label: "Checklist do dia" },
   { href: "/delivery/entregas", label: "Entregas" },
   { href: "/delivery/ocorrencias", label: "Pedido errado" },
   { href: "/delivery/caixa", label: "Caixa" },
