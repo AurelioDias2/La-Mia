@@ -1,7 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
-import { CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA } from "@/lib/delivery-labels";
+import { CATEGORIAS_AUTOMATICAS, CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA, SAIDA_COMUM } from "@/lib/delivery-labels";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -68,12 +68,17 @@ export async function registrarMovimento(
     motoboyId?: string | null;
     orderRef?: string | null;
     evidenceId?: string | null;
+    /** Só o próprio sistema (pagamento a motoboy, dinheiro entregue no fechamento) lança essas categorias. */
+    automatico?: boolean;
   }
 ) {
   await expedienteAbertoParaCaixa(tx, p.shiftId);
 
   const categorias = p.kind === "ENTRADA" ? CATEGORIAS_ENTRADA : CATEGORIAS_SAIDA;
   if (!(p.category in categorias)) throw new RegraDeliveryError("CATEGORIA_INVALIDA", "Categoria inválida pra esse tipo de movimento.");
+  if (!p.automatico && (CATEGORIAS_AUTOMATICAS as readonly string[]).includes(p.category)) {
+    throw new RegraDeliveryError("CATEGORIA_AUTOMATICA", "Pagamento e adiantamento de motoboy são feitos na tela Pagamentos (a saída do caixa é lançada sozinha).");
+  }
   if (!Number.isInteger(p.amountCents) || p.amountCents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Informe um valor maior que zero.");
 
   const party = p.party.trim();
@@ -82,6 +87,10 @@ export async function registrarMovimento(
     throw new RegraDeliveryError("DADOS_INCOMPLETOS", p.kind === "SAIDA" ? "Informe quem recebeu o dinheiro." : "Informe a origem do dinheiro.");
   }
   if (reason.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Descreva o motivo (não pode retirar ou lançar sem justificativa).");
+  // Saída que não é troco é exceção: a justificativa por escrito precisa ser mais completa.
+  if (p.kind === "SAIDA" && p.category !== SAIDA_COMUM && !p.automatico && reason.length < 15) {
+    throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Saída que não é troco é exceção: explique por escrito o motivo com mais detalhes (mínimo de 15 letras).");
+  }
   if (p.category === "DINHEIRO_MOTOBOY" && !p.motoboyId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o motoboy que entregou o dinheiro.");
 
   if (p.motoboyId) {

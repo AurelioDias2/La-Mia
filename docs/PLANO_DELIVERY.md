@@ -36,9 +36,17 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 - Maquininhas: cadastro, entrega/devolução/transferência entre motoboys (trava no banco: nunca com dois ao mesmo tempo).
 - Fica para depois: relatório diário da maquininha com leitura por IA (Fase 5, no fechamento do motoboy); entrada automática do dinheiro entregue pelo motoboy (Fase 5); troca de responsável do Delivery no meio do dia.
 
-## Fase 5 — Fechamento dos motoboys e pagamentos
-Fechamento individual (site próprio + iFood + adicionais, sem duplicidade), geral, ciclos seg–qui / sex–dom / personalizado,
-pagamentos parciais, adiantamentos, anti-duplicidade.
+## Caixa: saída é troco (feito junto com a Fase 5)
+- A saída normal do caixa é só **dar troco** ("Troco para entrega"). Qualquer outra saída é **exceção**: justificativa escrita com pelo menos 15 letras + comprovante, destaque "Saída excepcional" na lista e contagem no fechamento do dia.
+- Pagamento e adiantamento de motoboy não são lançados à mão no caixa: vêm da tela Pagamentos (a saída do caixa é lançada sozinha).
+
+## Fase 5 — Fechamento dos motoboys e pagamentos (feita, exceto o relatório da maquininha)
+- **Fechamento individual** (tela Fechamento): o sistema soma iFood + entregas manuais + reentrega/retorno/taxas extras (nunca o valor dos cookies, e entrega marcada "já no site próprio" não conta de novo); a atendente digita o relatório do site próprio (quantidade + valor + **foto do relatório**); o motoboy informa quanto diz ter a receber; qualquer divergência exige justificativa e fica registrada (não é apagada). Um fechamento ativo por motoboy/dia (trava no banco); a Administração pode anular (fica guardado, com motivo).
+- **Dinheiro entregue pelo motoboy** no fechamento entra no caixa sozinho (entrada "Dinheiro entregue por motoboy"), com foto do dinheiro.
+- **Fechamento geral** (topo da mesma tela, só leitura): quem já fechou/quem falta, totais calculado × informado, caixa, saídas excepcionais e pendências de conferência.
+- **Pagamentos** (Administração e Responsável): ciclos segunda–quinta, sexta–domingo, semana inteira ou personalizado; ganho do período (inclui o site próprio dos fechamentos) − pago − adiantado = saldo; pagamento parcial; comprovante obrigatório (Pix ou foto); nunca paga mais que o saldo; períodos que se cruzam são recusados; mesmo valor/período em poucos minutos pede confirmação; Pix só pra chave aprovada; adiantamento exige justificativa; em dinheiro a saída do caixa é lançada sozinha; estorno só da Administração (estorna também a saída do caixa). Aviso dos dias do motoboy sem fechamento no período.
+- Análises passam a incluir o site próprio dos fechamentos.
+- **Fica pra depois:** relatório diário da maquininha com leitura por IA.
 
 ## Fase 6 — Administração
 Central de pendências, galeria de evidências, relatórios PDF/Excel, gráficos, checklist de expediente completo.

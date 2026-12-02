@@ -13,6 +13,8 @@ export async function resetDb() {
   await prisma.deliveryRoute.deleteMany();
   await prisma.cardMachineAssignment.deleteMany();
   await prisma.cardMachine.deleteMany();
+  await prisma.motoboyPayment.deleteMany();
+  await prisma.motoboyClosing.deleteMany();
   await prisma.cashMovement.deleteMany();
   await prisma.cashClosing.deleteMany();
   await prisma.deliveryShiftMotoboy.deleteMany();

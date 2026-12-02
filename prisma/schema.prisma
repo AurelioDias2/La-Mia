@@ -403,6 +403,9 @@ model Motoboy {
   returns     MotoboyReturn[]
   extraFees   ExtraFee[]
 
+  closings MotoboyClosing[]
+  payments MotoboyPayment[]
+
   @@map("motoboys")
 }
 
@@ -463,6 +466,9 @@ model Evidence {
   motoboyReturn MotoboyReturn?
   extraFee      ExtraFee?
 
+  closingSiteReport MotoboyClosing? @relation("ClosingSiteReport")
+  motoboyPayment    MotoboyPayment?
+
   @@index([kind, createdAt])
   @@map("evidences")
 }
@@ -492,6 +498,8 @@ model DeliveryShift {
   wrongOrders WrongOrderIncident[]
   returns     MotoboyReturn[]
   extraFees   ExtraFee[]
+
+  motoboyClosings MotoboyClosing[]
 
   @@map("delivery_shifts")
 }
@@ -527,6 +535,7 @@ enum CashMovementCategory {
   TROCO
   OUTRA_ENTRADA
   // saídas
+  TROCO_ENTREGA // a saída mais comum: troco pra pedido pago em dinheiro
   PAGAMENTO_MOTOBOY
   COMPRA_MATERIAL
   FORNECEDOR
@@ -565,6 +574,9 @@ model CashMovement {
   reversedAt     DateTime?
   reversedById   String?
   reversalReason String?
+
+  motoboyClosing MotoboyClosing?
+  motoboyPayment MotoboyPayment?
 
   @@index([shiftId, createdAt])
   @@map("cash_movements")
@@ -926,4 +938,122 @@ model ExtraFee {
 
   @@index([shiftId, motoboyId])
   @@map("extra_fees")
+}
+
+// ---------------------------------------------------------------------------
+// FECHAMENTO DOS MOTOBOYS E PAGAMENTOS (fase 5)
+// Dinheiro em centavos. Nada é apagado: anula/estorna com motivo.
+// ---------------------------------------------------------------------------
+
+enum ClosingStatus {
+  ATIVO
+  ANULADO
+}
+
+enum PaymentKind {
+  PAGAMENTO
+  ADIANTAMENTO
+}
+
+enum PaymentCycle {
+  SEG_QUI
+  SEX_DOM
+  SEMANA
+  PERSONALIZADO
+}
+
+enum PaymentMethod {
+  PIX
+  DINHEIRO
+}
+
+enum PaymentStatus {
+  ATIVO
+  ESTORNADO
+}
+
+// Fechamento individual do motoboy no expediente. Os valores do sistema (iFood,
+// manuais, ocorrências) são CONGELADOS aqui na hora do fechamento; o relatório do
+// site próprio é digitado a partir da foto. Um fechamento ativo por motoboy/dia
+// (índice parcial na migration).
+model MotoboyClosing {
+  id        String        @id @default(cuid())
+  shiftId   String
+  shift     DeliveryShift @relation(fields: [shiftId], references: [id])
+  motoboyId String
+  motoboy   Motoboy       @relation(fields: [motoboyId], references: [id])
+
+  // Relatório do site próprio (digitado da foto do relatório).
+  siteCount            Int       @default(0)
+  siteFeesCents        Int       @default(0)
+  siteReportEvidenceId String?   @unique
+  siteReportEvidence   Evidence? @relation("ClosingSiteReport", fields: [siteReportEvidenceId], references: [id])
+
+  // Congelado do sistema.
+  ifoodCount      Int @default(0)
+  ifoodFeesCents  Int @default(0)
+  manualCount     Int @default(0)
+  manualFeesCents Int @default(0)
+  reentregaCents  Int @default(0)
+  retornoCents    Int @default(0)
+  extrasCents     Int @default(0)
+  calculatedCents Int // site + iFood + manuais + reentrega + retorno + extras
+
+  // O que o motoboy diz que tem a receber; a diferença nunca é apagada.
+  reportedCents    Int
+  divergenceCents  Int
+  divergenceReason String?
+
+  // Dinheiro que o motoboy entregou no caixa (vira ENTRADA automática).
+  cashHandedCents Int           @default(0)
+  cashMovementId  String?       @unique
+  cashMovement    CashMovement? @relation(fields: [cashMovementId], references: [id])
+
+  notes String?
+
+  status       ClosingStatus @default(ATIVO)
+  annulReason  String?
+  annulledAt   DateTime?
+  annulledById String?
+
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([shiftId, motoboyId])
+  @@map("motoboy_closings")
+}
+
+// Pagamento (ou adiantamento) a um motoboy, ligado a um período/ciclo.
+// Comprovante obrigatório. Pagamento em dinheiro gera a SAÍDA no caixa sozinho.
+model MotoboyPayment {
+  id              String        @id @default(cuid())
+  motoboyId       String
+  motoboy         Motoboy       @relation(fields: [motoboyId], references: [id])
+  kind            PaymentKind
+  cycle           PaymentCycle
+  periodStart     DateTime
+  periodEnd       DateTime
+  amountCents     Int
+  method          PaymentMethod
+  // Congelado na hora do pagamento (pra auditar depois).
+  earnedCents     Int
+  paidBeforeCents Int
+  note            String?
+
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  cashMovementId String?       @unique
+  cashMovement   CashMovement? @relation(fields: [cashMovementId], references: [id])
+
+  status         PaymentStatus @default(ATIVO)
+  reversedAt     DateTime?
+  reversedById   String?
+  reversalReason String?
+
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([motoboyId, periodStart, periodEnd])
+  @@map("motoboy_payments")
 }

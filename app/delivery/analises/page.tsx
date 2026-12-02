@@ -5,7 +5,7 @@ import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
 
 type Linha = {
-  motoboyId: string; nome: string; dias: number; ifood: number; manuais: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number;
+  motoboyId: string; nome: string; dias: number; ifood: number; manuais: number; sitePropriaCents: number; sitePropriaQtd: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number;
   reentregaCents: number; retornoCents: number; extrasCents: number; totalCents: number; diferencaIfoodCents: number;
 };
 type Manual = {
@@ -14,7 +14,7 @@ type Manual = {
 };
 type Dados = {
   de: string; ate: string; expedientes: number; motoboys: Linha[]; taxasManuais: Manual[];
-  totais: { taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number; reentregaCents: number; retornoCents: number; extrasCents: number; totalCents: number; diferencaIfoodCents: number };
+  totais: { sitePropriaCents: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number; reentregaCents: number; retornoCents: number; extrasCents: number; totalCents: number; diferencaIfoodCents: number };
 };
 
 const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -78,6 +78,7 @@ export default function AnalisesPage() {
           <div className="card">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Total do período</p>
             <div className="space-y-1 text-sm">
+              <p className="flex justify-between"><span>Entregas do site próprio (fechamentos)</span><span className="font-semibold">{formatBRL(dados.totais.sitePropriaCents)}</span></p>
               <p className="flex justify-between"><span>Taxas das entregas (valor da loja)</span><span className="font-semibold">{formatBRL(dados.totais.taxasInternasCents)}</span></p>
               <p className="flex justify-between"><span>Reentregas</span><span>{formatBRL(dados.totais.reentregaCents)}</span></p>
               <p className="flex justify-between"><span>Retornos</span><span>{formatBRL(dados.totais.retornoCents)}</span></p>
@@ -103,6 +104,7 @@ export default function AnalisesPage() {
                 </div>
                 <p className="text-xs text-carvao-500">{m.dias} dia{m.dias === 1 ? "" : "s"} · {m.ifood} iFood · {m.manuais} manual{m.manuais === 1 ? "" : "is"}</p>
                 <div className="mt-1 space-y-0.5 text-sm">
+                  <p className="flex justify-between"><span>Site próprio ({m.sitePropriaQtd})</span><span>{formatBRL(m.sitePropriaCents)}</span></p>
                   <p className="flex justify-between"><span>Taxas das entregas</span><span>{formatBRL(m.taxasInternasCents)}</span></p>
                   {m.taxasManuaisQtd > 0 && <p className="flex justify-between text-crosta-600"><span>↳ digitadas na mão ({m.taxasManuaisQtd})</span><span>{formatBRL(m.taxasManuaisCents)}</span></p>}
                   <p className="flex justify-between"><span>Reentregas + retornos</span><span>{formatBRL(m.reentregaCents + m.retornoCents)}</span></p>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PhotoCapture } from "@/components/PhotoCapture";
-import { CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA, ROTULO_CATEGORIA, mensagemDivergencia } from "@/lib/delivery-labels";
+import { CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA_MANUAL, ROTULO_CATEGORIA, SAIDA_COMUM, ehSaidaExcepcional, mensagemDivergencia } from "@/lib/delivery-labels";
 import { formatBRL, parseBRL } from "@/lib/money";
 
 type Mov = {
@@ -43,7 +43,7 @@ export default function CaixaPage() {
     setFormKey((k) => k + 1);
     setFotoId(null);
     setErro(null);
-    setF({ category: "", amount: "", party: "", reason: "", motoboyId: "", orderRef: "", divergenceReason: "", notes: "" });
+    setF({ category: tipo === "SAIDA" ? SAIDA_COMUM : "", amount: "", party: "", reason: "", motoboyId: "", orderRef: "", divergenceReason: "", notes: "" });
   }
 
   async function enviar(url: string, body: unknown, depois?: () => void) {
@@ -90,12 +90,13 @@ export default function CaixaPage() {
   const contado = parseBRL(f.amount);
   const divFechar = form === "FECHAR" && contado !== null ? contado - caixa.saldo.esperadoCents : 0;
   const nomeMotoboy = (id: string | null) => caixa.motoboys.find((m) => m.id === id);
-  const categorias = form === "SAIDA" ? CATEGORIAS_SAIDA : CATEGORIAS_ENTRADA;
+  const categorias = form === "SAIDA" ? CATEGORIAS_SAIDA_MANUAL : CATEGORIAS_ENTRADA;
+  const excecao = form === "SAIDA" && !!f.category && f.category !== SAIDA_COMUM;
 
   const pronto =
     form === "FECHAR"
       ? !!fotoId && contado !== null && (divFechar === 0 || f.divergenceReason.trim().length >= 5)
-      : !!fotoId && !!f.category && contado !== null && contado > 0 && !!f.party.trim() && f.reason.trim().length >= 5 && (f.category !== "DINHEIRO_MOTOBOY" || !!f.motoboyId);
+      : !!fotoId && !!f.category && contado !== null && contado > 0 && !!f.party.trim() && f.reason.trim().length >= (excecao ? 15 : 5) && (f.category !== "DINHEIRO_MOTOBOY" || !!f.motoboyId);
 
   return (
     <div className="space-y-4">
@@ -153,6 +154,11 @@ export default function CaixaPage() {
         >
           <p className="font-semibold text-carvao-900">{form === "ENTRADA" ? "Entrada de dinheiro" : form === "SAIDA" ? "Saída de dinheiro" : "Fechar o caixa"}</p>
 
+          {form === "SAIDA" && (
+            <p className="rounded-card bg-crosta-50 p-2 text-xs text-carvao-700">
+              Normalmente a saída do caixa é só pra <b>dar troco</b>. Qualquer outra saída é exceção: escreva o motivo completo e envie o comprovante — ela aparece destacada pra Administração.
+            </p>
+          )}
           {form !== "FECHAR" && (
             <div>
               <label className="field-label">Tipo</label>
@@ -185,8 +191,8 @@ export default function CaixaPage() {
                 </div>
               )}
               <div>
-                <label className="field-label">Motivo detalhado</label>
-                <textarea className="field-input" rows={2} value={f.reason} onChange={set("reason")} required />
+                <label className="field-label">{excecao ? "Motivo da exceção (escreva com detalhes)" : "Motivo detalhado"}</label>
+                <textarea className="field-input" rows={2} value={f.reason} onChange={set("reason")} required placeholder={form === "SAIDA" && !excecao ? "Ex: troco de R$ 50 pro pedido 1234 (motoboy Zé)" : ""} />
               </div>
               <div>
                 <label className="field-label">Pedido relacionado (opcional)</label>
@@ -225,7 +231,10 @@ export default function CaixaPage() {
           <div key={m.id} className={`card ${m.status === "ESTORNADO" ? "opacity-60" : ""}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-sm font-semibold text-carvao-900">{ROTULO_CATEGORIA[m.category] ?? m.category}</p>
+                <p className="text-sm font-semibold text-carvao-900">
+                  {ROTULO_CATEGORIA[m.category] ?? m.category}
+                  {ehSaidaExcepcional(m) && <span className="ml-2 rounded-full bg-vinho-500/10 px-2 py-0.5 text-[10px] font-semibold text-vinho-500">Saída excepcional</span>}
+                </p>
                 <p className="text-xs text-carvao-500">
                   {m.kind === "SAIDA" ? "Recebeu" : "Origem"}: {m.party}
                   {m.motoboyId && ` · ${nomeMotoboy(m.motoboyId)?.nickname || nomeMotoboy(m.motoboyId)?.fullName}`}

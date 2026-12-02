@@ -1,0 +1,198 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { PhotoCapture } from "@/components/PhotoCapture";
+import { formatBRL, parseBRL } from "@/lib/money";
+
+type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; pendenciasQtd: number };
+type Fechamento = {
+  id: string; siteCount: number; siteFeesCents: number; calculatedCents: number; reportedCents: number; divergenceCents: number;
+  divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null;
+};
+type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null };
+type Resumo = {
+  shift: { id: string; status: string };
+  motoboys: Linha[]; faltamFechar: string[];
+  totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number };
+  caixa: { esperadoCents: number; fechado: boolean; divergenciaCents: number | null };
+  saidasExcepcionais: { qtd: number; totalCents: number };
+  pendencias: { pedidos: number; ocorrencias: number };
+};
+
+const VAZIO = { siteCount: "", siteFees: "", reported: "", divergenceReason: "", cashHanded: "", notes: "" };
+
+export default function FechamentoPage() {
+  const [dados, setDados] = useState<{ expediente: Resumo | null } | undefined>(undefined);
+  const [nivel, setNivel] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null); // motoboyId em fechamento
+  const [f, setF] = useState(VAZIO);
+  const [fotoSite, setFotoSite] = useState<string | null>(null);
+  const [fotoDinheiro, setFotoDinheiro] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    setDados(await fetch("/api/delivery/fechamento").then((r) => r.json()));
+  }
+  useEffect(() => {
+    load();
+    fetch("/api/delivery/me").then((r) => r.json()).then((d) => setNivel(d.level));
+  }, []);
+
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  function abrir(id: string) {
+    setAberto(id); setF(VAZIO); setFotoSite(null); setFotoDinheiro(null); setErro(null);
+  }
+
+  async function anular(fe: Fechamento) {
+    const motivo = prompt("Anular esse fechamento? Ele continua guardado, e o dinheiro entregue (se houve) é estornado no caixa. Motivo:");
+    if (!motivo) return;
+    const res = await fetch(`/api/delivery/fechamento/${fe.id}/anular`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: motivo }) });
+    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível anular.");
+    load();
+  }
+
+  if (dados === undefined) return <p className="text-carvao-500">Carregando…</p>;
+  const r = dados.expediente;
+  if (!r) {
+    return (
+      <div className="card">
+        <p className="font-semibold text-carvao-900">Não há expediente aberto hoje.</p>
+        <Link href="/delivery/expediente/abrir" className="btn-primary mt-3 block text-center">Abrir expediente</Link>
+      </div>
+    );
+  }
+
+  const atual = r.motoboys.find((m) => m.motoboyId === aberto) ?? null;
+  const siteFees = parseBRL(f.siteFees || "0") ?? 0;
+  const siteQtd = Number(f.siteCount || 0);
+  const reported = parseBRL(f.reported);
+  const calc = atual ? atual.calculo.ifoodFeesCents + atual.calculo.manualFeesCents + atual.calculo.reentregaCents + atual.calculo.retornoCents + atual.calculo.extrasCents + siteFees : 0;
+  const div = reported !== null ? reported - calc : 0;
+  const cash = parseBRL(f.cashHanded || "0") ?? 0;
+  const pronto =
+    reported !== null && (div === 0 || f.divergenceReason.trim().length >= 5) &&
+    (siteQtd === 0 ? siteFees === 0 : siteFees > 0 && !!fotoSite) && (cash === 0 || !!fotoDinheiro);
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !atual) return;
+    setBusy(true); setErro(null);
+    const res = await fetch("/api/delivery/fechamento", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        motoboyId: atual.motoboyId, siteCount: siteQtd, siteFees: f.siteFees, siteReportEvidenceId: siteQtd > 0 ? fotoSite : null, reported: f.reported,
+        divergenceReason: f.divergenceReason, cashHanded: f.cashHanded, cashEvidenceId: cash > 0 ? fotoDinheiro : null, notes: f.notes,
+      }),
+    });
+    setBusy(false);
+    if (!res.ok) return setErro((await res.json().catch(() => null))?.message ?? "Não foi possível salvar.");
+    setAberto(null);
+    load();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="font-display text-2xl font-semibold text-vinho-500">Fechamento do dia</h1>
+        <p className="text-sm text-carvao-500">Feche cada motoboy: o sistema já soma iFood e entregas manuais; você informa o relatório do site próprio e o que o motoboy diz ter a receber.</p>
+      </div>
+
+      <div className="card space-y-1 text-sm">
+        <p className="flex justify-between"><span>Calculado (motoboys fechados)</span><span className="font-semibold">{formatBRL(r.totais.calculadoCents)}</span></p>
+        <p className="flex justify-between"><span>Informado pelos motoboys</span><span className="font-semibold">{formatBRL(r.totais.informadoCents)}</span></p>
+        <p className="flex justify-between"><span>Divergência total</span><span className={`font-semibold ${r.totais.divergenciaCents !== 0 ? "text-vinho-500" : ""}`}>{formatBRL(r.totais.divergenciaCents)}</span></p>
+        <p className="flex justify-between"><span>Dinheiro entregue no fechamento</span><span className="font-semibold">{formatBRL(r.totais.dinheiroEntregueCents)}</span></p>
+        <hr className="border-carvao-100" />
+        <p className="flex justify-between"><span>Caixa esperado agora</span><span className="font-semibold">{formatBRL(r.caixa.esperadoCents)}</span></p>
+        <p className="flex justify-between"><span>Caixa</span><span className="font-semibold">{r.caixa.fechado ? `Fechado${r.caixa.divergenciaCents ? ` (divergência ${formatBRL(r.caixa.divergenciaCents)})` : ""}` : "Aberto"} · <Link href="/delivery/caixa" className="text-vinho-500 hover:underline">ver caixa</Link></span></p>
+        {r.saidasExcepcionais.qtd > 0 && (
+          <p className="flex justify-between text-vinho-500"><span>Saídas que não são troco</span><span className="font-semibold">{r.saidasExcepcionais.qtd} · {formatBRL(r.saidasExcepcionais.totalCents)}</span></p>
+        )}
+        {(r.pendencias.pedidos > 0 || r.pendencias.ocorrencias > 0) && (
+          <p className="text-xs text-vinho-500">Aguardando conferência da Administração: {r.pendencias.pedidos} entrega(s) e {r.pendencias.ocorrencias} ocorrência(s).</p>
+        )}
+        {r.faltamFechar.length > 0 && <p className="text-xs text-carvao-700">Falta fechar: {r.faltamFechar.join(", ")}.</p>}
+        {r.faltamFechar.length === 0 && r.motoboys.length > 0 && <p className="text-xs font-semibold text-oliva-500">Todos os motoboys do dia foram fechados.</p>}
+      </div>
+
+      {r.motoboys.length === 0 && <p className="text-sm text-carvao-500">Nenhum motoboy no expediente de hoje.</p>}
+
+      {r.motoboys.map((m) => (
+        <div key={m.motoboyId} className="card space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-semibold text-carvao-900">{m.nome}</p>
+            {m.fechamento ? <span className="rounded-full bg-oliva-500/10 px-2 py-0.5 text-[11px] font-semibold text-oliva-500">Fechado</span> : <span className="rounded-full bg-crosta-100 px-2 py-0.5 text-[11px] font-semibold text-carvao-700">Em aberto</span>}
+          </div>
+          <div className="space-y-0.5 text-xs text-carvao-700">
+            <p className="flex justify-between"><span>iFood ({m.calculo.ifoodCount})</span><span>{formatBRL(m.calculo.ifoodFeesCents)}</span></p>
+            <p className="flex justify-between"><span>Entregas manuais ({m.calculo.manualCount})</span><span>{formatBRL(m.calculo.manualFeesCents)}</span></p>
+            <p className="flex justify-between"><span>Reentregas</span><span>{formatBRL(m.calculo.reentregaCents)}</span></p>
+            <p className="flex justify-between"><span>Retornos</span><span>{formatBRL(m.calculo.retornoCents)}</span></p>
+            <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(m.calculo.extrasCents)}</span></p>
+            {m.fechamento && <p className="flex justify-between"><span>Site próprio ({m.fechamento.siteCount})</span><span>{formatBRL(m.fechamento.siteFeesCents)}</span></p>}
+          </div>
+          {m.calculo.pendenciasQtd > 0 && <p className="text-xs text-vinho-500">{m.calculo.pendenciasQtd} entrega(s) desse motoboy aguardam conferência.</p>}
+
+          {m.fechamento ? (
+            <div className="space-y-0.5 border-t border-carvao-100 pt-2 text-sm">
+              <p className="flex justify-between"><span>Total calculado</span><span className="font-semibold">{formatBRL(m.fechamento.calculatedCents)}</span></p>
+              <p className="flex justify-between"><span>Motoboy informou</span><span className="font-semibold">{formatBRL(m.fechamento.reportedCents)}</span></p>
+              {m.fechamento.divergenceCents !== 0 && (
+                <p className="text-xs text-vinho-500">Divergência de {formatBRL(m.fechamento.divergenceCents)}: {m.fechamento.divergenceReason}</p>
+              )}
+              {m.fechamento.cashHandedCents > 0 && <p className="text-xs text-carvao-500">Entregou {formatBRL(m.fechamento.cashHandedCents)} em dinheiro (já lançado no caixa).</p>}
+              <div className="flex gap-3 text-xs font-semibold">
+                {m.fechamento.siteReportEvidenceId && <a href={`/api/delivery/evidence/${m.fechamento.siteReportEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver relatório do site</a>}
+                {nivel === "ADMIN" && !r.caixa.fechado && <button onClick={() => anular(m.fechamento!)} className="text-vinho-500 hover:underline">Anular fechamento</button>}
+              </div>
+            </div>
+          ) : (
+            !r.caixa.fechado && aberto !== m.motoboyId && <button onClick={() => abrir(m.motoboyId)} className="btn-secondary w-full text-sm">Fechar {m.nome}</button>
+          )}
+
+          {atual?.motoboyId === m.motoboyId && !m.fechamento && (
+            <form onSubmit={salvar} className="space-y-3 border-t border-carvao-100 pt-3">
+              <p className="text-sm font-semibold text-carvao-900">Relatório do site próprio</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div><label className="field-label">Entregas do site</label><input className="field-input" inputMode="numeric" value={f.siteCount} onChange={set("siteCount")} placeholder="0" /></div>
+                <div><label className="field-label">Valor total (R$)</label><input className="field-input" inputMode="decimal" value={f.siteFees} onChange={set("siteFees")} placeholder="0,00" /></div>
+              </div>
+              {siteQtd > 0 && <PhotoCapture kind="RELATORIO_SITE" label="Foto do relatório do site próprio (obrigatória)" onChange={setFotoSite} />}
+
+              <div className="rounded-card bg-crosta-50 p-2 text-sm">
+                <p className="flex justify-between"><span>Total calculado</span><span className="font-semibold">{formatBRL(calc)}</span></p>
+              </div>
+              <div>
+                <label className="field-label">Quanto o motoboy diz ter a receber (R$)</label>
+                <input className="field-input" inputMode="decimal" value={f.reported} onChange={set("reported")} required />
+              </div>
+              {reported !== null && div !== 0 && (
+                <div>
+                  <p className="mb-1 text-sm font-semibold text-vinho-500">{div > 0 ? `O motoboy diz ${formatBRL(div)} a mais que o sistema.` : `O motoboy diz ${formatBRL(-div)} a menos que o sistema.`} Explique:</p>
+                  <textarea className="field-input" rows={2} value={f.divergenceReason} onChange={set("divergenceReason")} />
+                  <p className="mt-1 text-xs text-carvao-500">A justificativa não apaga a divergência: o valor continua registrado.</p>
+                </div>
+              )}
+
+              <div>
+                <label className="field-label">Dinheiro que o motoboy entregou agora (R$, se houver)</label>
+                <input className="field-input" inputMode="decimal" value={f.cashHanded} onChange={set("cashHanded")} placeholder="0,00" />
+                <p className="mt-1 text-xs text-carvao-500">Entra no caixa sozinho como “Dinheiro entregue por motoboy”. Entregas feitas durante o dia já lançadas no caixa não entram aqui de novo.</p>
+              </div>
+              {cash > 0 && <PhotoCapture kind="CAIXA_MOVIMENTO" label="Foto do dinheiro entregue (obrigatória)" onChange={setFotoDinheiro} />}
+
+              {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+              <div className="flex gap-2">
+                <button type="submit" disabled={busy || !pronto} className="btn-primary flex-1">{busy ? "Salvando…" : "Confirmar fechamento"}</button>
+                <button type="button" onClick={() => setAberto(null)} className="btn-secondary flex-1">Cancelar</button>
+              </div>
+            </form>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

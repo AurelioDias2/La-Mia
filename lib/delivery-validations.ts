@@ -134,3 +134,30 @@ export const taxaExtraSchema = z.object({
   registered: z.string().optional().nullable(),
   evidenceId: z.string().optional().nullable(),
 });
+
+export const fechamentoMotoboySchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  siteCount: z.coerce.number().int("Quantidade inválida.").min(0, "Quantidade inválida.").default(0),
+  siteFees: z.string().default(""),
+  siteReportEvidenceId: z.string().optional().nullable(),
+  reported: z.string().min(1, "Informe quanto o motoboy diz ter a receber."),
+  divergenceReason: z.string().optional().nullable(),
+  cashHanded: z.string().optional().nullable(),
+  cashEvidenceId: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
+
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+export const pagamentoSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  kind: z.enum(["PAGAMENTO", "ADIANTAMENTO"]),
+  cycle: z.enum(["SEG_QUI", "SEX_DOM", "SEMANA", "PERSONALIZADO"]),
+  ref: z.string().regex(DATA).optional().nullable(),
+  de: z.string().regex(DATA).optional().nullable(),
+  ate: z.string().regex(DATA).optional().nullable(),
+  amount: z.string().min(1, "Informe o valor."),
+  method: z.enum(["PIX", "DINHEIRO"]),
+  evidenceId: z.string().optional().nullable(),
+  note: z.string().optional().nullable(),
+  confirmarDuplicado: z.boolean().optional(),
+});

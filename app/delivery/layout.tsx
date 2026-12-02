@@ -8,6 +8,7 @@ const nav = [
   { href: "/delivery/entregas", label: "Entregas" },
   { href: "/delivery/ocorrencias", label: "Pedido errado" },
   { href: "/delivery/caixa", label: "Caixa" },
+  { href: "/delivery/fechamento", label: "Fechamento" },
   { href: "/delivery/maquininhas", label: "Maquininhas" },
   { href: "/delivery/motoboys", label: "Motoboys" },
   { href: "/delivery/bairros", label: "Bairros e taxas" },
@@ -34,7 +35,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
           </div>
         </div>
         <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
-          {[...nav, ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/analises", label: "Análises" }] : [])].map((n) => (
+          {[...nav, ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }] : [])].map((n) => (
             <Link
               key={n.href}
               href={n.href}

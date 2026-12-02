@@ -8,13 +8,15 @@ export type LinhaMotoboy = {
   dias: number;
   ifood: number;
   manuais: number;
+  sitePropriaCents: number; // relatório do site próprio, digitado no fechamento do motoboy
+  sitePropriaQtd: number;
   taxasInternasCents: number; // o que a loja paga pelas entregas (tabela + valores manuais)
   taxasManuaisCents: number; // parte acima que NÃO veio da tabela (a avaliar)
   taxasManuaisQtd: number;
   reentregaCents: number;
   retornoCents: number;
   extrasCents: number;
-  totalCents: number; // taxas internas + reentrega + retorno + extras
+  totalCents: number; // site próprio + taxas internas + reentrega + retorno + extras
   diferencaIfoodCents: number; // (taxa do iFood − taxa interna): só pra análise, NÃO é lucro automático
 };
 
@@ -48,12 +50,13 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   const ids = shifts.map((s) => s.id);
   const where = { shiftId: { in: ids }, status: "ATIVO" as const };
 
-  const [pedidos, incidentes, retornos, extras, motoboys] = await Promise.all([
+  const [pedidos, incidentes, retornos, extras, motoboys, fechamentos] = await Promise.all([
     tx.deliveryOrder.findMany({ where, include: { neighborhood: { select: { internalFeeCents: true } } } }),
     tx.wrongOrderIncident.findMany({ where }),
     tx.motoboyReturn.findMany({ where }),
     tx.extraFee.findMany({ where }),
     tx.motoboy.findMany({ select: { id: true, fullName: true, nickname: true } }),
+    tx.motoboyClosing.findMany({ where: { shiftId: { in: ids }, status: "ATIVO" } }),
   ]);
   const nome = new Map(motoboys.map((m) => [m.id, m.nickname || m.fullName]));
 
@@ -62,7 +65,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   const linha = (id: string) => {
     let l = linhas.get(id);
     if (!l) {
-      l = { motoboyId: id, nome: nome.get(id) ?? "—", dias: 0, ifood: 0, manuais: 0, taxasInternasCents: 0, taxasManuaisCents: 0, taxasManuaisQtd: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, totalCents: 0, diferencaIfoodCents: 0 };
+      l = { motoboyId: id, nome: nome.get(id) ?? "—", dias: 0, ifood: 0, manuais: 0, sitePropriaCents: 0, sitePropriaQtd: 0, taxasInternasCents: 0, taxasManuaisCents: 0, taxasManuaisQtd: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, totalCents: 0, diferencaIfoodCents: 0 };
       linhas.set(id, l);
       dias.set(id, new Set());
     }
@@ -95,10 +98,16 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   }
   for (const r of retornos) linha(r.motoboyId).retornoCents += r.amountCents;
   for (const e of extras) linha(e.motoboyId).extrasCents += e.registeredCents;
+  for (const c of fechamentos) {
+    const l = linha(c.motoboyId);
+    l.sitePropriaCents += c.siteFeesCents;
+    l.sitePropriaQtd += c.siteCount;
+    dias.get(c.motoboyId)!.add(c.shiftId);
+  }
 
   for (const [id, l] of linhas) {
     l.dias = dias.get(id)!.size;
-    l.totalCents = l.taxasInternasCents + l.reentregaCents + l.retornoCents + l.extrasCents;
+    l.totalCents = l.sitePropriaCents + l.taxasInternasCents + l.reentregaCents + l.retornoCents + l.extrasCents;
   }
   const lista = Array.from(linhas.values()).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const soma = (f: (l: LinhaMotoboy) => number) => lista.reduce((a, l) => a + f(l), 0);
@@ -107,7 +116,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   return {
     de: iso(de), ate: iso(ate), expedientes: shifts.length, motoboys: lista, taxasManuais,
     totais: {
-      taxasInternasCents: soma((l) => l.taxasInternasCents), taxasManuaisCents: soma((l) => l.taxasManuaisCents), taxasManuaisQtd: soma((l) => l.taxasManuaisQtd),
+      sitePropriaCents: soma((l) => l.sitePropriaCents), taxasInternasCents: soma((l) => l.taxasInternasCents), taxasManuaisCents: soma((l) => l.taxasManuaisCents), taxasManuaisQtd: soma((l) => l.taxasManuaisQtd),
       reentregaCents: soma((l) => l.reentregaCents), retornoCents: soma((l) => l.retornoCents), extrasCents: soma((l) => l.extrasCents), totalCents: soma((l) => l.totalCents),
       diferencaIfoodCents: soma((l) => l.diferencaIfoodCents),
     },

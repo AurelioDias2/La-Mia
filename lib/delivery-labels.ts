@@ -8,6 +8,7 @@ export const CATEGORIAS_ENTRADA = {
 } as const;
 
 export const CATEGORIAS_SAIDA = {
+  TROCO_ENTREGA: "Troco para entrega (pedido pago em dinheiro)",
   PAGAMENTO_MOTOBOY: "Pagamento de motoboy em dinheiro",
   COMPRA_MATERIAL: "Compra de materiais",
   FORNECEDOR: "Pagamento de fornecedor",
@@ -17,6 +18,16 @@ export const CATEGORIAS_SAIDA = {
   ADIANTAMENTO: "Adiantamento",
   OUTRA_DESPESA: "Outra despesa",
 } as const;
+
+/** Saída normal do dia a dia: só dar troco. Todas as outras são EXCEÇÃO (justificativa maior + destaque pra Administração). */
+export const SAIDA_COMUM = "TROCO_ENTREGA";
+export const ehSaidaExcepcional = (m: { kind: string; category: string }) => m.kind === "SAIDA" && m.category !== SAIDA_COMUM;
+
+/** Pagamento e adiantamento de motoboy NÃO são lançados à mão no caixa: vêm da tela Pagamentos (que já gera a saída). */
+export const CATEGORIAS_AUTOMATICAS = ["PAGAMENTO_MOTOBOY", "ADIANTAMENTO"] as const;
+export const CATEGORIAS_SAIDA_MANUAL = Object.fromEntries(
+  Object.entries(CATEGORIAS_SAIDA).filter(([k]) => !(CATEGORIAS_AUTOMATICAS as readonly string[]).includes(k))
+) as Record<string, string>;
 
 export type CategoriaEntrada = keyof typeof CATEGORIAS_ENTRADA;
 export type CategoriaSaida = keyof typeof CATEGORIAS_SAIDA;
