@@ -19,8 +19,8 @@ export default async function ModulosPage() {
     temDelivery = !!u && u.status === "ATIVO" && !!u.deliveryAccess;
   }
   if (!temDelivery) redirect(folgasHref);
-  // Login só do Delivery (sem ficha de funcionário) não tem a área de folgas: vai direto.
-  if (!admin && !session.user.employeeId) redirect("/delivery");
+  // A Gestão de Folgas será refeita: por enquanto o foco é só o Delivery. Quem não é a Administração entra direto nele.
+  if (!admin) redirect("/delivery");
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-crosta-50 px-6 py-12">
@@ -35,11 +35,13 @@ export default async function ModulosPage() {
             <p className="font-display text-xl font-semibold text-vinho-500">Delivery</p>
             <p className="text-sm text-carvao-500">Expediente, motoboys, caixa, entregas e pagamentos.</p>
           </Link>
-          <Link href={folgasHref} className="card block transition hover:border-vinho-500">
-            <p className="font-display text-xl font-semibold text-vinho-500">Gestão de Folgas</p>
-            <p className="text-sm text-carvao-500">Folgas, escalas, créditos e funcionários.</p>
-          </Link>
         </div>
+
+        {admin && (
+          <p className="mt-4 text-center text-xs text-carvao-500">
+            <Link href={folgasHref} className="hover:underline">Gestão de Folgas (versão antiga, será refeita)</Link>
+          </p>
+        )}
 
         <div className="mt-6">
           <SignOutButton />

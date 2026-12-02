@@ -45,6 +45,12 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 - **Motoboy**: cadastro rápido só com o nome (Pix, WhatsApp etc. depois, em "Editar"); também dá pra cadastrar direto no pedido.
 - **Logins do Delivery** (aba "Logins", só Administração): cria usuário + senha só do Delivery (sem ficha de funcionário), um por pessoa ou genérico; senha aparece uma vez; nova senha, desativar, operacional/responsável. Quem tem só login do Delivery entra direto no Delivery.
 
+## Relatórios em mensagem, PDF e Excel + gráficos (fase 6, parte 1)
+- Botões **Mensagem / PDF / Excel** em: Relatório do motoboy, Análises (todos os motoboys + pedidos errados e prejuízo), Fechamento do dia e Pagamentos. A mensagem vem formatada pra WhatsApp (copiar ou abrir no WhatsApp); PDF e Excel baixam na hora (dinheiro como número no Excel).
+- **Gráficos** de barras nas Análises (por motoboy, por dia, prejuízo por tipo de erro) e no Relatório do motoboy (por dia).
+- Gestão de Folgas: mantida como está (nada apagado), escondida do login — só o Delivery aparece; a Administração ainda a acessa por um link discreto em "Trocar módulo". Será refeita depois.
+- Fica pra depois: Central de Pendências única, galeria já feita (Conferir fotos), checklist completo do dia.
+
 ## Tudo manual + conferência das fotos + limpar teste
 - **Leitura por IA religada em produção** (`LEITURA_IA_ATIVA=true`; sem a variável fica desligada e tudo é manual): a IA lê a foto e preenche o que ajuda, mas o que a equipe DIGITA é o que vale. Se o valor da entrega digitado diverge do lido na foto, o pedido fica marcado "valor informado diverge da foto: R$ X a mais/a menos" (aparece na conferência, no relatório do motoboy e nas fotos). Com a IA desligada, "digitado na mão" não gera pendência.
 - **Fechamento do motoboy**: a pergunta do site próprio (consumer) é obrigatória — quantidade, valor e foto do relatório — ou marcar que não houve; soma com iFood, manuais e reenvios/retornos/extras (lançados à mão). Relatório do motoboy mostra "divergência no valor informado" (a mais/a menos) por dia e no período; Pagamentos tem link "Ver entregas e divergências desse período".

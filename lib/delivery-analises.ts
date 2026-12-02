@@ -76,6 +76,8 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   };
 
   const taxasManuais: TaxaManual[] = [];
+  const porDiaMap = new Map<string, number>(); // shiftId → total do dia (mesma conta do total por motoboy)
+  const somaDia = (shiftId: string, c: number) => porDiaMap.set(shiftId, (porDiaMap.get(shiftId) ?? 0) + c);
   for (const o of pedidos) {
     const l = linha(o.motoboyId);
     dias.get(o.motoboyId)!.add(o.shiftId);
@@ -84,6 +86,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
     // Entrega manual já contabilizada no site próprio não soma de novo no pagamento.
     const soma = o.alreadyInOwnSite ? 0 : (o.internalFeeCents ?? 0);
     l.taxasInternasCents += soma;
+    somaDia(o.shiftId, soma);
     if (o.ifoodFeeCents != null && o.internalFeeCents != null) l.diferencaIfoodCents += o.ifoodFeeCents - o.internalFeeCents;
     if (ehTaxaManual(o)) {
       l.taxasManuaisQtd++;
@@ -97,15 +100,17 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   }
   for (const i of incidentes) {
     linha(i.motoboyId).reentregaCents += i.reentregaFeeCents;
+    somaDia(i.shiftId, i.reentregaFeeCents + i.returnFeeCents);
     if (i.returnFeeCents > 0) linha(i.returnMotoboyId ?? i.motoboyId).retornoCents += i.returnFeeCents;
   }
-  for (const r of retornos) linha(r.motoboyId).retornoCents += r.amountCents;
-  for (const e of extras) linha(e.motoboyId).extrasCents += e.registeredCents;
+  for (const r of retornos) { linha(r.motoboyId).retornoCents += r.amountCents; somaDia(r.shiftId, r.amountCents); }
+  for (const e of extras) { linha(e.motoboyId).extrasCents += e.registeredCents; somaDia(e.shiftId, e.registeredCents); }
   for (const c of fechamentos) {
     const l = linha(c.motoboyId);
     l.sitePropriaCents += c.siteFeesCents;
     l.sitePropriaQtd += c.siteCount;
     l.cartaoCents += c.cardTotalCents;
+    somaDia(c.shiftId, c.siteFeesCents);
     dias.get(c.motoboyId)!.add(c.shiftId);
   }
 
@@ -119,6 +124,7 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
 
   return {
     de: iso(de), ate: iso(ate), expedientes: shifts.length, motoboys: lista, taxasManuais,
+    porDia: shifts.map((sh) => ({ data: iso(sh.businessDate), totalCents: porDiaMap.get(sh.id) ?? 0 })).sort((a, b) => a.data.localeCompare(b.data)),
     totais: {
       sitePropriaCents: soma((l) => l.sitePropriaCents), cartaoCents: soma((l) => l.cartaoCents), taxasInternasCents: soma((l) => l.taxasInternasCents), taxasManuaisCents: soma((l) => l.taxasManuaisCents), taxasManuaisQtd: soma((l) => l.taxasManuaisQtd),
       reentregaCents: soma((l) => l.reentregaCents), retornoCents: soma((l) => l.retornoCents), extrasCents: soma((l) => l.extrasCents), totalCents: soma((l) => l.totalCents),

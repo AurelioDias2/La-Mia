@@ -1,0 +1,71 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireDelivery } from "@/lib/session";
+import { naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
+import { dataDoExpediente } from "@/lib/delivery-date";
+import { analisarErros, analisarPeriodo } from "@/lib/delivery-analises";
+import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
+import { resumoGeral } from "@/lib/delivery-fechamento";
+import { periodoDoCiclo, resumoPagamentos, type Ciclo } from "@/lib/delivery-pagamentos";
+import { docAnalisePeriodo, docFechamentoDia, docPagamentos, docRelatorioMotoboy } from "@/lib/exportacao-relatorios";
+import { paraExcel, paraPdf, paraTexto, type Documento } from "@/lib/exportacao";
+
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+const dia = (t: string | null) => (t && DATA.test(t) ? new Date(`${t}T00:00:00.000Z`) : null);
+const CICLOS: Ciclo[] = ["SEG_QUI", "SEX_DOM", "SEMANA", "PERSONALIZADO"];
+const erro = (status: number, message: string, error = "DADOS_INVALIDOS") => NextResponse.json({ error, message }, { status });
+
+/**
+ * Relatórios em MENSAGEM (WhatsApp), PDF ou EXCEL.
+ *   ?relatorio=motoboy|periodo|dia|pagamentos & formato=texto|pdf|xlsx
+ *   motoboy: motoboyId, de, ate · periodo: de, ate · dia: (hoje) · pagamentos: ciclo, ref | de, ate
+ * Todo mundo do Delivery: motoboy (sem pagamentos) e dia. Administração/Responsável: periodo, pagamentos e a parte de pagamentos do motoboy.
+ */
+export async function GET(req: Request) {
+  const { level, error } = await requireDelivery();
+  if (error) return naoAutorizado();
+  const gerente = level === "ADMIN" || level === "RESPONSAVEL";
+  const q = new URL(req.url).searchParams;
+  const relatorio = q.get("relatorio") ?? "";
+  const formato = q.get("formato") ?? "texto";
+  if (!["texto", "pdf", "xlsx"].includes(formato)) return erro(400, "Formato inválido.");
+
+  const hoje = dataDoExpediente();
+  const de = dia(q.get("de")) ?? hoje;
+  const ate = dia(q.get("ate")) ?? de;
+  if (ate < de || (ate.getTime() - de.getTime()) / 86400000 > 93) return erro(400, "Período inválido (máximo 93 dias).");
+
+  try {
+    let doc: Documento;
+    if (relatorio === "motoboy") {
+      const id = q.get("motoboyId");
+      if (!id) return erro(400, "Escolha o motoboy.");
+      doc = docRelatorioMotoboy(await relatorioMotoboy(prisma, { motoboyId: id, de, ate, comPagamentos: gerente }));
+    } else if (relatorio === "periodo") {
+      if (!gerente) return erro(403, "Esse relatório é da Administração e do responsável pelo setor.", "ACESSO_NAO_AUTORIZADO");
+      const [a, e] = await Promise.all([analisarPeriodo(prisma, de, ate), analisarErros(prisma, de, ate)]);
+      doc = docAnalisePeriodo(a, e);
+    } else if (relatorio === "dia") {
+      const shift = await prisma.deliveryShift.findUnique({ where: { businessDate: hoje } });
+      if (!shift) return erro(409, "Não há expediente hoje.", "SEM_EXPEDIENTE");
+      doc = docFechamentoDia(await resumoGeral(prisma, shift.id), hoje.toISOString().slice(0, 10));
+    } else if (relatorio === "pagamentos") {
+      if (!gerente) return erro(403, "Esse relatório é da Administração e do responsável pelo setor.", "ACESSO_NAO_AUTORIZADO");
+      const ciclo = CICLOS.includes(q.get("ciclo") as Ciclo) ? (q.get("ciclo") as Ciclo) : "SEMANA";
+      const { de: ini, ate: fim } = periodoDoCiclo(ciclo, dia(q.get("ref")) ?? hoje, dia(q.get("de")) && dia(q.get("ate")) ? { de: dia(q.get("de"))!, ate: dia(q.get("ate"))! } : undefined);
+      doc = docPagamentos(await resumoPagamentos(prisma, ini, fim));
+    } else {
+      return erro(400, "Relatório inválido.");
+    }
+
+    if (formato === "texto") return NextResponse.json({ texto: paraTexto(doc), titulo: doc.titulo });
+    if (formato === "pdf") {
+      return new NextResponse(Buffer.from(await paraPdf(doc)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.pdf"`, "Cache-Control": "private, no-store" } });
+    }
+    return new NextResponse(new Uint8Array(await paraExcel(doc)), {
+      headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.xlsx"`, "Cache-Control": "private, no-store" },
+    });
+  } catch (e) {
+    return tratarErroDelivery(e);
+  }
+}

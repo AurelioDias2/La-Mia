@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
+import { ExportarBotoes } from "@/components/ExportarBotoes";
 
 type Linha = {
   motoboyId: string; nome: string; ganhoCents: number; pagoCents: number; adiantadoCents: number; saldoCents: number;
@@ -107,6 +108,8 @@ export default function PagamentosPage() {
         )}
         {msg ? <p className="text-sm text-vinho-500">{msg}</p> : <p className="text-sm font-semibold text-carvao-900">Período: {br(dados.de)} a {br(dados.ate)}</p>}
       </div>
+
+      <ExportarBotoes params={{ relatorio: "pagamentos", ciclo, ref, ...(ciclo === "PERSONALIZADO" ? { de, ate } : {}) }} rotulo="Enviar / baixar o resumo desse período" />
 
       {dados.motoboys.map((m) => (
         <div key={m.motoboyId} className="card space-y-2">

@@ -1,0 +1,183 @@
+// Monta os Documentos (mensagem / PDF / Excel) a partir dos dados que as telas já mostram.
+import type { Documento, Secao } from "@/lib/exportacao";
+import type { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
+import type { analisarPeriodo, analisarErros } from "@/lib/delivery-analises";
+import type { resumoGeral } from "@/lib/delivery-fechamento";
+import type { resumoPagamentos } from "@/lib/delivery-pagamentos";
+import { TIPOS_ERRO } from "@/lib/delivery-labels";
+import { slugArquivo } from "@/lib/exportacao";
+
+const br = (iso: string) => iso.split("-").reverse().join("/");
+const periodo = (de: string, ate: string) => (de === ate ? br(de) : `${br(de)} a ${br(ate)}`);
+const hora = (d: Date | string) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+const origem = (o: string) => (o === "IFOOD" ? "iFood" : o === "SITE_PROPRIO" ? "Site próprio" : "Manual");
+
+type Rel = Awaited<ReturnType<typeof relatorioMotoboy>>;
+type Analise = Awaited<ReturnType<typeof analisarPeriodo>>;
+type Erros = Awaited<ReturnType<typeof analisarErros>>;
+type Geral = Awaited<ReturnType<typeof resumoGeral>>;
+type Pagamentos = Awaited<ReturnType<typeof resumoPagamentos>>;
+
+/** Tudo que um motoboy fez no período — pra conferir com ele e pagar. */
+export function docRelatorioMotoboy(r: Rel): Documento {
+  const t = r.totais;
+  const secoes: Secao[] = [];
+  const resumo: Extract<Secao, { tipo: "linhas" }> = {
+    tipo: "linhas", titulo: "Resumo",
+    linhas: [
+      { rotulo: "Entregas lançadas", valor: t.entregas },
+      { rotulo: "iFood", valor: { c: t.ifoodCents } },
+      { rotulo: "Entregas manuais", valor: { c: t.manualCents } },
+      { rotulo: `Site próprio (${t.siteQtd} entregas)`, valor: { c: t.siteCents } },
+      { rotulo: "Reentregas + retornos", valor: { c: t.reentregaCents + t.retornoCents } },
+      { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
+      { rotulo: "TOTAL que o motoboy fez", valor: { c: t.totalCents }, destaque: true },
+      { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
+    ],
+  };
+  if (t.diasComDivergencia > 0) resumo.linhas.push({ rotulo: `Divergência no valor informado (${t.diasComDivergencia} dia(s))`, valor: { c: t.divergenciaCents } });
+  if (r.pagoCents !== null) resumo.linhas.push({ rotulo: "Já pago/adiantado no período", valor: { c: r.pagoCents } });
+  secoes.push(resumo);
+
+  if (r.dias.length > 1) secoes.push({ tipo: "barras", titulo: "Total por dia", barras: r.dias.map((d) => ({ rotulo: br(d.data), centavos: d.totalDiaCents })) });
+
+  const entregas: (string | number | { c: number } | null)[][] = [];
+  for (const d of r.dias) {
+    for (const rota of d.rotas) {
+      for (const p of rota.pedidos) entregas.push([br(d.data), hora(p.hora), `Rota ${rota.numero}`, `${origem(p.origem)}${p.numero ? ` #${p.numero}` : ""}`, p.cliente ?? "", p.bairro ?? "", p.status === "CANCELADO" ? "cancelada" : p.jaNoSite ? "já no site" : { c: p.lojaCents ?? 0 }]);
+    }
+    for (const p of d.soltos) entregas.push([br(d.data), hora(p.hora), "—", `${origem(p.origem)}${p.numero ? ` #${p.numero}` : ""}`, p.cliente ?? "", p.bairro ?? "", p.status === "CANCELADO" ? "cancelada" : p.jaNoSite ? "já no site" : { c: p.lojaCents ?? 0 }]);
+  }
+  secoes.push({
+    tipo: "tabela", titulo: "Entregas lançadas",
+    colunas: [{ titulo: "Dia", peso: 1.1 }, { titulo: "Hora", peso: 0.8 }, { titulo: "Rota", peso: 0.9 }, { titulo: "Pedido", peso: 1.8 }, { titulo: "Cliente", peso: 2 }, { titulo: "Bairro", peso: 2 }, { titulo: "Valor", peso: 1.1, dinheiro: true }],
+    linhas: entregas,
+  });
+
+  const extras: (string | number | { c: number } | null)[][] = [];
+  for (const d of r.dias) {
+    for (const x of d.reentregas) extras.push([br(d.data), x.papel === "reenvio" ? "Reenvio" : "Retorno", `${x.numero ? `#${x.numero} ` : ""}${x.cliente ?? ""}`.trim(), { c: x.taxaCents }]);
+    for (const x of d.retornos) extras.push([br(d.data), "Retorno", `${x.numero ? `#${x.numero} ` : ""}${x.motivo}`.trim(), { c: x.valorCents }]);
+    for (const x of d.extras) extras.push([br(d.data), "Taxa extra", `${x.pedido ? `${x.pedido} · ` : ""}${x.motivo}`, { c: x.valorCents }]);
+  }
+  if (extras.length > 0) secoes.push({ tipo: "tabela", titulo: "Reenvios, retornos e taxas extras", colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Tipo", peso: 1.2 }, { titulo: "Detalhe", peso: 4 }, { titulo: "Valor", peso: 1.2, dinheiro: true }], linhas: extras });
+
+  const fech = r.dias.filter((d) => d.fechamento);
+  if (fech.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: "Fechamentos do dia",
+      colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Site", peso: 0.7 }, { titulo: "Site (R$)", peso: 1.2, dinheiro: true }, { titulo: "Cartão", peso: 1.2, dinheiro: true }, { titulo: "Sistema", peso: 1.2, dinheiro: true }, { titulo: "Informou", peso: 1.2, dinheiro: true }, { titulo: "Diferença", peso: 1.2, dinheiro: true }, { titulo: "Motivo", peso: 2.4 }],
+      linhas: fech.map((d) => [br(d.data), d.fechamento!.siteCount, { c: d.fechamento!.siteCents }, { c: d.fechamento!.cartaoCents }, { c: d.totalDiaCents }, { c: d.fechamento!.informadoCents }, { c: d.fechamento!.divergenciaCents }, d.fechamento!.motivo ?? ""]),
+    });
+  }
+  const semFech = r.dias.filter((d) => d.semFechamento).map((d) => br(d.data));
+  if (semFech.length > 0) secoes.push({ tipo: "texto", titulo: "Atenção", paragrafos: [`Dias sem o fechamento do motoboy (site próprio e extrato ainda não entraram na conta): ${semFech.join(", ")}.`] });
+
+  if (r.pagamentos && r.pagamentos.length > 0) {
+    secoes.push({ tipo: "tabela", titulo: "Pagamentos no período", colunas: [{ titulo: "Tipo", peso: 1.4 }, { titulo: "Forma", peso: 1 }, { titulo: "Período", peso: 2 }, { titulo: "Situação", peso: 1 }, { titulo: "Valor", peso: 1.2, dinheiro: true }],
+      linhas: r.pagamentos.map((p) => [p.tipo === "PAGAMENTO" ? "Pagamento" : "Adiantamento", p.forma === "PIX" ? "Pix" : "Dinheiro", periodo(p.de, p.ate), p.status === "ESTORNADO" ? "estornado" : "ok", { c: p.valorCents }]) });
+  }
+  return { titulo: `Relatório do motoboy: ${r.motoboy.nome}`, subtitulo: `Período: ${periodo(r.de, r.ate)}`, secoes, nomeArquivo: `relatorio-${slugArquivo(r.motoboy.nome)}-${r.de}${r.de === r.ate ? "" : `-a-${r.ate}`}` };
+}
+
+/** Todos os motoboys no período + pedidos errados e prejuízo. */
+export function docAnalisePeriodo(a: Analise, e: Erros): Documento {
+  const t = a.totais;
+  const secoes: Secao[] = [
+    {
+      tipo: "linhas", titulo: "Total do período — todos os motoboys",
+      linhas: [
+        { rotulo: "Entregas do site próprio (fechamentos)", valor: { c: t.sitePropriaCents } },
+        { rotulo: "Taxas das entregas (valor da loja)", valor: { c: t.taxasInternasCents } },
+        { rotulo: "Reentregas", valor: { c: t.reentregaCents } },
+        { rotulo: "Retornos", valor: { c: t.retornoCents } },
+        { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
+        { rotulo: "TOTAL pros motoboys", valor: { c: t.totalCents }, destaque: true },
+        { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
+        { rotulo: `Taxas digitadas na mão (${t.taxasManuaisQtd})`, valor: { c: t.taxasManuaisCents } },
+      ],
+    },
+  ];
+  if (a.motoboys.length > 0) secoes.push({ tipo: "barras", titulo: "Total por motoboy", barras: a.motoboys.map((m) => ({ rotulo: m.nome, centavos: m.totalCents })) });
+  if (a.porDia.length > 1) secoes.push({ tipo: "barras", titulo: "Total por dia", barras: a.porDia.map((d) => ({ rotulo: br(d.data), centavos: d.totalCents })) });
+  secoes.push({
+    tipo: "tabela", titulo: "Por motoboy",
+    colunas: [{ titulo: "Motoboy", peso: 2 }, { titulo: "Dias", peso: 0.6 }, { titulo: "iFood", peso: 0.7 }, { titulo: "Manuais", peso: 0.8 }, { titulo: "Site", peso: 1.1, dinheiro: true }, { titulo: "Taxas", peso: 1.1, dinheiro: true }, { titulo: "Reent.+ret.", peso: 1.2, dinheiro: true }, { titulo: "Extras", peso: 1, dinheiro: true }, { titulo: "TOTAL", peso: 1.2, dinheiro: true }],
+    linhas: a.motoboys.map((m) => [m.nome, m.dias, m.ifood, m.manuais, { c: m.sitePropriaCents }, { c: m.taxasInternasCents }, { c: m.reentregaCents + m.retornoCents }, { c: m.extrasCents }, { c: m.totalCents }]),
+  });
+
+  secoes.push({
+    tipo: "linhas", titulo: "Pedidos errados e prejuízo",
+    linhas: [
+      { rotulo: `Ocorrências (de ${e.totais.entregasNoPeriodo} entregas)`, valor: e.totais.qtd },
+      { rotulo: "Cookies afetados (preço da comanda)", valor: { c: e.totais.produtosCents } },
+      { rotulo: "Taxas de reentrega", valor: { c: e.totais.reentregaCents } },
+      { rotulo: "Retornos", valor: { c: e.totais.retornoCents } },
+      { rotulo: "Outras despesas", valor: { c: e.totais.outrasCents } },
+      { rotulo: "PREJUÍZO com erros", valor: { c: e.totais.prejuizoCents }, destaque: true },
+    ],
+  });
+  if (e.insights.length > 0) secoes.push({ tipo: "texto", titulo: "O que o sistema percebeu", paragrafos: e.insights });
+  if (e.porTipo.length > 0) secoes.push({ tipo: "barras", titulo: "Prejuízo por tipo de erro", barras: e.porTipo.map((g) => ({ rotulo: (TIPOS_ERRO as Record<string, string>)[g.chave] ?? g.chave, centavos: g.prejuizoCents })) });
+  if (e.lista.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: "Notas dos pedidos errados",
+      colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Pedido", peso: 1 }, { titulo: "Erro", peso: 2 }, { titulo: "Reenvio por", peso: 1.3 }, { titulo: "Cookies", peso: 1.1, dinheiro: true }, { titulo: "Taxa", peso: 1, dinheiro: true }, { titulo: "Prejuízo", peso: 1.2, dinheiro: true }],
+      linhas: e.lista.map((x) => [br(x.data), x.numero ?? "", (TIPOS_ERRO as Record<string, string>)[x.tipoErro] ?? x.tipoErro, x.motoboyReenvio, { c: x.produtosCents }, { c: x.reentregaCents }, { c: x.prejuizoCents }]),
+    });
+  }
+  if (a.taxasManuais.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: "Taxas digitadas na mão (para avaliar)",
+      colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Motoboy", peso: 1.5 }, { titulo: "Bairro", peso: 2 }, { titulo: "Pedido", peso: 1 }, { titulo: "Valor", peso: 1, dinheiro: true }, { titulo: "Tabela", peso: 1, dinheiro: true }],
+      linhas: a.taxasManuais.map((x) => [br(x.data), x.motoboyNome, x.bairro ?? "", x.numero ?? "", { c: x.valorCents ?? 0 }, x.tabelaCents != null ? { c: x.tabelaCents } : "—"]),
+    });
+  }
+  return { titulo: "Análise dos motoboys", subtitulo: `Período: ${periodo(a.de, a.ate)} · ${a.expedientes} expediente(s)`, secoes, nomeArquivo: `analise-motoboys-${a.de}${a.de === a.ate ? "" : `-a-${a.ate}`}` };
+}
+
+/** Fechamento do dia (hoje): quem fechou, valores, caixa e pendências. */
+export function docFechamentoDia(g: Geral, dataISO: string): Documento {
+  const secoes: Secao[] = [
+    {
+      tipo: "linhas", titulo: "Resumo do dia",
+      linhas: [
+        { rotulo: "Total calculado (motoboys fechados)", valor: { c: g.totais.calculadoCents }, destaque: true },
+        { rotulo: "Informado pelos motoboys", valor: { c: g.totais.informadoCents } },
+        { rotulo: "Divergência total", valor: { c: g.totais.divergenciaCents } },
+        { rotulo: "Passado no cartão (extratos)", valor: { c: g.totais.cartaoCents } },
+        { rotulo: "Dinheiro entregue no fechamento", valor: { c: g.totais.dinheiroEntregueCents } },
+        { rotulo: "Caixa esperado", valor: { c: g.caixa.esperadoCents } },
+        { rotulo: "Caixa", valor: g.caixa.fechado ? `Fechado${g.caixa.divergenciaCents ? ` (divergência ${g.caixa.divergenciaCents / 100})` : ""}` : "Aberto" },
+        { rotulo: "Saídas que não são troco", valor: `${g.saidasExcepcionais.qtd}` },
+      ],
+    },
+    {
+      tipo: "tabela", titulo: "Motoboys",
+      colunas: [{ titulo: "Motoboy", peso: 2 }, { titulo: "Situação", peso: 1.2 }, { titulo: "Sistema", peso: 1.2, dinheiro: true }, { titulo: "Informou", peso: 1.2, dinheiro: true }, { titulo: "Diferença", peso: 1.2, dinheiro: true }, { titulo: "Site", peso: 1.1, dinheiro: true }, { titulo: "Cartão", peso: 1.1, dinheiro: true }],
+      linhas: g.motoboys.map((m) => [m.nome, m.fechamento ? "fechado" : "em aberto", { c: m.fechamento?.calculatedCents ?? 0 }, { c: m.fechamento?.reportedCents ?? 0 }, { c: m.fechamento?.divergenceCents ?? 0 }, { c: m.fechamento?.siteFeesCents ?? 0 }, { c: m.fechamento?.cardTotalCents ?? 0 }]),
+    },
+  ];
+  const pend: string[] = [...g.encerramento.pendencias];
+  if (g.pendencias.pedidos + g.pendencias.ocorrencias > 0) pend.push(`${g.pendencias.pedidos} entrega(s) e ${g.pendencias.ocorrencias} ocorrência(s) aguardando conferência da Administração.`);
+  if (pend.length > 0) secoes.push({ tipo: "texto", titulo: "Pendências", paragrafos: pend });
+  return { titulo: "Fechamento do dia", subtitulo: `Dia ${br(dataISO)}`, secoes, nomeArquivo: `fechamento-${dataISO}` };
+}
+
+/** Quanto cada motoboy tem a receber no ciclo. */
+export function docPagamentos(p: Pagamentos): Documento {
+  const total = p.motoboys.reduce((a, m) => a + m.saldoCents, 0);
+  return {
+    titulo: "Pagamentos dos motoboys", subtitulo: `Período: ${periodo(p.de, p.ate)}`, nomeArquivo: `pagamentos-${p.de}-a-${p.ate}`,
+    secoes: [
+      { tipo: "linhas", titulo: "Resumo", linhas: [{ rotulo: "Ganho total no período", valor: { c: p.motoboys.reduce((a, m) => a + m.ganhoCents, 0) } }, { rotulo: "Já pago", valor: { c: p.motoboys.reduce((a, m) => a + m.pagoCents, 0) } }, { rotulo: "Adiantado", valor: { c: p.motoboys.reduce((a, m) => a + m.adiantadoCents, 0) } }, { rotulo: "A PAGAR (saldo)", valor: { c: total }, destaque: true }] },
+      { tipo: "barras", titulo: "Saldo a pagar por motoboy", barras: p.motoboys.filter((m) => m.saldoCents !== 0).map((m) => ({ rotulo: m.nome, centavos: m.saldoCents })) },
+      {
+        tipo: "tabela", titulo: "Por motoboy",
+        colunas: [{ titulo: "Motoboy", peso: 2 }, { titulo: "Situação", peso: 1.2 }, { titulo: "Ganho", peso: 1.2, dinheiro: true }, { titulo: "Pago", peso: 1.2, dinheiro: true }, { titulo: "Adiantado", peso: 1.2, dinheiro: true }, { titulo: "Saldo", peso: 1.2, dinheiro: true }],
+        linhas: p.motoboys.map((m) => [m.nome, m.ganhoCents === 0 && m.pagoCents + m.adiantadoCents === 0 ? "sem entregas" : m.situacao === "PAGO" ? "pago" : m.situacao === "PARCIAL" ? "parcial" : "a pagar", { c: m.ganhoCents }, { c: m.pagoCents }, { c: m.adiantadoCents }, { c: m.saldoCents }]),
+      },
+    ],
+  };
+}
+

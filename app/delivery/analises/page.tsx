@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { TIPOS_ERRO, ORIGENS_PEDIDO, ROTULO_RESPONSABILIDADE } from "@/lib/delivery-labels";
 import { formatBRL } from "@/lib/money";
+import { ExportarBotoes } from "@/components/ExportarBotoes";
+import { GraficoBarras } from "@/components/GraficoBarras";
 
 type Linha = {
   motoboyId: string; nome: string; dias: number; ifood: number; manuais: number; sitePropriaCents: number; sitePropriaQtd: number; cartaoCents: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number;
@@ -25,6 +27,7 @@ type Erros = {
 };
 type Dados = {
   erros: Erros;
+  porDia: { data: string; totalCents: number }[];
   de: string; ate: string; expedientes: number; motoboys: Linha[]; taxasManuais: Manual[];
   totais: { sitePropriaCents: number; cartaoCents: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number; reentregaCents: number; retornoCents: number; extrasCents: number; totalCents: number; diferencaIfoodCents: number };
 };
@@ -102,6 +105,17 @@ export default function AnalisesPage() {
       {dados && (
         <>
           <p className="text-xs text-carvao-500">{dataBR(dados.de)} a {dataBR(dados.ate)} · {dados.expedientes} expediente{dados.expedientes === 1 ? "" : "s"}</p>
+
+          <ExportarBotoes params={{ relatorio: "periodo", de: dados.de, ate: dados.ate }} />
+
+          <details className="card" open>
+            <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-carvao-500">Gráficos</summary>
+            <div className="mt-3 space-y-4">
+              <GraficoBarras titulo="Total por motoboy" barras={dados.motoboys.map((m) => ({ rotulo: m.nome, centavos: m.totalCents }))} />
+              {dados.porDia.length > 1 && <GraficoBarras titulo="Total por dia" barras={dados.porDia.map((d) => ({ rotulo: dataBR(d.data), centavos: d.totalCents }))} />}
+              {dados.erros.porTipo.length > 0 && <GraficoBarras titulo="Prejuízo por tipo de erro" barras={dados.erros.porTipo.map((g) => ({ rotulo: (TIPOS_ERRO as Record<string, string>)[g.chave] ?? g.chave, centavos: g.prejuizoCents }))} />}
+            </div>
+          </details>
 
           <div className="card">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Total do período — todos os motoboys</p>

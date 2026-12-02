@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
+import { ExportarBotoes } from "@/components/ExportarBotoes";
 
 type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; pendenciasQtd: number };
 type Fechamento = {
@@ -134,6 +135,8 @@ export default function FechamentoPage() {
         {r.faltamFechar.length > 0 && <p className="text-xs text-carvao-700">Falta fechar: {r.faltamFechar.join(", ")}.</p>}
         {r.faltamFechar.length === 0 && r.motoboys.length > 0 && <p className="text-xs font-semibold text-oliva-500">Todos os motoboys do dia foram fechados.</p>}
       </div>
+
+      <ExportarBotoes params={{ relatorio: "dia" }} rotulo="Enviar / baixar o fechamento do dia" />
 
       {r.motoboys.length === 0 && <p className="text-sm text-carvao-500">Nenhum motoboy no expediente de hoje.</p>}
 

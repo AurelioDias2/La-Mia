@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
+import { ExportarBotoes } from "@/components/ExportarBotoes";
+import { GraficoBarras } from "@/components/GraficoBarras";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null; active: boolean };
 type Pedido = { id: string; hora: string; origem: "IFOOD" | "MANUAL"; numero: string | null; cliente: string | null; bairro: string | null; ifoodCents: number | null; lojaCents: number | null; provisoria: boolean; jaNoSite: boolean; status: "ATIVO" | "CANCELADO"; conferencia: string; motivos: string[]; evidenceId: string };
@@ -125,6 +127,11 @@ export default function RelatorioMotoboyPage() {
               <p className="flex justify-between text-xs text-carvao-700"><span>Já pago/adiantado (período)</span><span>{formatBRL(rel.pagoCents)}</span></p>
             )}
           </div>
+
+          <ExportarBotoes params={{ relatorio: "motoboy", motoboyId: rel.motoboy.id, de: rel.de, ate: rel.ate }} />
+          {rel.dias.length > 1 && (
+            <div className="card"><GraficoBarras titulo="Total por dia" barras={rel.dias.map((d) => ({ rotulo: br(d.data), centavos: d.totalDiaCents }))} /></div>
+          )}
 
           {rel.dias.length === 0 && <p className="text-sm text-carvao-500">Nenhuma atividade desse motoboy no período.</p>}
           {rel.dias.map((d) => (
