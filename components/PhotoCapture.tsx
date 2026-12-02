@@ -39,6 +39,13 @@ export function PhotoCapture({
 
   async function escolher(file: File | undefined) {
     if (!file) return;
+    // Anti-fraude: onde a regra é "foto tirada na hora", recusa arquivo antigo (de galeria/outro dia).
+    if (!galeria && file.lastModified > 946684800000 && Date.now() - file.lastModified > 10 * 60 * 1000) {
+      setEstado("erro");
+      setMsg("Essa foto não foi tirada agora (é um arquivo antigo da galeria). Tire uma foto nova com a câmera.");
+      onChange(null);
+      return;
+    }
     setEstado("enviando");
     setMsg(null);
     onChange(null);
