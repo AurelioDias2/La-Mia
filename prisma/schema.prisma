@@ -100,6 +100,10 @@ model User {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
+  // Acesso ao módulo Delivery (nulo = sem acesso). O Diretor/Admin
+  // (role DIRETOR_ADMIN) sempre tem acesso a tudo, independente disso.
+  deliveryAccess ModuleAccessLevel?
+
   employee Employee?
 
   @@map("users")
@@ -110,18 +114,18 @@ model User {
 // ---------------------------------------------------------------------------
 
 model Employee {
-  id        String     @id @default(cuid())
-  userId    String     @unique
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  fullName  String
-  whatsapp  String
-  status    UserStatus @default(PENDENTE) // PENDENTE -> ATIVO (seção 6/7) ou -> INATIVO (seção 32)
+  fullName String
+  whatsapp String
+  status   UserStatus @default(PENDENTE) // PENDENTE -> ATIVO (seção 6/7) ou -> INATIVO (seção 32)
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  approvedAt DateTime?
-  approvedById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  approvedAt    DateTime?
+  approvedById  String?
   deactivatedAt DateTime?
 
   // Dia da semana fixo de folga (0=domingo...6=sábado), só pra quem não tem
@@ -143,9 +147,9 @@ model Employee {
 // ---------------------------------------------------------------------------
 
 model JobFunction {
-  id        String   @id @default(cuid())
-  name      String   @unique // ex: "Forno/Assamento"
-  active    Boolean  @default(true)
+  id     String  @id @default(cuid())
+  name   String  @unique // ex: "Forno/Assamento"
+  active Boolean @default(true)
 
   // Agrupa várias funções sob o mesmo setor pra Direção conseguir separar o
   // calendário por setor (ex: Forno/Assamento, Ensacamento e Montagem de
@@ -208,11 +212,11 @@ model EmployeeFunction {
 // ---------------------------------------------------------------------------
 
 model LeaveRequest {
-  id            String              @id @default(cuid())
+  id            String      @id @default(cuid())
   employeeId    String
-  employee      Employee            @relation(fields: [employeeId], references: [id])
+  employee      Employee    @relation(fields: [employeeId], references: [id])
   jobFunctionId String
-  jobFunction   JobFunction         @relation(fields: [jobFunctionId], references: [id])
+  jobFunction   JobFunction @relation(fields: [jobFunctionId], references: [id])
 
   type   LeaveType
   date   DateTime // apenas a data (meia-noite UTC), sem componente de hora
@@ -220,12 +224,12 @@ model LeaveRequest {
 
   // Vincula a solicitação à transação de crédito reservada (COMPENSATORIA/EXTRA).
   // Nulo para DOMINGO_MES, que não usa saldo de crédito.
-  creditTransactionId String? @unique
+  creditTransactionId String?                 @unique
   creditTransaction   LeaveCreditTransaction? @relation(fields: [creditTransactionId], references: [id])
 
-  requestedAt DateTime  @default(now())
-  decidedAt   DateTime?
-  decidedById String? // id do usuário Diretor que aprovou/recusou
+  requestedAt       DateTime  @default(now())
+  decidedAt         DateTime?
+  decidedById       String? // id do usuário Diretor que aprovou/recusou
   cancelRequestedAt DateTime?
   cancelDecidedAt   DateTime?
 
@@ -239,17 +243,17 @@ model LeaveRequest {
 // ---------------------------------------------------------------------------
 
 model LeaveCreditTransaction {
-  id         String                 @id @default(cuid())
+  id         String   @id @default(cuid())
   employeeId String
-  employee   Employee               @relation(fields: [employeeId], references: [id])
+  employee   Employee @relation(fields: [employeeId], references: [id])
 
   creditType CreditType
   kind       CreditTransactionKind
   amount     Int // positivo = crédito/estorno; negativo = reserva/consumo
 
-  reason      String?
-  originDate  DateTime? // "data que originou o crédito" (seção 19)
-  note        String?
+  reason     String?
+  originDate DateTime? // "data que originou o crédito" (seção 19)
+  note       String?
 
   // Preenchido quando `kind = CORRECAO`: referencia a transação corrigida.
   correctsTransactionId String?
@@ -287,12 +291,12 @@ model Holiday {
 // ---------------------------------------------------------------------------
 
 model BlockedDate {
-  id        String   @id @default(cuid())
-  date      DateTime @unique
-  reason    String
+  id          String    @id @default(cuid())
+  date        DateTime  @unique
+  reason      String
   createdById String
-  createdAt DateTime @default(now())
-  removedAt DateTime?
+  createdAt   DateTime  @default(now())
+  removedAt   DateTime?
 
   @@map("blocked_dates")
 }
@@ -302,13 +306,13 @@ model BlockedDate {
 // ---------------------------------------------------------------------------
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  actorId   String?  // usuário que executou a ação (nulo = sistema)
-  action    String   // ex: "CREDIT_GRANTED", "LEAVE_APPROVED", "EMPLOYEE_DEACTIVATED"
-  targetType String  // ex: "Employee", "LeaveRequest"
-  targetId  String
-  metadata  Json?    // detalhes estruturados (antes/depois, motivo, etc.)
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  actorId    String? // usuário que executou a ação (nulo = sistema)
+  action     String // ex: "CREDIT_GRANTED", "LEAVE_APPROVED", "EMPLOYEE_DEACTIVATED"
+  targetType String // ex: "Employee", "LeaveRequest"
+  targetId   String
+  metadata   Json? // detalhes estruturados (antes/depois, motivo, etc.)
+  createdAt  DateTime @default(now())
 
   @@index([targetType, targetId])
   @@index([createdAt])
@@ -320,9 +324,9 @@ model AuditLog {
 // ---------------------------------------------------------------------------
 
 model Settings {
-  id                        Int     @id @default(1)
-  requestsRequireApproval   Boolean @default(true)
-  pendingRequestHoldsSlot   Boolean @default(true)
+  id                      Int     @id @default(1)
+  requestsRequireApproval Boolean @default(true)
+  pendingRequestHoldsSlot Boolean @default(true)
 
   // Se false, ninguém escolhe o próprio dia de compensatória — só a
   // Direção decide (manualmente ou pelo sorteio). Não afeta domingo do mês
@@ -340,4 +344,138 @@ model SectorClosedWeekday {
   updatedAt     DateTime @updatedAt
 
   @@map("sector_closed_weekday")
+}
+
+// ---------------------------------------------------------------------------
+// MÓDULO DELIVERY — valores em centavos (Int), nunca Float.
+// ---------------------------------------------------------------------------
+
+enum ModuleAccessLevel {
+  OPERACIONAL // faz a rotina do dia
+  RESPONSAVEL // + fechamentos, pagamentos e relatórios do setor
+}
+
+enum PixKeyType {
+  CPF
+  CNPJ
+  TELEFONE
+  EMAIL
+  ALEATORIA
+}
+
+enum MotoboyModality {
+  FIXO
+  EXTRA
+}
+
+enum ShiftStatus {
+  ABERTO
+  PENDENTE // fechado com documentação faltando
+  FECHADO
+}
+
+model Motoboy {
+  id       String          @id @default(cuid())
+  fullName String
+  nickname String? // apelido usado na loja
+  phone    String?
+  modality MotoboyModality @default(FIXO)
+  active   Boolean         @default(true) // inativar em vez de excluir (histórico financeiro)
+  notes    String?
+
+  pixKeyType       PixKeyType?
+  pixKey           String?
+  pixHolderName    String?
+  // Mudou chave Pix/titular depois do cadastro: a Administração precisa
+  // aprovar antes de qualquer pagamento pra essa chave.
+  pixPendingReview Boolean     @default(false)
+
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shifts DeliveryShiftMotoboy[]
+
+  @@map("motoboys")
+}
+
+model Neighborhood {
+  id               String   @id @default(cuid())
+  name             String   @unique
+  aliases          String[] // variações de escrita ("P. do Farol")
+  internalFeeCents Int // taxa interna paga ao motoboy (independe da taxa do iFood)
+  active           Boolean  @default(true)
+  updatedById      String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  history NeighborhoodFeeHistory[]
+
+  @@map("neighborhoods")
+}
+
+// Cada alteração de taxa gera uma linha — entregas antigas guardam a taxa
+// que valia na hora do lançamento, então nunca recalculam por aqui.
+model NeighborhoodFeeHistory {
+  id             String       @id @default(cuid())
+  neighborhoodId String
+  neighborhood   Neighborhood @relation(fields: [neighborhoodId], references: [id], onDelete: Cascade)
+  feeCents       Int
+  changedById    String
+  changedAt      DateTime     @default(now())
+
+  @@index([neighborhoodId, changedAt])
+  @@map("neighborhood_fee_history")
+}
+
+// Fotos/comprovantes. Guardadas no banco (privadas, só servidas por rota
+// autenticada) atrás de lib/storage.ts — dá pra trocar por Vercel Blob/S3
+// depois sem mexer nas telas.
+model Evidence {
+  id             String   @id @default(cuid())
+  kind           String // ex: CAIXA_ABERTURA
+  mimeType       String
+  sizeBytes      Int
+  sha256         String
+  data           Bytes
+  uploadedById   String
+  createdAt      DateTime @default(now())
+  // Foto substituída por uma nova versão: a antiga continua guardada.
+  supersededById String?
+
+  openingShift DeliveryShift? @relation("ShiftOpeningEvidence")
+
+  @@index([kind, createdAt])
+  @@map("evidences")
+}
+
+model DeliveryShift {
+  id           String      @id @default(cuid())
+  businessDate DateTime    @unique // dia do expediente (meia-noite UTC da data local)
+  status       ShiftStatus @default(ABERTO)
+
+  openedById        String
+  openedAt          DateTime @default(now())
+  openingCashCents  Int
+  openingEvidenceId String   @unique
+  openingEvidence   Evidence @relation("ShiftOpeningEvidence", fields: [openingEvidenceId], references: [id])
+  openingNotes      String?
+
+  motoboys DeliveryShiftMotoboy[]
+
+  @@map("delivery_shifts")
+}
+
+model DeliveryShiftMotoboy {
+  id        String        @id @default(cuid())
+  shiftId   String
+  shift     DeliveryShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  motoboyId String
+  motoboy   Motoboy       @relation(fields: [motoboyId], references: [id])
+  addedById String
+  addedAt   DateTime      @default(now())
+  addedLate Boolean       @default(false) // entrou depois da abertura
+
+  @@unique([shiftId, motoboyId])
+  @@map("delivery_shift_motoboys")
 }

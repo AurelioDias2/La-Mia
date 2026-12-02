@@ -40,18 +40,18 @@ function LoginForm() {
       return;
     }
 
-    // O papel do usuário decide o destino (seção 3). O middleware garante
-    // isso de novo no servidor a cada navegação subsequente.
+    // /modulos decide pra onde ir: quem tem acesso a Folgas e Delivery escolhe;
+    // quem só tem Folgas segue direto. O servidor confere o acesso de novo a
+    // cada navegação (middleware + layouts + rotas da API).
     router.refresh();
-    const target = username === "Lamia" ? "/admin" : "/funcionario";
-    router.push(target);
+    router.push("/modulos");
   }
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-crosta-50 px-6 py-12">
       <div className="w-full max-w-sm">
         <div className="mb-10 text-center">
-          <p className="mb-1 font-display text-sm italic text-crosta-500">Gestão de Folgas</p>
+          <p className="mb-1 font-display text-sm italic text-crosta-500">Gestão Administrativa</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-vinho-500">
             La Mia
             <br />

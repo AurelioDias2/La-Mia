@@ -5,6 +5,11 @@ export const prisma = new PrismaClient();
 
 /** Limpa todas as tabelas entre testes, respeitando as FKs. */
 export async function resetDb() {
+  await prisma.deliveryShiftMotoboy.deleteMany();
+  await prisma.deliveryShift.deleteMany();
+  await prisma.evidence.deleteMany();
+  await prisma.motoboy.deleteMany();
+  await prisma.neighborhood.deleteMany(); // histórico de taxas cai junto (cascade)
   await prisma.auditLog.deleteMany();
   await prisma.leaveRequest.deleteMany();
   await prisma.leaveCreditTransaction.deleteMany();

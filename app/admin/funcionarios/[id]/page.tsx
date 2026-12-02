@@ -26,6 +26,7 @@ type Detail = {
   nextLeave: { date: string } | null;
   creditTransactions: CreditTransaction[];
   weeklyDayOff: number | null;
+  user?: { username: string; deliveryAccess: "OPERACIONAL" | "RESPONSAVEL" | null };
 };
 
 type JobFunction = { id: string; name: string };
@@ -86,6 +87,17 @@ export default function FichaFuncionarioPage({ params }: { params: { id: string 
     });
     setBusy(false);
     setEditingWeeklyDayOff(false);
+    load();
+  }
+
+  async function alterarAcessoDelivery(valor: string) {
+    setBusy(true);
+    await fetch(`/api/employees/${params.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ALTERAR_ACESSO_DELIVERY", level: valor === "" ? null : valor }),
+    });
+    setBusy(false);
     load();
   }
 
@@ -314,6 +326,20 @@ export default function FichaFuncionarioPage({ params }: { params: { id: string 
             </button>
           </div>
         )}
+        <div className="flex items-center gap-2 py-1">
+          <label className="text-carvao-500" htmlFor="acesso-delivery">Acesso ao Delivery:</label>
+          <select
+            id="acesso-delivery"
+            className="field-input w-auto py-1.5 text-sm"
+            disabled={busy}
+            value={detail.user?.deliveryAccess ?? ""}
+            onChange={(e) => alterarAcessoDelivery(e.target.value)}
+          >
+            <option value="">Sem acesso</option>
+            <option value="OPERACIONAL">Operacional (rotina do dia)</option>
+            <option value="RESPONSAVEL">Responsável pelo setor</option>
+          </select>
+        </div>
         {detail.nextLeave && (
           <p className="text-carvao-500">
             Próxima folga:{" "}

@@ -1,0 +1,50 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { requireDelivery } from "@/lib/session";
+import { SignOutButton } from "@/components/SignOutButton";
+
+const nav = [
+  { href: "/delivery", label: "Painel" },
+  { href: "/delivery/motoboys", label: "Motoboys" },
+  { href: "/delivery/bairros", label: "Bairros e taxas" },
+];
+
+export default async function DeliveryLayout({ children }: { children: React.ReactNode }) {
+  // Confere no banco a cada acesso: liberar/tirar o acesso vale na hora.
+  const { session, error } = await requireDelivery();
+  if (error) redirect("/modulos");
+
+  return (
+    <div className="min-h-screen bg-crosta-50">
+      <header className="border-b border-carvao-100 bg-white">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <p className="font-display text-xs italic text-crosta-500">La Mia Dolce Vita</p>
+            <h2 className="font-display text-lg font-semibold leading-tight text-vinho-500">Delivery</h2>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="hidden text-carvao-500 sm:inline">{session!.user.name}</span>
+            <Link href="/modulos" className="font-semibold text-vinho-500 hover:underline">
+              Trocar módulo
+            </Link>
+          </div>
+        </div>
+        <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
+          {nav.map((n) => (
+            <Link
+              key={n.href}
+              href={n.href}
+              className="whitespace-nowrap rounded-full border border-carvao-100 bg-white px-3 py-1 text-xs font-semibold text-carvao-700 hover:bg-crosta-100"
+            >
+              {n.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+      <main className="mx-auto max-w-3xl px-4 py-6">{children}</main>
+      <div className="mx-auto max-w-3xl px-4 pb-10">
+        <SignOutButton />
+      </div>
+    </div>
+  );
+}

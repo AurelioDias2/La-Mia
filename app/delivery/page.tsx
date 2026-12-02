@@ -1,0 +1,155 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { formatBRL } from "@/lib/money";
+
+type Motoboy = { id: string; fullName: string; nickname: string | null; modality: "FIXO" | "EXTRA"; active: boolean };
+type Shift = {
+  id: string;
+  openedAt: string;
+  openingCashCents: number;
+  openingEvidenceId: string;
+  openingNotes: string | null;
+  motoboys: { addedLate: boolean; motoboy: Motoboy }[];
+} | null;
+
+// Atalhos do painel: o que já existe fica ativo; o resto aparece como "em breve"
+// (vem nas próximas fases) pra não parecer que está quebrado.
+const EM_BREVE = [
+  "Registrar rota iFood", "Registrar entrega manual", "Registrar pedido errado", "Registrar reentrega",
+  "Registrar retorno de motoboy", "Registrar taxa extra", "Entrada de caixa", "Saída de caixa",
+  "Controle de maquininhas", "Fechar motoboy", "Fechar caixa", "Fechamento geral do expediente",
+  "Pagamentos dos motoboys", "Relatórios por período",
+];
+
+export default function DeliveryPainel() {
+  const [shift, setShift] = useState<Shift | undefined>(undefined);
+  const [todos, setTodos] = useState<Motoboy[]>([]);
+  const [novoId, setNovoId] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const [s, m] = await Promise.all([
+      fetch("/api/delivery/expediente").then((r) => r.json()),
+      fetch("/api/delivery/motoboys").then((r) => r.json()),
+    ]);
+    setShift(s);
+    setTodos(m);
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function adicionar() {
+    if (!shift || !novoId) return;
+    setBusy(true);
+    setErro(null);
+    const res = await fetch(`/api/delivery/expediente/${shift.id}/motoboys`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ motoboyId: novoId }),
+    });
+    setBusy(false);
+    if (!res.ok) setErro((await res.json().catch(() => null))?.message ?? "Não foi possível adicionar.");
+    else setNovoId("");
+    load();
+  }
+
+  if (shift === undefined) return <p className="text-carvao-500">Carregando…</p>;
+
+  const hoje = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", timeZone: "America/Sao_Paulo" });
+  const disponiveis = todos.filter((m) => m.active && !shift?.motoboys.some((x) => x.motoboy.id === m.id));
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-carvao-500 first-letter:uppercase">{hoje}</p>
+
+      {!shift ? (
+        <div className="card">
+          <p className="font-display text-lg font-semibold text-vinho-500">Expediente de hoje não foi aberto</p>
+          <p className="mb-3 text-sm text-carvao-500">Abra informando o dinheiro do caixa (com foto) e os motoboys do dia.</p>
+          <Link href="/delivery/expediente/abrir" className="btn-primary block text-center">
+            Abrir expediente
+          </Link>
+        </div>
+      ) : (
+        <>
+          <div className="card">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="font-display text-lg font-semibold text-vinho-500">Expediente aberto</p>
+              <span className="pill bg-oliva-50 text-oliva-500">Em andamento</span>
+            </div>
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div>
+                <p className="font-display text-lg font-semibold text-vinho-500">
+                  {new Date(shift.openedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}
+                </p>
+                <p className="text-xs text-carvao-500">Abertura</p>
+              </div>
+              <div>
+                <p className="font-display text-lg font-semibold text-vinho-500">{formatBRL(shift.openingCashCents)}</p>
+                <p className="text-xs text-carvao-500">Caixa inicial</p>
+              </div>
+              <div>
+                <p className="font-display text-lg font-semibold text-vinho-500">{shift.motoboys.length}</p>
+                <p className="text-xs text-carvao-500">Motoboys</p>
+              </div>
+            </div>
+            <a href={`/api/delivery/evidence/${shift.openingEvidenceId}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-xs font-semibold text-vinho-500 hover:underline">
+              Ver foto do caixa na abertura
+            </a>
+          </div>
+
+          <div className="card">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Motoboys em atividade</p>
+            {shift.motoboys.length === 0 && <p className="text-sm text-carvao-500">Nenhum motoboy no expediente ainda.</p>}
+            <ul className="space-y-1">
+              {shift.motoboys.map((x) => (
+                <li key={x.motoboy.id} className="flex items-center justify-between text-sm text-carvao-900">
+                  <span>{x.motoboy.nickname || x.motoboy.fullName}</span>
+                  <span className="text-xs text-carvao-500">
+                    {x.motoboy.modality === "EXTRA" ? "Extra" : "Fixo"}
+                    {x.addedLate && " · entrou depois"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex gap-2">
+              <select className="field-input py-1.5 text-sm" value={novoId} onChange={(e) => setNovoId(e.target.value)}>
+                <option value="">Acrescentar motoboy…</option>
+                {disponiveis.map((m) => (
+                  <option key={m.id} value={m.id}>{m.nickname || m.fullName}</option>
+                ))}
+              </select>
+              <button disabled={busy || !novoId} onClick={adicionar} className="btn-primary shrink-0 px-3 py-1.5 text-xs">
+                Adicionar
+              </button>
+            </div>
+            {erro && <p className="mt-2 text-sm text-vinho-500">{erro}</p>}
+          </div>
+        </>
+      )}
+
+      <div className="card">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Cadastros</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Link href="/delivery/motoboys" className="btn-secondary text-center text-sm">Motoboys</Link>
+          <Link href="/delivery/bairros" className="btn-secondary text-center text-sm">Bairros e taxas</Link>
+        </div>
+      </div>
+
+      <div className="card">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Em breve (próximas fases)</p>
+        <div className="grid grid-cols-2 gap-2">
+          {EM_BREVE.map((t) => (
+            <span key={t} className="rounded-card border border-dashed border-carvao-100 px-2 py-2 text-center text-[11px] text-carvao-300">
+              {t}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

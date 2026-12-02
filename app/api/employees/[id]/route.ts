@@ -16,7 +16,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     where: { id: params.id },
     include: {
       functions: { include: { jobFunction: true } },
-      user: { select: { username: true } },
+      user: { select: { username: true, deliveryAccess: true } },
     },
   });
   if (!employee) return NextResponse.json({ error: "Não encontrado." }, { status: 404 });
@@ -46,7 +46,8 @@ type Action =
   | { action: "ADICIONAR_FUNCAO_SECUNDARIA"; jobFunctionId: string }
   | { action: "REMOVER_FUNCAO_SECUNDARIA" }
   | { action: "ALTERAR_FOLGA_SEMANAL"; weeklyDayOff: number | null }
-  | { action: "REDEFINIR_SENHA" };
+  | { action: "REDEFINIR_SENHA" }
+  | { action: "ALTERAR_ACESSO_DELIVERY"; level: "OPERACIONAL" | "RESPONSAVEL" | null };
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const { session, error } = await requireDirector();
@@ -193,6 +194,21 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
           targetId: params.id,
         });
         return { tempPassword };
+      }
+      case "ALTERAR_ACESSO_DELIVERY": {
+        // Só a Administração libera/tira o acesso ao módulo Delivery.
+        if (body.level !== null && body.level !== "OPERACIONAL" && body.level !== "RESPONSAVEL") {
+          throw new Error("Nível de acesso inválido.");
+        }
+        await tx.user.update({ where: { id: employee.userId }, data: { deliveryAccess: body.level } });
+        await logAudit(tx, {
+          actorId: session!.user.id,
+          action: "EMPLOYEE_DELIVERY_ACCESS_CHANGED",
+          targetType: "Employee",
+          targetId: params.id,
+          metadata: { level: body.level },
+        });
+        return { deliveryAccess: body.level };
       }
       default:
         throw new Error("Ação inválida.");
