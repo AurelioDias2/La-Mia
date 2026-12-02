@@ -24,6 +24,7 @@ export function rotuloMotivo(codigo: string): string {
   const mapa: Record<string, string> = {
     IA_FALHOU: "Leitura automática falhou; tudo preenchido manualmente",
     IA_NAO_TENTADA: "Leitura automática não foi feita",
+    PARECE_SITE_PROPRIO: "A comanda parece ser do site próprio, mas foi lançada como iFood (risco de contar em dobro)",
     FOTO_RUIM: "Foto com baixa qualidade",
     BAIRRO_DIVERGENTE: "Bairro da foto diferente do bairro informado",
     BAIRRO_NAO_CADASTRADO: "Bairro fora da tabela de taxas",

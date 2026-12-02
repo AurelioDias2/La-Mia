@@ -44,7 +44,9 @@ const igual = (a: string | null | undefined, b: string | null | undefined) => no
 /** De onde veio cada campo: lido pela IA, digitado, ou lido e depois corrigido. Calculado no SERVIDOR a partir do resultado guardado da IA. */
 export function origemDosCampos(
   leitura: LeituraComanda | null,
-  enviados: Record<CampoComanda, string | number | null | undefined>
+  enviados: Record<CampoComanda, string | number | null | undefined>,
+  /** Campos que a regra manda digitar (a leitura da IA é ignorada neles). */
+  somenteManuais: CampoComanda[] = []
 ): Record<CampoComanda, Origem> {
   const ia: Record<CampoComanda, string | number | null> = leitura
     ? {
@@ -61,7 +63,7 @@ export function origemDosCampos(
   for (const c of CAMPOS_COMANDA) {
     const env = enviados[c];
     const vazio = env === null || env === undefined || env === "";
-    const lido = ia[c];
+    const lido = somenteManuais.includes(c) ? null : ia[c];
     if (vazio) out[c] = lido !== null ? "CORRIGIDO" : "NAO_INFORMADO"; // IA leu e a pessoa apagou
     else if (lido === null) out[c] = "MANUAL";
     else out[c] = igual(String(lido), String(env)) ? "IA" : "CORRIGIDO";
@@ -164,7 +166,10 @@ export async function registrarPedido(
   if (!leitura) reasons.push("IA_NAO_TENTADA");
   else {
     if (leitura.status === "FALHOU") reasons.push("IA_FALHOU");
-    for (const c of leitura.naoLidos) if (leitura.status !== "FALHOU") reasons.push(`CAMPO_NAO_LIDO:${c}`);
+    // No iFood a taxa de entrega é digitada pela atendente (a foto comprova); não ler = normal.
+    const esperados = leitura.naoLidos.filter((c) => !(p.source === "IFOOD" && c === "ifoodFee"));
+    for (const c of esperados) if (leitura.status !== "FALHOU") reasons.push(`CAMPO_NAO_LIDO:${c}`);
+    if (leitura.status !== "FALHOU" && p.source === "IFOOD" && leitura.origemSugerida === "SITE_PROPRIO") reasons.push("PARECE_SITE_PROPRIO");
     if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");
     // Bairro que a IA leu aponta pra um bairro cadastrado diferente do escolhido?
     if (leitura.campos.neighborhood) {
@@ -178,7 +183,7 @@ export async function registrarPedido(
   const fieldOrigin = origemDosCampos(leitura, {
     orderNumber: numero, customerName: p.customerName, address: p.address,
     neighborhood: bairroTexto, ifoodFee: p.ifoodFeeCents, dateTime: p.dateTime,
-  });
+  }, p.source === "IFOOD" ? ["ifoodFee"] : []);
 
   const pedido = await tx.deliveryOrder.create({
     data: {

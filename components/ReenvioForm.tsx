@@ -10,7 +10,7 @@ type Rota = { id: string; motoboyId: string; departedAt: string; returnedAt: str
 type Item = { nome: string; qtd: number; unitCents: number | null; totalCents: number | null; derivado: boolean };
 type Leitura = {
   status: "LIDO" | "PARCIAL" | "FALHOU"; itens: Item[]; taxaEntregaCents: number | null; numeroPedido: string | null; cliente: string | null;
-  descontoOuCombo: boolean; qualidadeFoto: "boa" | "ruim" | null;
+  descontoOuCombo: boolean; qualidadeFoto: "boa" | "ruim" | null; origemSugerida?: "IFOOD" | "SITE_PROPRIO" | null;
 };
 type Linha = { key: number; nome: string; qtd: string; unit: string; reenviado: string; devolvido: string; perdido: string; destino: string; daComanda: boolean };
 
@@ -51,6 +51,8 @@ export function ReenvioForm({
         if (!res.ok) throw new Error();
         const l: Leitura = d.leitura;
         setLeitura(l);
+        // Sugere a origem pelo canal impresso na comanda, sem sobrescrever o que a pessoa já escolheu.
+        if (l.origemSugerida) setOrigin((o) => o || l.origemSugerida!);
         setF((x) => ({
           ...x,
           originalOrderNumber: x.originalOrderNumber || l.numeroPedido || "",
@@ -124,6 +126,7 @@ export function ReenvioForm({
       </div>
 
       <PhotoCapture kind="COMANDA_REENVIO" label="Foto da comanda reimpressa, com o valor da entrega e dos cookies (obrigatória)" onChange={setFotoId} />
+      {leitura?.origemSugerida && <p className="text-xs text-carvao-500">Pela comanda, a origem parece ser: {ORIGENS_PEDIDO[leitura.origemSugerida]}. Confira.</p>}
       {lendo && <p className="text-sm text-carvao-500">Lendo produtos e valores da comanda…</p>}
       {leitura?.status === "FALHOU" && (
         <p className="rounded-card bg-crosta-50 p-2 text-xs text-carvao-700">

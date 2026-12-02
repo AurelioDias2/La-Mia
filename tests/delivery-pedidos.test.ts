@@ -78,7 +78,7 @@ describe("pedidos iFood", () => {
     expect(p.ifoodFeeCents).toBe(1000);
     expect(p.internalFeeCents).toBe(800);
     expect(p.reviewStatus).toBe("OK");
-    expect(p.fieldOrigin).toMatchObject({ orderNumber: "IA", customerName: "IA", neighborhood: "IA", ifoodFee: "IA" });
+    expect(p.fieldOrigin).toMatchObject({ orderNumber: "IA", customerName: "IA", neighborhood: "IA", ifoodFee: "MANUAL" }); // taxa do iFood é sempre digitada (a foto comprova)
   });
 
   it("Teste 2: IA falhou → registro manual com foto, marcado pendente de revisão", async () => {

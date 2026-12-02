@@ -22,9 +22,17 @@ async function conferirFoto(tx: Tx, evidenceId: string | null | undefined, kind:
   return f;
 }
 
-const mesmoProduto = (a: string, b: string) => {
+const PALAVRAS_VAZIAS = new Set(["com", "de", "do", "da", "e", "a", "o", "cookie", "cookies"]);
+const tokens = (t: string) => normalizarTexto(t).split(/\s+/).filter((w) => w.length > 1 && !PALAVRAS_VAZIAS.has(w));
+
+/** Mesmo produto? Ignora palavras de ligação e aceita nome abreviado ("Red Ninho" ⊂ "Cookie Red Velvet com Ninho"). */
+export const mesmoProduto = (a: string, b: string) => {
   const x = normalizarTexto(a), y = normalizarTexto(b);
-  return x === y || (x.length > 2 && y.length > 2 && (x.includes(y) || y.includes(x)));
+  if (x === y) return true;
+  const tx = tokens(a), ty = tokens(b);
+  if (tx.length === 0 || ty.length === 0) return false;
+  const [menor, maior] = tx.length <= ty.length ? [tx, ty] : [ty, tx];
+  return menor.every((w) => maior.includes(w));
 };
 
 export type ProdutoReenvio = {

@@ -1,4 +1,5 @@
 import { parseBRL } from "@/lib/money";
+import { origemDoCanal } from "@/lib/comanda-ia";
 import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA, type ImagemParaIA } from "@/lib/claude-visao";
 
 export type ItemComanda = {
@@ -18,6 +19,8 @@ export type LeituraProdutos = {
   cliente: string | null;
   /** Há desconto/combo: o preço por produto pode não ser confiável. */
   descontoOuCombo: boolean;
+  canal?: string | null;
+  origemSugerida?: "IFOOD" | "SITE_PROPRIO" | null;
   qualidadeFoto: "boa" | "ruim" | null;
   motivoFalha?: string;
 };
@@ -42,22 +45,25 @@ const SCHEMA = {
     deliveryFee: textoOuNulo,
     orderNumber: textoOuNulo,
     customerName: textoOuNulo,
+    channel: textoOuNulo,
     hasDiscountOrCombo: { type: "boolean" },
     photoQuality: { type: "string", enum: ["boa", "ruim"] },
   },
-  required: ["items", "deliveryFee", "orderNumber", "customerName", "hasDiscountOrCombo", "photoQuality"],
+  required: ["items", "deliveryFee", "orderNumber", "customerName", "channel", "hasDiscountOrCombo", "photoQuality"],
   additionalProperties: false,
 } as const;
 
-const PROMPT = `Esta é a foto de uma comanda (pedido) de uma padaria/confeitaria que vende cookies, reimpressa para registrar um pedido enviado errado.
-Liste TODOS os produtos da comanda, uma linha por produto, e leia:
-- name: nome do produto como impresso (ex: "Red Ninho").
+const PROMPT = `Esta é a foto de uma comanda (pedido) de uma padaria/confeitaria que vende cookies, reimpressa para registrar um pedido enviado errado. Pode ser do iFood ou do site próprio da loja (sistema "Menudino", "Pedido N.: 12345 - MENUDINO APPSITE").
+Liste TODOS os produtos da comanda, uma linha por produto. A tabela tem colunas como "ITEM / V.Unit / Total": a quantidade vem antes do nome. O nome do produto pode quebrar em duas linhas (ex: "Cookie Red Velvet com" + "Ninho"): junte tudo num só nome ("Cookie Red Velvet com Ninho").
+- name: nome do produto como impresso.
 - quantity: quantidade da linha.
-- unitPrice: valor unitário como impresso (ex: "R$ 16,00"), ou null se a comanda não mostra.
+- unitPrice: valor unitário como impresso, ou null se a comanda não mostra.
 - lineTotal: valor total da linha como impresso, ou null se não mostra.
+NÃO inclua como produto as linhas "TOTAL", "TOTAL A PAGAR", "TOTAL PAGO", "ENTREGA", forma de pagamento ou observações.
 Leia também:
-- deliveryFee: valor da taxa/frete de entrega como impresso, ou null.
-- orderNumber e customerName, ou null.
+- deliveryFee: valor da entrega/frete como impresso (no site próprio, a linha "+ ENTREGA"), ou null. O papel às vezes corta o último dígito: transcreva como está impresso (ex: "7,5"), sem completar.
+- orderNumber (no site próprio, o valor depois de "Pedido N.:") e customerName, ou null.
+- channel: texto que identifica a origem (ex: "MENUDINO APPSITE", "iFood"), ou null.
 - hasDiscountOrCombo: true se houver desconto, cupom, combo ou promoção que impeça saber o preço de cada produto com segurança.
 - photoQuality: "boa" se está nítida, "ruim" se borrada, cortada ou escura.
 Regras: use null para o que não estiver legível. NUNCA invente nem deduza preços ou quantidades que não estejam visíveis.`;
@@ -92,6 +98,7 @@ export function interpretarProdutos(bruto: unknown): LeituraProdutos {
   const status = itens.length === 0 ? "FALHOU" : itens.some((i) => i.unitCents === null) || taxa === null ? "PARCIAL" : "LIDO";
   return {
     status, itens, taxaEntregaCents: taxa, numeroPedido: texto(r.orderNumber), cliente: texto(r.customerName),
+    canal: texto(r.channel), origemSugerida: origemDoCanal(texto(r.channel)),
     descontoOuCombo: r.hasDiscountOrCombo === true, qualidadeFoto: qualidade,
     ...(status === "FALHOU" ? { motivoFalha: "Nenhum produto legível na foto." } : {}),
   };

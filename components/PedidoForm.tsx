@@ -10,6 +10,7 @@ type Leitura = {
   campos: { orderNumber: string | null; customerName: string | null; address: string | null; neighborhood: string | null; ifoodFeeCents: number | null; dateTime: string | null };
   naoLidos: CampoComanda[];
   qualidadeFoto: "boa" | "ruim" | null;
+  origemSugerida?: "IFOOD" | "SITE_PROPRIO" | null;
 };
 type Bairro = { id: string; name: string; internalFeeCents: number };
 
@@ -60,7 +61,8 @@ export function PedidoForm({
           customerName: x.customerName || l.campos.customerName || "",
           address: x.address || l.campos.address || "",
           dateTime: x.dateTime || l.campos.dateTime || "",
-          ifoodFee: x.ifoodFee || (l.campos.ifoodFeeCents != null ? reais(l.campos.ifoodFeeCents) : ""),
+          // iFood: a taxa é digitada pela atendente (a foto comprova); só o site próprio usa a leitura.
+          ifoodFee: x.ifoodFee || (source !== "IFOOD" && l.campos.ifoodFeeCents != null ? reais(l.campos.ifoodFeeCents) : ""),
         }));
         if (!tocouBairro.current && l.campos.neighborhood) {
           setBairroTexto(l.campos.neighborhood);
@@ -136,10 +138,15 @@ export function PedidoForm({
       )}
       {leitura && leitura.status !== "FALHOU" && leitura.naoLidos.length > 0 && (
         <div className="space-y-1 rounded-card bg-crosta-50 p-2 text-xs text-carvao-700">
-          {leitura.naoLidos.map((c) => (
+          {leitura.naoLidos.filter((c) => !(source === "IFOOD" && c === "ifoodFee")).map((c) => (
             <p key={c}>Não foi possível identificar {ROTULO_CAMPO[c]} na comanda. Preencha manualmente e revise.</p>
           ))}
         </div>
+      )}
+      {source === "IFOOD" && leitura?.origemSugerida === "SITE_PROPRIO" && (
+        <p className="rounded-card bg-crosta-50 p-2 text-xs font-semibold text-vinho-500">
+          Essa comanda parece ser do site próprio (Menudino), não do iFood. Se for, ela já está no relatório do site — confira antes de lançar, pra não contar em dobro.
+        </p>
       )}
       {leitura?.qualidadeFoto === "ruim" && <p className="text-xs text-vinho-500">A foto parece ruim (borrada ou cortada). Confira os dados com atenção.</p>}
       {leitura && leitura.status !== "FALHOU" && <p className="text-xs text-carvao-500">Preenchido pela leitura automática — confira antes de salvar.</p>}
@@ -173,7 +180,7 @@ export function PedidoForm({
 
       {source === "IFOOD" ? (
         <>
-          <div><label className="field-label">Taxa de entrega no iFood (R$)</label><input className="field-input" inputMode="decimal" value={f.ifoodFee} onChange={set("ifoodFee")} /></div>
+          <div><label className="field-label">Taxa de entrega no iFood (R$) — digite o valor</label><input className="field-input" inputMode="decimal" required value={f.ifoodFee} onChange={set("ifoodFee")} placeholder="Ex: 8,50" /><p className="mt-1 text-xs text-carvao-500">A foto da comanda comprova o valor; fica guardada pra conferência.</p></div>
           {foraDaTabela && (
             <div>
               <label className="field-label">Valor do bairro pro motoboy (R$)</label>
