@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PhotoCapture } from "@/components/PhotoCapture";
@@ -63,10 +64,10 @@ export default function FechamentoPage() {
   }
 
   async function anular(fe: Fechamento) {
-    const motivo = prompt("Anular esse fechamento? Ele continua guardado, e o dinheiro entregue (se houve) é estornado no caixa. Motivo:");
+    const motivo = await pedirTexto("Anular esse fechamento? Ele continua guardado, e o dinheiro entregue (se houve) é estornado no caixa. Motivo:");
     if (!motivo) return;
     const res = await fetch(`/api/delivery/fechamento/${fe.id}/anular`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: motivo }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível anular.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível anular.");
     load();
   }
 

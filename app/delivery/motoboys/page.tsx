@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmarAcao } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 
 type Motoboy = {
@@ -66,13 +67,13 @@ export default function MotoboysPage() {
 
   async function alternarAtivo(m: Motoboy) {
     const acao = m.active ? "Inativar" : "Reativar";
-    if (!confirm(`${acao} ${m.nickname || m.fullName}? ${m.active ? "O histórico financeiro é preservado." : ""}`)) return;
+    if (!await confirmarAcao(`${acao} ${m.nickname || m.fullName}? ${m.active ? "O histórico financeiro é preservado." : ""}`)) return;
     await fetch(`/api/delivery/motoboys/${m.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !m.active }) });
     load();
   }
 
   async function aprovarPix(m: Motoboy) {
-    if (!confirm(`Confirmar que a nova chave Pix de ${m.fullName} está correta?`)) return;
+    if (!await confirmarAcao(`Confirmar que a nova chave Pix de ${m.fullName} está correta?`)) return;
     await fetch(`/api/delivery/motoboys/${m.id}/aprovar-pix`, { method: "POST" });
     load();
   }

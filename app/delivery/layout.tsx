@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireDelivery } from "@/lib/session";
 import { SignOutButton } from "@/components/SignOutButton";
 import { prisma } from "@/lib/prisma";
+import { DialogoHost } from "@/components/DialogoHost";
 
 const nav = [
   { href: "/delivery", label: "Painel" },
@@ -61,6 +62,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
         </nav>
       </header>
       <main className="mx-auto max-w-3xl px-4 py-6">{children}</main>
+      <DialogoHost />
       <div className="mx-auto max-w-3xl px-4 pb-10">
         <SignOutButton />
       </div>

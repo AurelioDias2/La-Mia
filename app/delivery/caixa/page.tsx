@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PhotoCapture } from "@/components/PhotoCapture";
@@ -62,18 +63,18 @@ export default function CaixaPage() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   async function estornar(m: Mov) {
-    const motivo = prompt(`Estornar ${m.kind === "SAIDA" ? "a saída" : "a entrada"} de ${formatBRL(m.amountCents)}? O lançamento continua guardado. Motivo:`);
+    const motivo = await pedirTexto(`Estornar ${m.kind === "SAIDA" ? "a saída" : "a entrada"} de ${formatBRL(m.amountCents)}? O lançamento continua guardado. Motivo:`);
     if (!motivo) return;
     const res = await fetch(`/api/delivery/caixa/movimentos/${m.id}/estornar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: motivo }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível estornar.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível estornar.");
     load();
   }
 
   async function reabrir() {
-    const motivo = prompt("Reabrir o caixa de hoje? O fechamento anterior fica guardado. Motivo:");
+    const motivo = await pedirTexto("Reabrir o caixa de hoje? O fechamento anterior fica guardado. Motivo:");
     if (!motivo) return;
     const res = await fetch("/api/delivery/caixa/reabrir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: motivo }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível reabrir.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível reabrir.");
     load();
   }
 

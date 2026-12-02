@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
+import { GerenciarDia } from "@/components/GerenciarDia";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null; modality: "FIXO" | "EXTRA"; active: boolean };
 type Shift = {
@@ -25,30 +26,6 @@ export default function DeliveryPainel() {
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nivel, setNivel] = useState<string | null>(null);
-
-  async function reabrirDia() {
-    if (!shift) return;
-    const motivo = prompt("Reabrir esse dia? O caixa também é reaberto e o fechamento antigo continua guardado. Motivo:");
-    if (!motivo) return;
-    const res = await fetch("/api/delivery/expediente/reabrir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shiftId: shift.id, reason: motivo }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível reabrir.");
-    load();
-  }
-
-  async function apagarDia() {
-    if (!shift) return;
-    const previa = await fetch(`/api/delivery/expediente/apagar?shiftId=${shift.id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const lista = previa
-      ? `Vai apagar o dia ${previa.data.split("-").reverse().join("/")}:\n- ${previa.entregas} entrega(s)\n- ${previa.pedidosErrados} pedido(s) errado(s)\n- ${previa.movimentosCaixa} lançamento(s) de caixa\n- ${previa.fechamentosCaixa} fechamento(s) de caixa\n- ${previa.fechamentosMotoboy} fechamento(s) de motoboy\n\n`
-      : "";
-    const c = prompt(`ATENÇÃO: isso APAGA DE VERDADE o dia e tudo que foi lançado nele, com as fotos, pra você poder abrir o dia de novo. Use só pra limpar teste. Não dá pra desfazer.\n\n${lista}Digite APAGAR para confirmar:`);
-    if (!c) return;
-    const res = await fetch("/api/delivery/expediente/apagar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shiftId: shift.id, confirmacao: c }) });
-    const d = await res.json().catch(() => null);
-    if (!res.ok) alert(d?.message ?? "Não foi possível apagar.");
-    else alert(`Dia apagado (${d.entregas} entregas, ${d.movimentosCaixa} lançamentos de caixa, ${d.fotos} fotos). Agora é só abrir o expediente de novo.`);
-    load();
-  }
 
   async function load() {
     const [s, m] = await Promise.all([
@@ -120,16 +97,12 @@ export default function DeliveryPainel() {
                 <p className="text-xs text-carvao-500">Motoboys</p>
               </div>
             </div>
-            {nivel === "ADMIN" && (
-              <div className="mt-3 flex flex-wrap gap-3 border-t border-carvao-100 pt-2 text-xs font-semibold">
-                {shift.status !== "ABERTO" && <button onClick={reabrirDia} className="text-vinho-500 hover:underline">Reabrir esse dia</button>}
-                <button onClick={apagarDia} className="text-vinho-500 hover:underline">Apagar esse dia (só teste)</button>
-              </div>
-            )}
             <a href={`/api/delivery/evidence/${shift.openingEvidenceId}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-xs font-semibold text-vinho-500 hover:underline">
               Ver foto do caixa na abertura
             </a>
           </div>
+
+          <GerenciarDia shift={shift} nivel={nivel} onChange={load} />
 
           {shift.status === "ABERTO" ? (
             <Link href="/delivery/fechamento" className="btn-primary block text-center">Fechar os motoboys e encerrar o dia</Link>

@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
@@ -71,10 +72,10 @@ export default function PagamentosPage() {
   }
 
   async function estornar(p: Pagamento) {
-    const motivo = prompt(`Estornar ${p.kind === "PAGAMENTO" ? "o pagamento" : "o adiantamento"} de ${formatBRL(p.amountCents)} a ${p.nome}? Fica guardado${p.method === "DINHEIRO" ? " e a saída do caixa também é estornada" : ""}. Motivo:`);
+    const motivo = await pedirTexto(`Estornar ${p.kind === "PAGAMENTO" ? "o pagamento" : "o adiantamento"} de ${formatBRL(p.amountCents)} a ${p.nome}? Fica guardado${p.method === "DINHEIRO" ? " e a saída do caixa também é estornada" : ""}. Motivo:`);
     if (!motivo) return;
     const res = await fetch(`/api/delivery/pagamentos/${p.id}/estornar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: motivo }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível estornar.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível estornar.");
     load();
   }
 

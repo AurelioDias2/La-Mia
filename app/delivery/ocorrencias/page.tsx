@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReenvioForm } from "@/components/ReenvioForm";
@@ -46,11 +47,11 @@ export default function OcorrenciasPage() {
 
   async function acao(url: string, body?: unknown) {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
     load();
   }
-  const cancelar = (url: string, o: string) => { const m = prompt(`Cancelar ${o}? Continua guardado. Motivo:`); if (m) acao(url, { reason: m }); };
-  const aprovar = (url: string) => { const n = prompt("Conferi a foto e os dados. Observação (opcional):") ?? ""; acao(url, { note: n }); };
+  const cancelar = async (url: string, o: string) => { const m = await pedirTexto(`Cancelar ${o}? Continua guardado. Motivo:`); if (m) acao(url, { reason: m }); };
+  const aprovar = async (url: string) => { const n = await pedirTexto("Conferi a foto e os dados. Observação (opcional):", { opcional: true }); if (n === null) return; acao(url, { note: n }); };
 
   if (dados === undefined || (dados && !dia)) return <p className="text-carvao-500">Carregando…</p>;
   if (dados === null) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { TIPOS_ERRO, ORIGENS_PEDIDO, ROTULO_RESPONSABILIDADE } from "@/lib/delivery-labels";
@@ -67,19 +68,20 @@ export default function AnalisesPage() {
   }, []);
 
   async function aprovar(id: string) {
-    const nota = prompt("Conferi a foto e o valor do bairro. Observação (opcional):") ?? "";
+    const nota = await pedirTexto("Conferi a foto e o valor do bairro. Observação (opcional):", { opcional: true });
+    if (nota === null) return;
     const res = await fetch(`/api/delivery/pedidos/${id}/aprovar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: nota }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível aprovar.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível aprovar.");
     carregar();
   }
 
   async function cadastrarBairro(m: Manual) {
-    const nome = prompt("Cadastrar esse bairro na tabela oficial. Nome do bairro:", m.bairro ?? "");
+    const nome = await pedirTexto("Cadastrar esse bairro na tabela oficial. Nome do bairro:", { valorInicial: m.bairro ?? "" });
     if (!nome) return;
-    const valor = prompt(`Taxa oficial do bairro ${nome} (R$):`, m.valorCents != null ? (m.valorCents / 100).toFixed(2).replace(".", ",") : "");
+    const valor = await pedirTexto(`Taxa oficial do bairro ${nome} (R$):`, { valorInicial: m.valorCents != null ? (m.valorCents / 100).toFixed(2).replace(".", ",") : "" });
     if (!valor) return;
     const res = await fetch("/api/delivery/bairros", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nome, fee: valor, aliases: [] }) });
-    alert(res.ok ? "Bairro cadastrado. As próximas entregas dele já usam essa taxa (as antigas não mudam)." : ((await res.json().catch(() => null))?.message ?? "Não foi possível cadastrar."));
+    void avisar(res.ok ? "Bairro cadastrado. As próximas entregas dele já usam essa taxa (as antigas não mudam)." : ((await res.json().catch(() => null))?.message ?? "Não foi possível cadastrar."));
   }
 
   if (erro && !dados) return <div className="card"><p className="text-sm text-vinho-500">{erro}</p></div>;

@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
 
@@ -21,10 +22,10 @@ export default function DiasPage() {
   useEffect(() => { load(); fetch("/api/delivery/me").then((r) => r.json()).then((d) => setNivel(d.level)); }, []);
 
   async function reabrir(d: Dia) {
-    const motivo = prompt(`Reabrir o dia ${br(d.data)}? O caixa também é reaberto e o fechamento antigo continua guardado. Motivo:`);
+    const motivo = await pedirTexto(`Reabrir o dia ${br(d.data)}? O caixa também é reaberto e o fechamento antigo continua guardado. Motivo:`);
     if (!motivo) return;
     const res = await fetch("/api/delivery/expediente/reabrir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shiftId: d.id, reason: motivo }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível reabrir.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível reabrir.");
     load();
   }
 

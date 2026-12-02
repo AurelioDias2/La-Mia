@@ -18,7 +18,7 @@ export async function operacaoDeHoje(tx: Tx, hoje: Date = dataDoExpediente()) {
   });
   const checklist = await checklistDoDia(tx, { admin: true, hoje });
   const pendencias = checklist.itens.filter((i) => i.grupo === "ADMIN" && i.estado !== "ok");
-  const base = { data: hoje.toISOString().slice(0, 10), pendencias, expediente: null as null | { status: string }, reenvios: [] as unknown[], motoboys: [] as unknown[], caixa: null as unknown, maquininhasPendentes: [] as string[] };
+  const base = { data: hoje.toISOString().slice(0, 10), pendencias, expediente: null as null | { id: string; status: string }, reenvios: [] as unknown[], motoboys: [] as unknown[], caixa: null as unknown, maquininhasPendentes: [] as string[] };
   if (!shift) return base;
 
   const nome = new Map(shift.motoboys.map((m) => [m.motoboyId, m.motoboy.nickname || m.motoboy.fullName]));
@@ -72,7 +72,7 @@ export async function operacaoDeHoje(tx: Tx, hoje: Date = dataDoExpediente()) {
 
   return {
     ...base,
-    expediente: { status: shift.status },
+    expediente: { id: shift.id, status: shift.status },
     reenvios,
     motoboys,
     caixa: {

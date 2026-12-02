@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto, confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 
 type Sol = {
@@ -28,11 +29,11 @@ export default function SolicitacoesPage() {
   async function decidir(s: Sol, decisao: "APROVAR" | "RECUSAR") {
     let note = "";
     if (decisao === "RECUSAR") {
-      note = prompt("Por que está recusando? (a pessoa vai ver)") ?? "";
+      note = await pedirTexto("Por que está recusando? (a pessoa vai ver)") ?? "";
       if (!note.trim()) return;
-    } else if (!confirm(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}\n\nO lançamento continua guardado, marcado como cancelado/estornado.`)) return;
+    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}\n\nO lançamento continua guardado, marcado como cancelado/estornado.`)) return;
     const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
     load();
   }
 

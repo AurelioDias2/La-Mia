@@ -1,9 +1,11 @@
 "use client";
 
+import { pedirTexto, avisar } from "@/lib/dialogo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
 import { ORIGENS_PEDIDO } from "@/lib/delivery-labels";
+import { GerenciarDia } from "@/components/GerenciarDia";
 
 type Reenvio = {
   id: string; hora: string; novo: boolean; conferido: boolean; rapido: boolean; origem: string; numero: string | null; cliente: string | null; pedidoOriginalNoSite: boolean;
@@ -17,7 +19,7 @@ type Motoboy = {
 };
 type Caixa = { aberturaCents: number; fotoAbertura: string; esperadoCents: number; fechado: boolean; contadoCents: number | null; divergenciaCents: number | null; motivo: string | null; fotoFechamento: string | null };
 type Item = { id: string; titulo: string; estado: string; detalhe?: string; href?: string; acao?: string };
-type Dados = { data: string; expediente: { status: string } | null; reenvios: Reenvio[]; motoboys: Motoboy[]; caixa: Caixa | null; maquininhasPendentes: string[]; pendencias: Item[] } | null;
+type Dados = { data: string; expediente: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" } | null; reenvios: Reenvio[]; motoboys: Motoboy[]; caixa: Caixa | null; maquininhasPendentes: string[]; pendencias: Item[] } | null;
 
 const hora = (d: string) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const foto = (id: string | null, rotulo: string) => id && <a href={`/api/delivery/evidence/${id}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">{rotulo}</a>;
@@ -40,16 +42,17 @@ export default function OperacaoPage() {
     if (novo && r.novo) { await fetch(`/api/delivery/reenvios/${r.id}/visto`, { method: "POST" }); load(); }
   }
   async function conferido(r: Reenvio) {
-    const nota = prompt("Conferi a foto e os valores. Observação (opcional):") ?? "";
+    const nota = await pedirTexto("Conferi a foto e os valores. Observação (opcional):", { opcional: true });
+    if (nota === null) return;
     const res = await fetch(`/api/delivery/reenvios/${r.id}/aprovar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: nota }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível marcar.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível marcar.");
     load();
   }
   async function ajuste(r: Reenvio) {
-    const message = prompt("O que precisa ser ajustado? (a equipe vai ver essa mensagem)");
+    const message = await pedirTexto("O que precisa ser ajustado? (a equipe vai ver essa mensagem)");
     if (!message) return;
     const res = await fetch(`/api/delivery/reenvios/${r.id}/ajuste`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
-    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível pedir o ajuste.");
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível pedir o ajuste.");
     load();
   }
 
@@ -68,6 +71,8 @@ export default function OperacaoPage() {
       </div>
 
       {!d.expediente && <div className="card"><p className="text-sm">O expediente de hoje ainda não foi aberto.</p><Link href="/delivery/expediente/abrir" className="btn-primary mt-2 block text-center">Abrir expediente</Link></div>}
+
+      {d.expediente && <GerenciarDia shift={d.expediente} nivel="ADMIN" onChange={load} />}
 
       <div className="card space-y-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">No topo: o que pede você</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 
 type Acesso = { id: string; username: string; status: "ATIVO" | "INATIVO" | "PENDENTE" | "RECUSADO"; deliveryAccess: "OPERACIONAL" | "RESPONSAVEL" | null; createdAt: string };
@@ -36,7 +37,7 @@ export default function AcessosPage() {
   async function agir(id: string, body: object) {
     const res = await fetch(`/api/delivery/acessos/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await res.json().catch(() => null);
-    if (!res.ok) { alert(d?.message ?? "Não foi possível concluir."); return; }
+    if (!res.ok) { void avisar(d?.message ?? "Não foi possível concluir."); return; }
     if (d?.senha) setNovo({ username: d.username, senha: d.senha });
     load();
   }
@@ -101,7 +102,7 @@ export default function AcessosPage() {
               </div>
             </div>
             <div className="mt-2 flex flex-wrap gap-3 text-xs font-semibold">
-              <button onClick={() => { if (confirm(`Gerar nova senha para ${a.username}? A antiga deixa de funcionar.`)) agir(a.id, { action: "NOVA_SENHA" }); }} className="text-carvao-700 hover:underline">Nova senha</button>
+              <button onClick={async () => { if (await confirmarAcao(`Gerar nova senha para ${a.username}? A antiga deixa de funcionar.`)) agir(a.id, { action: "NOVA_SENHA" }); }} className="text-carvao-700 hover:underline">Nova senha</button>
               <button onClick={() => agir(a.id, { action: "ALTERAR", level: a.deliveryAccess === "RESPONSAVEL" ? "OPERACIONAL" : "RESPONSAVEL" })} className="text-carvao-700 hover:underline">
                 Tornar {a.deliveryAccess === "RESPONSAVEL" ? "operacional" : "responsável"}
               </button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { pedirTexto } from "@/lib/dialogo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PedidoForm } from "@/components/PedidoForm";
@@ -66,11 +67,12 @@ export default function EntregasPage() {
   }
 
   async function cancelar(p: Pedido) {
-    const motivo = prompt(`Cancelar o pedido ${p.orderNumber ?? ""}? Ele continua guardado. Motivo:`);
+    const motivo = await pedirTexto(`Cancelar o pedido ${p.orderNumber ?? ""}? Ele continua guardado. Motivo:`);
     if (motivo) { await chamar(`/api/delivery/pedidos/${p.id}/cancelar`, { reason: motivo }); load(); }
   }
   async function aprovar(p: Pedido) {
-    const nota = prompt("Conferi a foto e os dados. Observação (opcional):") ?? "";
+    const nota = await pedirTexto("Conferi a foto e os dados. Observação (opcional):", { opcional: true });
+    if (nota === null) return;
     await chamar(`/api/delivery/pedidos/${p.id}/aprovar`, { note: nota });
     load();
   }
