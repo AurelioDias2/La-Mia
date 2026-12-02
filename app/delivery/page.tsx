@@ -17,7 +17,7 @@ type Shift = {
 // Atalhos do painel: o que já existe fica ativo; o resto aparece como "em breve"
 // (vem nas próximas fases) pra não parecer que está quebrado.
 const EM_BREVE = [
-  "Registrar rota iFood", "Registrar entrega manual", "Registrar pedido errado", "Registrar reentrega",
+  "Registrar pedido errado", "Registrar reentrega",
   "Registrar retorno de motoboy", "Registrar taxa extra", "Fechar motoboy", "Fechamento geral do expediente",
   "Pagamentos dos motoboys", "Relatórios por período",
 ];
@@ -134,6 +134,7 @@ export default function DeliveryPainel() {
       <div className="card">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-carvao-500">Cadastros</p>
         <div className="grid grid-cols-2 gap-2">
+          <Link href="/delivery/entregas" className="btn-secondary text-center text-sm">Entregas iFood / manuais</Link>
           <Link href="/delivery/caixa" className="btn-secondary text-center text-sm">Caixa</Link>
           <Link href="/delivery/maquininhas" className="btn-secondary text-center text-sm">Maquininhas</Link>
           <Link href="/delivery/motoboys" className="btn-secondary text-center text-sm">Motoboys</Link>

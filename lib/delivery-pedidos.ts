@@ -1,0 +1,222 @@
+import { Prisma, PrismaClient } from "@prisma/client";
+import { logAudit } from "@/lib/audit";
+import { RegraDeliveryError } from "@/lib/delivery-errors";
+import { bairroExato, normalizarTexto } from "@/lib/bairros";
+import { CAMPOS_COMANDA, type CampoComanda, type LeituraComanda } from "@/lib/comanda-ia";
+
+type Tx = PrismaClient | Prisma.TransactionClient;
+
+export type Origem = "IA" | "MANUAL" | "CORRIGIDO" | "NAO_INFORMADO";
+
+async function garantirMotoboyNoExpediente(tx: Tx, p: { userId: string; shiftId: string; motoboyId: string }) {
+  const shift = await tx.deliveryShift.findUnique({ where: { id: p.shiftId } });
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  if (shift.status !== "ABERTO") throw new RegraDeliveryError("EXPEDIENTE_FECHADO", "Esse expediente não está aberto.");
+  const m = await tx.motoboy.findUnique({ where: { id: p.motoboyId } });
+  if (!m || !m.active) throw new RegraDeliveryError("MOTOBOY_INVALIDO", "Motoboy inativo ou inexistente.");
+  const vinculo = await tx.deliveryShiftMotoboy.findUnique({ where: { shiftId_motoboyId: { shiftId: p.shiftId, motoboyId: p.motoboyId } } });
+  if (!vinculo) {
+    // Recebeu entrega sem ter sido marcado: entra no expediente, sinalizado.
+    await tx.deliveryShiftMotoboy.create({ data: { shiftId: p.shiftId, motoboyId: p.motoboyId, addedById: p.userId, addedLate: true } });
+    await logAudit(tx, { actorId: p.userId, action: "DELIVERY_SHIFT_MOTOBOY_ADDED", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { motoboyId: p.motoboyId, automatico: true } });
+  }
+}
+
+export async function criarRota(tx: Tx, p: { userId: string; shiftId: string; motoboyId: string }) {
+  await garantirMotoboyNoExpediente(tx, p);
+  const r = await tx.deliveryRoute.create({ data: { shiftId: p.shiftId, motoboyId: p.motoboyId, createdById: p.userId } });
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ROUTE_CREATED", targetType: "DeliveryRoute", targetId: r.id, metadata: { motoboyId: p.motoboyId } });
+  return r;
+}
+
+/** Retorno normal de rota: só marca a hora, não gera cobrança. */
+export async function registrarRetornoRota(tx: Tx, p: { userId: string; routeId: string }) {
+  const r = await tx.deliveryRoute.findUnique({ where: { id: p.routeId } });
+  if (!r) throw new RegraDeliveryError("NAO_ENCONTRADO", "Rota não encontrada.");
+  if (r.returnedAt) throw new RegraDeliveryError("ROTA_JA_RETORNOU", "Essa rota já teve o retorno registrado.");
+  const up = await tx.deliveryRoute.update({ where: { id: r.id }, data: { returnedAt: new Date() } });
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ROUTE_RETURNED", targetType: "DeliveryRoute", targetId: r.id });
+  return up;
+}
+
+const igual = (a: string | null | undefined, b: string | null | undefined) => normalizarTexto(a ?? "") === normalizarTexto(b ?? "");
+
+/** De onde veio cada campo: lido pela IA, digitado, ou lido e depois corrigido. Calculado no SERVIDOR a partir do resultado guardado da IA. */
+export function origemDosCampos(
+  leitura: LeituraComanda | null,
+  enviados: Record<CampoComanda, string | number | null | undefined>
+): Record<CampoComanda, Origem> {
+  const ia: Record<CampoComanda, string | number | null> = leitura
+    ? {
+        orderNumber: leitura.campos.orderNumber,
+        customerName: leitura.campos.customerName,
+        address: leitura.campos.address,
+        neighborhood: leitura.campos.neighborhood,
+        ifoodFee: leitura.campos.ifoodFeeCents,
+        dateTime: leitura.campos.dateTime,
+      }
+    : { orderNumber: null, customerName: null, address: null, neighborhood: null, ifoodFee: null, dateTime: null };
+
+  const out = {} as Record<CampoComanda, Origem>;
+  for (const c of CAMPOS_COMANDA) {
+    const env = enviados[c];
+    const vazio = env === null || env === undefined || env === "";
+    const lido = ia[c];
+    if (vazio) out[c] = lido !== null ? "CORRIGIDO" : "NAO_INFORMADO"; // IA leu e a pessoa apagou
+    else if (lido === null) out[c] = "MANUAL";
+    else out[c] = igual(String(lido), String(env)) ? "IA" : "CORRIGIDO";
+  }
+  return out;
+}
+
+export async function registrarPedido(
+  tx: Tx,
+  p: {
+    userId: string;
+    shiftId: string;
+    motoboyId: string;
+    routeId?: string | null;
+    source: "IFOOD" | "MANUAL";
+    evidenceId?: string | null;
+    orderNumber?: string | null;
+    customerName?: string | null;
+    address?: string | null;
+    dateTime?: string | null;
+    neighborhoodId?: string | null;
+    neighborhoodRaw?: string | null;
+    ifoodFeeCents?: number | null;
+    /** Taxa interna digitada: em entrega MANUAL, ou provisória quando o bairro não está na tabela. */
+    typedFeeCents?: number | null;
+    manualReason?: string | null;
+    alreadyInOwnSite?: boolean;
+    notes?: string | null;
+  }
+) {
+  if (!p.evidenceId) throw new RegraDeliveryError("FOTO_OBRIGATORIA", "A foto da comanda é obrigatória.");
+  await garantirMotoboyNoExpediente(tx, p);
+
+  if (p.routeId) {
+    const rota = await tx.deliveryRoute.findUnique({ where: { id: p.routeId } });
+    if (!rota || rota.shiftId !== p.shiftId || rota.motoboyId !== p.motoboyId) {
+      throw new RegraDeliveryError("ROTA_INVALIDA", "Essa rota não é desse motoboy neste expediente.");
+    }
+  }
+
+  const foto = await tx.evidence.findUnique({
+    where: { id: p.evidenceId },
+    select: { kind: true, uploadedById: true, aiRead: true, deliveryOrder: { select: { id: true } } },
+  });
+  if (!foto || foto.kind !== "COMANDA" || foto.uploadedById !== p.userId || foto.deliveryOrder) {
+    throw new RegraDeliveryError("FOTO_INVALIDA", "Foto inválida. Envie a foto da comanda de novo.");
+  }
+
+  const numero = p.orderNumber?.trim() || null;
+  const motivo = p.manualReason?.trim() || null;
+  if (p.source === "MANUAL" && (!motivo || motivo.length < 5)) {
+    throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o motivo do lançamento manual.");
+  }
+
+  // Bairro: da tabela oficial (preferido) ou texto livre (fica pendente).
+  let bairro = null as null | { id: string; name: string; internalFeeCents: number; active: boolean };
+  if (p.neighborhoodId) {
+    bairro = await tx.neighborhood.findUnique({ where: { id: p.neighborhoodId } });
+    if (!bairro || !bairro.active) throw new RegraDeliveryError("BAIRRO_INVALIDO", "Bairro inativo ou inexistente.");
+  }
+  const bairroTexto = p.neighborhoodRaw?.trim() || bairro?.name || null;
+  if (!bairro && !bairroTexto) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o bairro da entrega.");
+
+  if (numero) {
+    const dup = await tx.deliveryOrder.findFirst({ where: { shiftId: p.shiftId, source: p.source, orderNumber: numero, status: "ATIVO" } });
+    if (dup) {
+      throw new RegraDeliveryError("PEDIDO_DUPLICADO", `O pedido ${numero} já foi lançado hoje. Se é uma reentrega, use o registro de reentrega.`);
+    }
+  }
+
+  // Taxa interna: congelada a partir da tabela (iFood) ou digitada (manual / provisória).
+  const reasons: string[] = [];
+  let internalFeeCents: number | null = null;
+  let feeProvisional = false;
+  if (p.source === "IFOOD") {
+    if (bairro) internalFeeCents = bairro.internalFeeCents;
+    else {
+      reasons.push("BAIRRO_NAO_CADASTRADO");
+      if (p.typedFeeCents != null && p.typedFeeCents >= 0) {
+        internalFeeCents = p.typedFeeCents;
+        feeProvisional = true;
+        reasons.push("TAXA_PROVISORIA");
+      } else reasons.push("TAXA_INTERNA_PENDENTE");
+    }
+    if (p.ifoodFeeCents == null) reasons.push("TAXA_IFOOD_NAO_INFORMADA");
+  } else {
+    if (p.typedFeeCents == null || p.typedFeeCents < 0) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o valor da entrega.");
+    internalFeeCents = p.typedFeeCents;
+    if (!bairro) {
+      reasons.push("BAIRRO_NAO_CADASTRADO");
+      feeProvisional = true;
+    } else if (bairro.internalFeeCents !== p.typedFeeCents) reasons.push("TAXA_DIFERENTE_DA_TABELA");
+  }
+  if (!numero) reasons.push("SEM_NUMERO");
+
+  // O que a IA leu (guardado no servidor junto da foto — o cliente não consegue forjar).
+  const leitura = (foto.aiRead as LeituraComanda | null) ?? null;
+  if (!leitura) reasons.push("IA_NAO_TENTADA");
+  else {
+    if (leitura.status === "FALHOU") reasons.push("IA_FALHOU");
+    for (const c of leitura.naoLidos) if (leitura.status !== "FALHOU") reasons.push(`CAMPO_NAO_LIDO:${c}`);
+    if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");
+    // Bairro que a IA leu aponta pra um bairro cadastrado diferente do escolhido?
+    if (leitura.campos.neighborhood) {
+      const todos = await tx.neighborhood.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } });
+      const lido = bairroExato(todos, leitura.campos.neighborhood);
+      if (lido && bairro && lido.id !== bairro.id) reasons.push("BAIRRO_DIVERGENTE");
+      if (!lido && bairro && !igual(leitura.campos.neighborhood, bairro.name)) reasons.push("BAIRRO_DIVERGENTE");
+    }
+  }
+
+  const fieldOrigin = origemDosCampos(leitura, {
+    orderNumber: numero, customerName: p.customerName, address: p.address,
+    neighborhood: bairroTexto, ifoodFee: p.ifoodFeeCents, dateTime: p.dateTime,
+  });
+
+  const pedido = await tx.deliveryOrder.create({
+    data: {
+      shiftId: p.shiftId, routeId: p.routeId ?? null, motoboyId: p.motoboyId, source: p.source,
+      orderNumber: numero, customerName: p.customerName?.trim() || null, address: p.address?.trim() || null,
+      neighborhoodId: bairro?.id ?? null, neighborhoodRaw: bairroTexto,
+      ifoodFeeCents: p.ifoodFeeCents ?? null, internalFeeCents, feeProvisional,
+      manualReason: motivo, alreadyInOwnSite: !!p.alreadyInOwnSite, notes: p.notes?.trim() || null,
+      evidenceId: p.evidenceId, fieldOrigin, reviewReasons: Array.from(new Set(reasons)),
+      reviewStatus: reasons.length > 0 ? "PENDENTE" : "OK", createdById: p.userId,
+    },
+  });
+  await logAudit(tx, {
+    actorId: p.userId, action: "DELIVERY_ORDER_CREATED", targetType: "DeliveryOrder", targetId: pedido.id,
+    metadata: { source: p.source, internalFeeCents, ifoodFeeCents: p.ifoodFeeCents ?? null, review: pedido.reviewReasons },
+  });
+  return pedido;
+}
+
+/** Nunca apaga: cancela com motivo (libera o número pra relançar certo). */
+export async function cancelarPedido(tx: Tx, p: { userId: string; orderId: string; reason: string }) {
+  const o = await tx.deliveryOrder.findUnique({ where: { id: p.orderId } });
+  if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Pedido não encontrado.");
+  if (o.status !== "ATIVO") throw new RegraDeliveryError("JA_CANCELADO", "Esse pedido já está cancelado.");
+  if (p.reason.trim().length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o motivo do cancelamento.");
+  const up = await tx.deliveryOrder.update({ where: { id: o.id }, data: { status: "CANCELADO", cancelReason: p.reason.trim(), cancelledAt: new Date(), cancelledById: p.userId } });
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_CANCELLED", targetType: "DeliveryOrder", targetId: o.id, metadata: { reason: p.reason.trim() } });
+  return up;
+}
+
+/** Conferência da Administração (a rota exige director). */
+export async function aprovarPedido(tx: Tx, p: { userId: string; orderId: string; note?: string | null }) {
+  const o = await tx.deliveryOrder.findUnique({ where: { id: p.orderId } });
+  if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Pedido não encontrado.");
+  if (o.status !== "ATIVO") throw new RegraDeliveryError("JA_CANCELADO", "Pedido cancelado não precisa de conferência.");
+  if (o.reviewStatus !== "PENDENTE") throw new RegraDeliveryError("SEM_PENDENCIA", "Esse pedido não tem pendência.");
+  const up = await tx.deliveryOrder.update({
+    where: { id: o.id },
+    data: { reviewStatus: "APROVADO", reviewedById: p.userId, reviewedAt: new Date(), reviewNote: p.note?.trim() || null },
+  });
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_APPROVED", targetType: "DeliveryOrder", targetId: o.id, metadata: { reasons: o.reviewReasons } });
+  return up;
+}

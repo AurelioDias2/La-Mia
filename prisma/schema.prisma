@@ -396,6 +396,8 @@ model Motoboy {
 
   shifts             DeliveryShiftMotoboy[]
   machineAssignments CardMachineAssignment[]
+  DeliveryRoute      DeliveryRoute[]
+  DeliveryOrder      DeliveryOrder[]
 
   @@map("motoboys")
 }
@@ -410,7 +412,8 @@ model Neighborhood {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  history NeighborhoodFeeHistory[]
+  history       NeighborhoodFeeHistory[]
+  DeliveryOrder DeliveryOrder[]
 
   @@map("neighborhoods")
 }
@@ -433,20 +436,24 @@ model NeighborhoodFeeHistory {
 // autenticada) atrás de lib/storage.ts — dá pra trocar por Vercel Blob/S3
 // depois sem mexer nas telas.
 model Evidence {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   kind           String // ex: CAIXA_ABERTURA
   mimeType       String
   sizeBytes      Int
   sha256         String
   data           Bytes
   uploadedById   String
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
   // Foto substituída por uma nova versão: a antiga continua guardada.
   supersededById String?
+  // Resultado ORIGINAL da leitura por IA (nunca editado). O servidor compara com o que a pessoa confirmou.
+  aiRead         Json?
+  aiReadAt       DateTime?
 
-  openingShift DeliveryShift? @relation("ShiftOpeningEvidence")
-  cashMovement CashMovement?
-  cashClosing  CashClosing?
+  openingShift  DeliveryShift? @relation("ShiftOpeningEvidence")
+  cashMovement  CashMovement?
+  cashClosing   CashClosing?
+  deliveryOrder DeliveryOrder?
 
   @@index([kind, createdAt])
   @@map("evidences")
@@ -467,10 +474,12 @@ model DeliveryShift {
   expectedOpeningCents  Int?
   openingDivergenceNote String?
 
-  motoboys    DeliveryShiftMotoboy[]
-  movements   CashMovement[]
-  closings    CashClosing[]
-  assignments CardMachineAssignment[]
+  motoboys      DeliveryShiftMotoboy[]
+  movements     CashMovement[]
+  closings      CashClosing[]
+  assignments   CardMachineAssignment[]
+  DeliveryRoute DeliveryRoute[]
+  DeliveryOrder DeliveryOrder[]
 
   @@map("delivery_shifts")
 }
@@ -608,4 +617,92 @@ model CardMachineAssignment {
   @@index([shiftId])
   @@index([machineId, returnedAt])
   @@map("card_machine_assignments")
+}
+
+// ---------------------------------------------------------------------------
+// ENTREGAS (iFood e manuais) — fase 2
+// ---------------------------------------------------------------------------
+
+enum DeliverySource {
+  IFOOD
+  MANUAL
+}
+
+enum OrderReviewStatus {
+  OK // nada a conferir
+  PENDENTE // tem campo não lido, bairro divergente, taxa provisória etc.
+  APROVADO // a Administração conferiu
+}
+
+enum DeliveryOrderStatus {
+  ATIVO
+  CANCELADO // nunca apaga: cancela com motivo
+}
+
+// Uma saída do motoboy com vários pedidos.
+model DeliveryRoute {
+  id          String        @id @default(cuid())
+  shiftId     String
+  shift       DeliveryShift @relation(fields: [shiftId], references: [id])
+  motoboyId   String
+  motoboy     Motoboy       @relation(fields: [motoboyId], references: [id])
+  departedAt  DateTime      @default(now())
+  returnedAt  DateTime? // retorno normal: não gera cobrança
+  createdById String
+
+  orders DeliveryOrder[]
+
+  @@index([shiftId, motoboyId])
+  @@map("delivery_routes")
+}
+
+model DeliveryOrder {
+  id        String         @id @default(cuid())
+  shiftId   String
+  shift     DeliveryShift  @relation(fields: [shiftId], references: [id])
+  routeId   String?
+  route     DeliveryRoute? @relation(fields: [routeId], references: [id])
+  motoboyId String
+  motoboy   Motoboy        @relation(fields: [motoboyId], references: [id])
+  source    DeliverySource
+
+  orderNumber      String?
+  customerName     String?
+  address          String?
+  // Bairro da tabela oficial (se achado) + o texto como veio/foi digitado.
+  neighborhoodId   String?
+  neighborhood     Neighborhood? @relation(fields: [neighborhoodId], references: [id])
+  neighborhoodRaw  String?
+  // Taxa mostrada no iFood x taxa interna usada no pagamento. A interna é uma
+  // CÓPIA do valor vigente na hora: mudar a tabela depois não recalcula.
+  ifoodFeeCents    Int?
+  internalFeeCents Int?
+  feeProvisional   Boolean       @default(false) // bairro fora da tabela: taxa a revisar
+  manualReason     String? // obrigatório em entrega MANUAL
+  // Entrega manual já contabilizada no relatório do site próprio (não soma de novo no pagamento).
+  alreadyInOwnSite Boolean       @default(false)
+  notes            String?
+
+  evidenceId String   @unique
+  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+
+  // Origem de cada campo: IA | MANUAL | CORRIGIDO (a IA leu e a pessoa mudou).
+  fieldOrigin   Json
+  reviewStatus  OrderReviewStatus @default(OK)
+  reviewReasons String[]
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+
+  status        DeliveryOrderStatus @default(ATIVO)
+  cancelReason  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([shiftId, motoboyId])
+  @@index([reviewStatus])
+  @@map("delivery_orders")
 }

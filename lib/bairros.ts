@@ -34,3 +34,11 @@ export function buscarBairros<T extends BairroBuscavel>(bairros: T[], consulta: 
     .sort((a, c) => c.score - a.score || a.b.name.localeCompare(c.b.name, "pt-BR"))
     .map((p) => p.b);
 }
+
+/** O único bairro cujo nome ou apelido é IGUAL ao texto (sem acento/caixa). Se houver 0 ou 2+, devolve null: nunca escolhe quando há dúvida. */
+export function bairroExato<T extends BairroBuscavel>(bairros: T[], texto: string): T | null {
+  const q = normalizarTexto(texto);
+  if (!q) return null;
+  const iguais = bairros.filter((b) => [b.name, ...b.aliases].some((n) => normalizarTexto(n) === q));
+  return iguais.length === 1 ? iguais[0] : null;
+}

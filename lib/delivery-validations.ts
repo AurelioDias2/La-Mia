@@ -58,3 +58,25 @@ export const maquininhaSchema = z.object({
 });
 export const maquininhaEdicaoSchema = maquininhaSchema.partial().extend({ active: z.boolean().optional() });
 export const entregarSchema = z.object({ motoboyId: z.string().min(1, "Escolha o motoboy.") });
+
+const centavosOpcional = z.string().optional().nullable();
+export const pedidoSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  routeId: z.string().optional().nullable(),
+  source: z.enum(["IFOOD", "MANUAL"]),
+  evidenceId: z.string().optional().nullable(),
+  orderNumber: z.string().optional().nullable(),
+  customerName: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+  dateTime: z.string().optional().nullable(),
+  neighborhoodId: z.string().optional().nullable(),
+  neighborhoodRaw: z.string().optional().nullable(),
+  ifoodFee: centavosOpcional, // texto digitado ("10,00")
+  typedFee: centavosOpcional, // manual ou provisória
+  manualReason: z.string().optional().nullable(),
+  alreadyInOwnSite: z.boolean().optional(),
+  notes: z.string().optional().nullable(),
+});
+export const lerComandaSchema = z.object({ evidenceId: z.string().min(1) });
+export const novaRotaSchema = z.object({ motoboyId: z.string().min(1, "Escolha o motoboy.") });
+export const aprovarSchema = z.object({ note: z.string().optional().nullable() });
