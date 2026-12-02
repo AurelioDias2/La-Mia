@@ -253,3 +253,25 @@ describe("conferência da Administração", () => {
     expect(ap.reviewReasons.length).toBeGreaterThan(0); // o motivo original continua visível
   });
 });
+
+describe("leitura por IA desligada (tudo manual, a foto é a prova)", () => {
+  beforeEach(resetDb);
+
+  it("com a IA desligada, pedido digitado na mão com foto NÃO fica pendente só por isso", async () => {
+    const antes = process.env.LEITURA_IA_ATIVA;
+    process.env.LEITURA_IA_ATIVA = "false";
+    try {
+      const { u, zeId, farol, shift } = await cenario();
+      const p = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id), orderNumber: "Z1", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
+      expect(p.reviewStatus).toBe("OK");
+      expect(p.reviewReasons).toEqual([]);
+      expect(p.fieldOrigin).toMatchObject({ orderNumber: "MANUAL", customerName: "MANUAL", ifoodFee: "MANUAL" });
+      // mesmo desligada, as outras regras continuam: bairro fora da tabela pede conferência
+      const fora = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id), orderNumber: "Z2", neighborhoodRaw: "Bairro Novo", ifoodFeeCents: 1000, typedFeeCents: 900 });
+      expect(fora.reviewReasons).toEqual(expect.arrayContaining(["BAIRRO_NAO_CADASTRADO", "TAXA_PROVISORIA"]));
+      expect(fora.reviewReasons).not.toContain("IA_NAO_TENTADA");
+    } finally {
+      process.env.LEITURA_IA_ATIVA = antes;
+    }
+  });
+});

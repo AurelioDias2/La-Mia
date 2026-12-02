@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { iaLigada } from "@/lib/ia-config";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { bairroExato, normalizarTexto } from "@/lib/bairros";
 import { CAMPOS_COMANDA, type CampoComanda, type LeituraComanda } from "@/lib/comanda-ia";
@@ -163,7 +164,9 @@ export async function registrarPedido(
 
   // O que a IA leu (guardado no servidor junto da foto — o cliente não consegue forjar).
   const leitura = (foto.aiRead as LeituraComanda | null) ?? null;
-  if (!leitura) reasons.push("IA_NAO_TENTADA");
+  if (!leitura) {
+    if (iaLigada()) reasons.push("IA_NAO_TENTADA"); // com a IA desligada, tudo manual é o normal
+  }
   else {
     if (leitura.status === "FALHOU") reasons.push("IA_FALHOU");
     // No iFood a taxa de entrega é digitada pela atendente (a foto comprova); não ler = normal.

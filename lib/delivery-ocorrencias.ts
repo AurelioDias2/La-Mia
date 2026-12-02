@@ -1,5 +1,6 @@
 import { IncidentErrorType, IncidentOrigin, ExtraFeeReason, ReturnReason, ProductDestination, Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { iaLigada } from "@/lib/ia-config";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { garantirMotoboyNoExpediente } from "@/lib/delivery-pedidos";
 import { normalizarTexto } from "@/lib/bairros";
@@ -127,7 +128,9 @@ export async function registrarReenvio(
 
   // O que a IA leu da comanda (guardado no servidor, junto da foto).
   const leitura = (foto.aiRead as LeituraProdutos | null) ?? null;
-  if (!leitura) reasons.push("IA_NAO_TENTADA");
+  if (!leitura) {
+    if (iaLigada()) reasons.push("IA_NAO_TENTADA");
+  }
   else {
     if (leitura.status === "FALHOU") reasons.push("IA_FALHOU");
     if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");

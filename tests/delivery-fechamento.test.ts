@@ -6,7 +6,7 @@ import { abrirExpediente } from "../lib/delivery-shift";
 import { criarBairro, criarMotoboy } from "../lib/delivery-cadastros";
 import { criarRota, registrarPedido } from "../lib/delivery-pedidos";
 import { fecharCaixa, registrarMovimento, saldoDoCaixa } from "../lib/delivery-caixa";
-import { anularFechamento, encerrarExpediente, fecharMotoboy, listarDias, reabrirExpediente, resumoGeral } from "../lib/delivery-fechamento";
+import { anularFechamento, apagarExpedienteDeTeste, encerrarExpediente, fecharMotoboy, listarDias, reabrirExpediente, resumoGeral } from "../lib/delivery-fechamento";
 import { criarMaquininha, devolverMaquininha, entregarMaquininha } from "../lib/delivery-maquininhas";
 import { relatorioMotoboy } from "../lib/delivery-relatorio-motoboy";
 import { analisarPeriodo } from "../lib/delivery-analises";
@@ -245,5 +245,24 @@ describe("relatório do motoboy", () => {
     const r = await relatorioMotoboy(prisma, { motoboyId: ze.id, de: new Date(Date.UTC(2026, 10, 1)), ate: new Date(Date.UTC(2026, 10, 5)), comPagamentos: true });
     expect(r.dias).toEqual([]);
     expect(r.totais.totalCents).toBe(0);
+  });
+});
+
+describe("apagar dia de teste (só Administração)", () => {
+  beforeEach(resetDb);
+
+  it("apaga o dia e tudo dele (inclusive fotos), registra no histórico e libera abrir o dia de novo", async () => {
+    const { u, ze, shift } = await cenario();
+    await fecharMotoboy(prisma, { userId: u.id, shiftId: shift.id, motoboyId: ze.id, siteCount: 1, siteFeesCents: 800, siteReportEvidenceId: await foto(u.id, "RELATORIO_SITE"), reportedCents: 3200 });
+    await registrarMovimento(prisma, { userId: u.id, shiftId: shift.id, kind: "SAIDA", category: "TROCO_ENTREGA", amountCents: 500, party: "Zé", reason: "Troco R$ 50", evidenceId: await foto(u.id, "CAIXA_MOVIMENTO") });
+    await expect(apagarExpedienteDeTeste(prisma, { userId: u.id, shiftId: shift.id, confirmacao: "sim" })).rejects.toMatchObject({ codigo: "CONFIRMACAO_OBRIGATORIA" });
+    const c = await apagarExpedienteDeTeste(prisma, { userId: u.id, shiftId: shift.id, confirmacao: "apagar" });
+    expect(c).toMatchObject({ entregas: 4, movimentosCaixa: 1, fechamentosMotoboy: 1 });
+    expect(await prisma.deliveryShift.count()).toBe(0);
+    expect(await prisma.deliveryOrder.count()).toBe(0);
+    expect(await prisma.evidence.count()).toBe(0);
+    expect(await prisma.motoboy.count()).toBe(1); // cadastros ficam
+    expect((await prisma.auditLog.findMany({ where: { action: "SHIFT_DELETED_TEST" } })).length).toBe(1);
+    await abrirExpediente(prisma, { userId: u.id, businessDate: HOJE, openingCashCents: 5000, evidenceId: await foto(u.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id] });
   });
 });

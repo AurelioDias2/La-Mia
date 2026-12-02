@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireDelivery } from "@/lib/session";
+import { iaLigada } from "@/lib/ia-config";
 import { lerCorpo, naoAutorizado } from "@/lib/delivery-http";
 import { lerComandaSchema } from "@/lib/delivery-validations";
 import { lerComanda } from "@/lib/comanda-ia";
@@ -14,6 +15,8 @@ const LIMITE_POR_HORA = 150; // trava de custo: leitura é paga por foto
 export async function POST(req: Request) {
   const { session, error } = await requireDelivery();
   if (error) return naoAutorizado();
+  // IA desligada: a tela segue 100% manual (a foto continua obrigatória).
+  if (!iaLigada()) return NextResponse.json({ desligada: true, leitura: null });
   const { data, resposta } = await lerCorpo(req, lerComandaSchema);
   if (resposta) return resposta;
 

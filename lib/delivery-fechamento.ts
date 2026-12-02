@@ -307,3 +307,63 @@ export async function listarDias(tx: Tx, limite = 20) {
     totalMotoboysCents: s.motoboyClosings.reduce((a, m) => a + m.calculatedCents, 0),
   }));
 }
+
+/**
+ * SÓ Administração, pra limpar um dia de TESTE: apaga de verdade o expediente e tudo que foi lançado nele
+ * (entregas, caixa, fechamentos, ocorrências, maquininhas do dia e as fotos), pra poder abrir o dia de novo.
+ * É a única exceção à regra de "nada é apagado": exige digitar APAGAR e fica registrada no histórico com as contagens.
+ * Recusa se houver pagamento a motoboy em dinheiro ligado ao caixa desse dia (estorne o pagamento antes).
+ */
+export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shiftId: string; confirmacao: string }) {
+  if (p.confirmacao.trim().toUpperCase() !== "APAGAR") throw new RegraDeliveryError("CONFIRMACAO_OBRIGATORIA", "Digite APAGAR para confirmar.");
+  const shift = await tx.deliveryShift.findUnique({ where: { id: p.shiftId } });
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  const where = { shiftId: p.shiftId };
+
+  const movs = await tx.cashMovement.findMany({ where, select: { id: true, evidenceId: true } });
+  const pagamentos = await tx.motoboyPayment.count({ where: { cashMovementId: { in: movs.map((m) => m.id) } } });
+  if (pagamentos > 0) {
+    throw new RegraDeliveryError("TEM_PAGAMENTO", "Esse dia tem pagamento a motoboy em dinheiro. Estorne o pagamento (aba Pagamentos) antes de apagar o dia.");
+  }
+
+  const [closings, fechamentos, extras, retornos, erros, pedidos, rotas, atribuicoes] = await Promise.all([
+    tx.cashClosing.findMany({ where, select: { id: true, evidenceId: true } }),
+    tx.motoboyClosing.findMany({ where, select: { id: true, siteReportEvidenceId: true, cardReportEvidenceId: true } }),
+    tx.extraFee.findMany({ where, select: { id: true, evidenceId: true } }),
+    tx.motoboyReturn.findMany({ where, select: { id: true, evidenceId: true } }),
+    tx.wrongOrderIncident.findMany({ where, select: { id: true, evidenceId: true } }),
+    tx.deliveryOrder.findMany({ where, select: { id: true, evidenceId: true } }),
+    tx.deliveryRoute.findMany({ where, select: { id: true } }),
+    tx.cardMachineAssignment.findMany({ where, select: { id: true } }),
+  ]);
+  const evidencias = [
+    shift.openingEvidenceId, ...movs.map((m) => m.evidenceId), ...closings.map((c) => c.evidenceId),
+    ...fechamentos.flatMap((f) => [f.siteReportEvidenceId, f.cardReportEvidenceId]), ...extras.map((e) => e.evidenceId),
+    ...retornos.map((r) => r.evidenceId), ...erros.map((e) => e.evidenceId), ...pedidos.map((o) => o.evidenceId),
+  ].filter((x): x is string => !!x);
+  const alvos = [...pedidos, ...erros, ...retornos, ...extras, ...movs].map((x) => x.id);
+
+  // Ordem respeita as chaves estrangeiras.
+  await tx.motoboyClosing.deleteMany({ where });
+  await tx.extraFee.deleteMany({ where });
+  await tx.motoboyReturn.deleteMany({ where });
+  await tx.wrongOrderIncident.deleteMany({ where }); // produtos caem junto
+  await tx.deliveryOrder.deleteMany({ where });
+  await tx.deliveryRoute.deleteMany({ where });
+  await tx.cardMachineAssignment.deleteMany({ where });
+  await tx.cashClosing.deleteMany({ where });
+  await tx.cashMovement.deleteMany({ where });
+  await tx.deliveryChangeRequest.deleteMany({ where: { targetId: { in: alvos } } });
+  await tx.deliveryShift.delete({ where: { id: p.shiftId } }); // motoboys do dia caem junto
+  await tx.evidence.deleteMany({ where: { id: { in: evidencias } } });
+
+  const contagens = {
+    entregas: pedidos.length, pedidosErrados: erros.length, retornos: retornos.length, taxasExtras: extras.length, movimentosCaixa: movs.length,
+    fechamentosCaixa: closings.length, fechamentosMotoboy: fechamentos.length, rotas: rotas.length, maquininhas: atribuicoes.length, fotos: evidencias.length,
+  };
+  await logAudit(tx, {
+    actorId: p.userId, action: "SHIFT_DELETED_TEST", targetType: "DeliveryShift", targetId: p.shiftId,
+    metadata: { data: shift.businessDate.toISOString().slice(0, 10), statusAnterior: shift.status, ...contagens },
+  });
+  return contagens;
+}

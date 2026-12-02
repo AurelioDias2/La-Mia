@@ -45,6 +45,11 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 - **Motoboy**: cadastro rápido só com o nome (Pix, WhatsApp etc. depois, em "Editar"); também dá pra cadastrar direto no pedido.
 - **Logins do Delivery** (aba "Logins", só Administração): cria usuário + senha só do Delivery (sem ficha de funcionário), um por pessoa ou genérico; senha aparece uma vez; nova senha, desativar, operacional/responsável. Quem tem só login do Delivery entra direto no Delivery.
 
+## Tudo manual + conferência das fotos + limpar teste
+- **Leitura por IA desligada por padrão** (`LEITURA_IA_ATIVA=true` liga de novo): a equipe digita tudo (cliente, nº, bairro, valor da entrega, motoboy) e a foto é a prova; sem IA, "digitado na mão" não gera pendência.
+- **Conferir fotos** (só Administração; também no menu do Painel do Diretor): todas as fotos do período ao lado do que foi digitado, com filtros (pedem atenção, pedidos errados, cancelados, por tipo e motoboy). Alertas por regra: conferência pendente, valor da entrega bem diferente da taxa do bairro, bairro fora da tabela, mesma foto em vários lançamentos, saída que não é troco, divergência de caixa/fechamento, foto enviada sem lançamento, cancelados.
+- **Apagar dia de teste / Reabrir dia** (Painel, só Administração): apaga de verdade o dia e tudo dele (exige digitar APAGAR; fica no histórico com as contagens) pra abrir o expediente de novo.
+
 ## Encerrar o dia, relatório do motoboy e acesso total
 - **Encerrar e enviar o dia** (fim da tela Fechamento): exige o caixa fechado; se faltar motoboy fechar ou maquininha voltar, só encerra com confirmação + motivo e o dia fica "Enviado com pendências". Depois disso o dia não aceita lançamentos; o dia seguinte abre normalmente. Administração vê tudo em **Dias enviados** e pode reabrir (reabre o caixa também; histórico guardado).
 - **Relatório do motoboy** (todos do Delivery): por período, tudo que foi lançado — rotas e entregas com foto da nota, reentregas, retornos, taxas extras, site próprio, extrato da maquininha, total e (só Administração/Responsável) pagamentos.

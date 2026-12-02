@@ -24,6 +24,27 @@ export default function DeliveryPainel() {
   const [novoId, setNovoId] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [nivel, setNivel] = useState<string | null>(null);
+
+  async function reabrirDia() {
+    if (!shift) return;
+    const motivo = prompt("Reabrir esse dia? O caixa também é reaberto e o fechamento antigo continua guardado. Motivo:");
+    if (!motivo) return;
+    const res = await fetch("/api/delivery/expediente/reabrir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shiftId: shift.id, reason: motivo }) });
+    if (!res.ok) alert((await res.json().catch(() => null))?.message ?? "Não foi possível reabrir.");
+    load();
+  }
+
+  async function apagarDia() {
+    if (!shift) return;
+    const c = prompt("ATENÇÃO: isso APAGA DE VERDADE o dia de hoje e tudo que foi lançado nele (entregas, caixa, fechamentos e fotos), pra você poder abrir o dia de novo. Use só pra limpar teste.\n\nDigite APAGAR para confirmar:");
+    if (!c) return;
+    const res = await fetch("/api/delivery/expediente/apagar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shiftId: shift.id, confirmacao: c }) });
+    const d = await res.json().catch(() => null);
+    if (!res.ok) alert(d?.message ?? "Não foi possível apagar.");
+    else alert(`Dia apagado (${d.entregas} entregas, ${d.movimentosCaixa} lançamentos de caixa, ${d.fotos} fotos). Agora é só abrir o expediente de novo.`);
+    load();
+  }
 
   async function load() {
     const [s, m] = await Promise.all([
@@ -35,6 +56,7 @@ export default function DeliveryPainel() {
   }
   useEffect(() => {
     load();
+    fetch("/api/delivery/me").then((r) => r.json()).then((d) => setNivel(d.level));
   }, []);
 
   async function adicionar() {
@@ -94,6 +116,12 @@ export default function DeliveryPainel() {
                 <p className="text-xs text-carvao-500">Motoboys</p>
               </div>
             </div>
+            {nivel === "ADMIN" && (
+              <div className="mt-3 flex flex-wrap gap-3 border-t border-carvao-100 pt-2 text-xs font-semibold">
+                {shift.status !== "ABERTO" && <button onClick={reabrirDia} className="text-vinho-500 hover:underline">Reabrir esse dia</button>}
+                <button onClick={apagarDia} className="text-vinho-500 hover:underline">Apagar esse dia (só teste)</button>
+              </div>
+            )}
             <a href={`/api/delivery/evidence/${shift.openingEvidenceId}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-xs font-semibold text-vinho-500 hover:underline">
               Ver foto do caixa na abertura
             </a>
