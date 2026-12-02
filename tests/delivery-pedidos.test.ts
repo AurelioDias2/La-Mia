@@ -129,13 +129,13 @@ describe("pedidos iFood", () => {
     expect(p.fieldOrigin).toMatchObject({ orderNumber: "IA", customerName: "CORRIGIDO" });
   });
 
-  it("campo não lido pela IA gera alerta por campo; quem digitou fica como MANUAL", async () => {
+  it("campo que a IA não leu não gera pendência (a pessoa digita nome e bairro); o digitado fica como MANUAL", async () => {
     const { u, zeId, farol, shift } = await cenario();
     const parcial = LEITURA_OK({ customerName: null });
     parcial.status = "PARCIAL";
     parcial.naoLidos = ["customerName"];
     const p = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, parcial), orderNumber: "A123", customerName: "Maria", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
-    expect(p.reviewReasons).toContain("CAMPO_NAO_LIDO:customerName");
+    expect(p.reviewReasons.some((r) => r.startsWith("CAMPO_NAO_LIDO"))).toBe(false);
     expect(p.fieldOrigin).toMatchObject({ customerName: "MANUAL" });
   });
 
@@ -295,5 +295,38 @@ describe("valor digitado x foto (a IA confere, o digitado vale)", () => {
     expect(igual.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
     const semLeitura = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ ifoodFeeCents: null })), orderNumber: "D4", customerName: "Ana", neighborhoodId: farol.id, ifoodFeeCents: 1000 });
     expect(semLeitura.reviewReasons.some((r) => r.startsWith("VALOR_DIVERGENTE"))).toBe(false);
+  });
+});
+
+describe("pedido iFood simples: nome, foto e bairro (a IA completa o resto)", () => {
+  beforeEach(resetDb);
+
+  it("sem número, endereço e valor digitados: pega da leitura da foto; nada fica pendente", async () => {
+    const { u, zeId, farol, shift } = await cenario();
+    const p = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ orderNumber: "7001", address: "Rua das Flores, 10", ifoodFeeCents: 900 })), customerName: "Maria", neighborhoodId: farol.id });
+    expect(p).toMatchObject({ orderNumber: "7001", address: "Rua das Flores, 10", ifoodFeeCents: 900, internalFeeCents: 800 });
+    expect(p.reviewStatus).toBe("OK");
+    expect(p.fieldOrigin).toMatchObject({ orderNumber: "IA", address: "IA", customerName: "CORRIGIDO" }); // a IA leu "Maria Souza", ela digitou "Maria"
+  });
+
+  it("IA não leu nada: registra mesmo assim (só nome, foto e bairro), sem pendência por falta de número ou valor", async () => {
+    const { u, zeId, farol, shift } = await cenario();
+    const vazia = LEITURA_OK({ orderNumber: null, address: null, ifoodFeeCents: null, customerName: null });
+    const p = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, vazia), customerName: "Maria", neighborhoodId: farol.id });
+    expect(p.orderNumber).toBeNull();
+    expect(p.ifoodFeeCents).toBeNull();
+    expect(p.reviewReasons.some((r) => r.startsWith("SEM_NUMERO") || r.startsWith("TAXA_IFOOD"))).toBe(false);
+  });
+
+  it("número lido pela IA igual a um já lançado: não trava, registra sem número e avisa possível duplicidade", async () => {
+    const { u, zeId, farol, shift } = await cenario();
+    await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ orderNumber: "8001" })), customerName: "Ana", neighborhoodId: farol.id });
+    const dup = await registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ orderNumber: "8001" })), customerName: "Bia", neighborhoodId: farol.id });
+    expect(dup.orderNumber).toBeNull();
+    expect(dup.reviewStatus).toBe("PENDENTE");
+    expect(dup.reviewReasons).toContain("POSSIVEL_DUPLICIDADE:8001");
+    expect(rotuloMotivo("POSSIVEL_DUPLICIDADE:8001")).toContain("8001");
+    // número DIGITADO repetido continua sendo barrado
+    await expect(registrarPedido(prisma, { userId: u.id, shiftId: shift.id, motoboyId: zeId, source: "IFOOD", evidenceId: await foto(u.id, LEITURA_OK({ orderNumber: "8001" })), orderNumber: "8001", customerName: "Cris", neighborhoodId: farol.id })).rejects.toMatchObject({ codigo: "PEDIDO_DUPLICADO" });
   });
 });

@@ -30,7 +30,6 @@ export function PedidoRapido({
 }) {
   const [motoboyId, setMotoboyId] = useState("");
   const [cliente, setCliente] = useState("");
-  const [numero, setNumero] = useState("");
   const [valor, setValor] = useState("");
   const [fotoId, setFotoId] = useState<string | null>(null);
   const [fotoKey, setFotoKey] = useState(0);
@@ -69,7 +68,6 @@ export function PedidoRapido({
         const l: Leitura = d.leitura;
         setLeitura(l);
         if (!clienteTocado.current && l.campos.customerName) setCliente(l.campos.customerName);
-        setNumero((x) => x || l.campos.orderNumber || "");
         if (l.campos.neighborhood) {
           const exato = (d.bairro.sugestoes as Bairro[]).find((b) => b.id === d.bairro.exatoId);
           if (exato) { setBairro(exato); setBairroTexto(exato.name); }
@@ -99,7 +97,7 @@ export function PedidoRapido({
   const precisaBairro = !bairro; // tudo manual: o bairro é sempre digitado e escolhido na lista
   const foraDaTabela = precisaBairro && bairroTexto.trim().length > 1 && sugestoes.length === 0;
   const pronto =
-    !!motoboyId && !!fotoId && !lendo && cliente.trim().length >= 2 && valor.trim().length > 0 &&
+    !!motoboyId && !!fotoId && !lendo && cliente.trim().length >= 2 &&
     (!!bairro || (bairroTexto.trim().length > 1 && (!foraDaTabela || valorBairro.trim().length > 0)));
 
   async function adicionarMotoboy() {
@@ -120,7 +118,7 @@ export function PedidoRapido({
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           motoboyId, routeId, source: "IFOOD", evidenceId: fotoId,
-          orderNumber: numero.trim() || c?.orderNumber || "", customerName: cliente, address: c?.address ?? "", dateTime: c?.dateTime ?? "",
+          orderNumber: "", customerName: cliente, address: c?.address ?? "", dateTime: c?.dateTime ?? "",
           neighborhoodId: bairro?.id ?? null, neighborhoodRaw: bairroTexto, ifoodFee: valor, typedFee: foraDaTabela ? valorBairro : "",
         }),
       });
@@ -128,7 +126,7 @@ export function PedidoRapido({
       try { localStorage.setItem(CHAVE_MOTOBOY, motoboyId); } catch { /* ok */ }
       const m = motoboys.find((x) => x.id === motoboyId);
       setOk(`Salvo: ${cliente.trim()} · ${m ? nome(m) : ""} · ${formatBRL(parseBRL(valor) ?? 0)}`);
-      setCliente(""); setNumero(""); setValor(""); setBairro(null); setBairroTexto(""); setSugestoes([]); setFotoId(null); setFotoKey((k) => k + 1); clienteTocado.current = false; setValorBairro("");
+      setCliente(""); setValor(""); setBairro(null); setBairroTexto(""); setSugestoes([]); setFotoId(null); setFotoKey((k) => k + 1); clienteTocado.current = false; setValorBairro("");
       onSalvo();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Não foi possível registrar.");
@@ -147,11 +145,6 @@ export function PedidoRapido({
         <input className="field-input" value={cliente} onChange={(e) => { clienteTocado.current = true; setCliente(e.target.value); }} autoComplete="off" />
       </div>
 
-      <div>
-        <label className="field-label">Nº do pedido (se tiver)</label>
-        <input className="field-input" value={numero} onChange={(e) => setNumero(e.target.value)} autoComplete="off" />
-      </div>
-
       <PhotoCapture key={fotoKey} kind="COMANDA" label="Foto do pedido (obrigatória)" onChange={setFotoId} />
       {lendo && <p className="text-xs text-carvao-500">Lendo a foto…</p>}
       {leitura && !lendo && leitura.status !== "FALHOU" && (
@@ -165,7 +158,7 @@ export function PedidoRapido({
       )}
 
       <div>
-        <label className="field-label">Valor da entrega (R$)</label>
+        <label className="field-label">Valor da entrega (R$) — opcional</label>
         <input className="field-input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex: 8,50" />
       </div>
 

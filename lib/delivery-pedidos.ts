@@ -113,7 +113,16 @@ export async function registrarPedido(
     throw new RegraDeliveryError("FOTO_INVALIDA", "Foto inválida. Envie a foto da comanda de novo.");
   }
 
-  const numero = p.orderNumber?.trim() || null;
+  // O que a IA leu (guardado no servidor junto da foto — o cliente não consegue forjar). O que a pessoa DIGITA é o que vale;
+  // o que ela não digitou (número, endereço, valor da entrega) é completado pela leitura da foto, quando houver.
+  const leitura = (foto.aiRead as LeituraComanda | null) ?? null;
+  const lido = leitura && leitura.status !== "FALHOU" ? leitura.campos : null;
+  const reasons: string[] = [];
+  const numeroDigitado = p.orderNumber?.trim() || null;
+  let numero = numeroDigitado || lido?.orderNumber?.trim() || null;
+  const numeroDaIA = !numeroDigitado && !!numero;
+  const endereco = p.address?.trim() || lido?.address?.trim() || null;
+  const ifoodFee = p.ifoodFeeCents ?? (p.source === "IFOOD" ? lido?.ifoodFeeCents ?? null : null);
   const motivo = p.manualReason?.trim() || null;
   if (p.source === "MANUAL" && (!motivo || motivo.length < 5)) {
     throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o motivo do lançamento manual.");
@@ -131,12 +140,14 @@ export async function registrarPedido(
   if (numero) {
     const dup = await tx.deliveryOrder.findFirst({ where: { shiftId: p.shiftId, source: p.source, orderNumber: numero, status: "ATIVO" } });
     if (dup) {
-      throw new RegraDeliveryError("PEDIDO_DUPLICADO", `O pedido ${numero} já foi lançado hoje. Se é uma reentrega, use o registro de reentrega.`);
+      // Número digitado repetido = duplicidade (barra). Número só lido pela IA pode ser leitura errada: registra sem o número e avisa.
+      if (!numeroDaIA) throw new RegraDeliveryError("PEDIDO_DUPLICADO", `O pedido ${numero} já foi lançado hoje. Se é uma reentrega, use o registro de reentrega.`);
+      reasons.push(`POSSIVEL_DUPLICIDADE:${numero}`);
+      numero = null;
     }
   }
 
   // Taxa interna: congelada a partir da tabela (iFood) ou digitada (manual / provisória).
-  const reasons: string[] = [];
   let internalFeeCents: number | null = null;
   let feeProvisional = false;
   if (p.source === "IFOOD") {
@@ -151,7 +162,6 @@ export async function registrarPedido(
       internalFeeCents = p.typedFeeCents;
       feeProvisional = true;
     }
-    if (p.ifoodFeeCents == null) reasons.push("TAXA_IFOOD_NAO_INFORMADA");
   } else {
     if (p.typedFeeCents == null || p.typedFeeCents < 0) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o valor da entrega.");
     internalFeeCents = p.typedFeeCents;
@@ -160,18 +170,13 @@ export async function registrarPedido(
       feeProvisional = true;
     } else if (bairro.internalFeeCents !== p.typedFeeCents) reasons.push("TAXA_DIFERENTE_DA_TABELA");
   }
-  if (!numero) reasons.push("SEM_NUMERO");
 
-  // O que a IA leu (guardado no servidor junto da foto — o cliente não consegue forjar).
-  const leitura = (foto.aiRead as LeituraComanda | null) ?? null;
   if (!leitura) {
     if (iaLigada()) reasons.push("IA_NAO_TENTADA"); // com a IA desligada, tudo manual é o normal
   }
   else {
     if (leitura.status === "FALHOU") reasons.push("IA_FALHOU");
-    // No iFood a taxa de entrega é digitada pela atendente (a foto comprova); não ler = normal.
-    const esperados = leitura.naoLidos.filter((c) => !(p.source === "IFOOD" && c === "ifoodFee"));
-    for (const c of esperados) if (leitura.status !== "FALHOU") reasons.push(`CAMPO_NAO_LIDO:${c}`);
+    // Campo que a IA não conseguiu ler não é problema: a pessoa digita nome e bairro, e número/endereço/valor são opcionais.
     if (leitura.status !== "FALHOU" && p.source === "IFOOD" && leitura.origemSugerida === "SITE_PROPRIO") reasons.push("PARECE_SITE_PROPRIO");
     if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");
     // O valor digitado é o que vale; se a IA leu OUTRO valor de entrega na foto, a divergência fica registrada (a mais/a menos).
@@ -189,16 +194,16 @@ export async function registrarPedido(
   }
 
   const fieldOrigin = origemDosCampos(leitura, {
-    orderNumber: numero, customerName: p.customerName, address: p.address,
-    neighborhood: bairroTexto, ifoodFee: p.ifoodFeeCents, dateTime: p.dateTime,
-  }, p.source === "IFOOD" ? ["ifoodFee"] : []);
+    orderNumber: numero, customerName: p.customerName, address: endereco,
+    neighborhood: bairroTexto, ifoodFee, dateTime: p.dateTime,
+  }, p.source === "IFOOD" && p.ifoodFeeCents != null ? ["ifoodFee"] : []);
 
   const pedido = await tx.deliveryOrder.create({
     data: {
       shiftId: p.shiftId, routeId: p.routeId ?? null, motoboyId: p.motoboyId, source: p.source,
-      orderNumber: numero, customerName: p.customerName?.trim() || null, address: p.address?.trim() || null,
+      orderNumber: numero, customerName: p.customerName?.trim() || null, address: endereco,
       neighborhoodId: bairro?.id ?? null, neighborhoodRaw: bairroTexto,
-      ifoodFeeCents: p.ifoodFeeCents ?? null, internalFeeCents, feeProvisional,
+      ifoodFeeCents: ifoodFee, internalFeeCents, feeProvisional,
       manualReason: motivo, alreadyInOwnSite: !!p.alreadyInOwnSite, notes: p.notes?.trim() || null,
       evidenceId: p.evidenceId, fieldOrigin, reviewReasons: Array.from(new Set(reasons)),
       reviewStatus: reasons.length > 0 ? "PENDENTE" : "OK", createdById: p.userId,
@@ -206,7 +211,7 @@ export async function registrarPedido(
   });
   await logAudit(tx, {
     actorId: p.userId, action: "DELIVERY_ORDER_CREATED", targetType: "DeliveryOrder", targetId: pedido.id,
-    metadata: { source: p.source, internalFeeCents, ifoodFeeCents: p.ifoodFeeCents ?? null, review: pedido.reviewReasons },
+    metadata: { source: p.source, internalFeeCents, ifoodFeeCents: ifoodFee, review: pedido.reviewReasons },
   });
   return pedido;
 }

@@ -14,6 +14,7 @@ export const ROTULO_CAMPO: Record<CampoComanda, string> = {
 
 /** Por que um pedido ficou pendente de conferência, em português claro. */
 export function rotuloMotivo(codigo: string): string {
+  if (codigo.startsWith("POSSIVEL_DUPLICIDADE:")) return `Possível duplicidade: a foto parece ser do pedido ${codigo.split(":")[1]}, que já foi lançado hoje`;
   if (codigo.startsWith("VALOR_DIVERGENTE_FOTO:")) {
     const [, digitado, foto] = codigo.split(":").map(Number);
     const dif = digitado - foto;
