@@ -2,9 +2,9 @@ import { IncidentErrorType, IncidentOrigin, ExtraFeeReason, ReturnReason, Produc
 import { logAudit } from "@/lib/audit";
 import { iaLigada } from "@/lib/ia-config";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
-import { garantirMotoboyNoExpediente } from "@/lib/delivery-pedidos";
+import { criarRota, garantirMotoboyNoExpediente } from "@/lib/delivery-pedidos";
 import { normalizarTexto } from "@/lib/bairros";
-import type { LeituraProdutos } from "@/lib/comanda-produtos-ia";
+import { interpretarProdutos, lerProdutosComanda, type LeituraProdutos } from "@/lib/comanda-produtos-ia";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -77,6 +77,8 @@ export async function registrarReenvio(
     otherExpenseCents?: number | null;
     otherExpenseNote?: string | null;
     products: ProdutoReenvio[];
+    /** Registro rápido do balcão: a leitura da foto e o preço dos cookies vêm DEPOIS, então a falta deles não vira pendência. */
+    rapido?: boolean;
   }
 ) {
   if (!(p.origin in IncidentOrigin)) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha a origem do pedido (iFood, site próprio ou manual).");
@@ -129,14 +131,15 @@ export async function registrarReenvio(
   // O que a IA leu da comanda (guardado no servidor, junto da foto).
   const leitura = (foto.aiRead as LeituraProdutos | null) ?? null;
   if (!leitura) {
-    if (iaLigada()) reasons.push("IA_NAO_TENTADA");
+    if (iaLigada() && !p.rapido) reasons.push("IA_NAO_TENTADA");
   }
   else {
     if (leitura.status === "FALHOU") reasons.push("IA_FALHOU");
     if (leitura.qualidadeFoto === "ruim") reasons.push("FOTO_RUIM");
     if (leitura.descontoOuCombo) reasons.push("PRECO_COM_DESCONTO_OU_COMBO");
   }
-  if (p.comandaDeliveryFeeCents == null) reasons.push("TAXA_COMANDA_NAO_INFORMADA");
+  if (p.comandaDeliveryFeeCents == null && !p.rapido) reasons.push("TAXA_COMANDA_NAO_INFORMADA");
+  if (p.rapido) reasons.push("NOVO_REENVIO");
 
   let productsCents = 0;
   const linhas = p.products.map((pr) => {
@@ -145,7 +148,7 @@ export async function registrarReenvio(
     let priceSource: "IA" | "MANUAL" | "CORRIGIDO" | "NAO_INFORMADO";
     if (pr.unitPriceCents == null) {
       priceSource = "NAO_INFORMADO";
-      reasons.push(`PRECO_NAO_INFORMADO:${nome}`);
+      if (!p.rapido) reasons.push(`PRECO_NAO_INFORMADO:${nome}`);
     } else if (ia && ia.unitCents != null) {
       priceSource = ia.unitCents === pr.unitPriceCents ? "IA" : "CORRIGIDO";
     } else {
@@ -177,6 +180,7 @@ export async function registrarReenvio(
       otherExpenseCents: other, otherExpenseNote: p.otherExpenseNote?.trim() || null,
       productsCents, totalCents,
       fieldOrigin: Object.fromEntries(linhas.map((l) => [l.name, l.priceSource])),
+      quickEntry: !!p.rapido,
       reviewReasons: uniq, reviewStatus: uniq.length > 0 ? "PENDENTE" : "OK", createdById: p.userId,
       products: { create: linhas },
     },
@@ -343,4 +347,118 @@ export async function resumoOcorrencias(tx: Tx, shiftId: string) {
     taxasExtrasCents: taxasExtras,
     noPagamentoDosMotoboysCents: reentrega + retornoNasOcorrencias + retornosAvulsos + taxasExtras,
   };
+}
+
+
+const NAO_IDENTIFICADO = /^\s*(ainda\s+)?n[aã]o\s+identificad[oa]\s*$/i;
+
+/**
+ * Registro RÁPIDO de reenvio (botão na própria entrega, ou atalho do painel quando o pedido original não está cadastrado).
+ * A equipe só informa: foto da comanda reimpressa (obrigatória), quantos cookies foram errados, quem errou (ou "Ainda não
+ * identificado"), o motoboy do reenvio e a taxa de entrega — a taxa DIGITADA é a que vale pro fechamento do motoboy.
+ * Rota, origem, pedido original e motoboy do pedido original vêm do pedido. A leitura da foto roda depois (ver lerReenvioRapido).
+ */
+export async function registrarReenvioRapido(
+  tx: Tx,
+  p: {
+    userId: string; shiftId: string; evidenceId: string | null | undefined;
+    motoboyId: string; qtyWrong: number; reentregaFeeCents: number | null | undefined;
+    originalOrderId?: string | null;
+    origin?: string | null; originalOrderNumber?: string | null; customerName?: string | null; originalMotoboyId?: string | null;
+    involvedName?: string | null; sector?: string | null;
+  }
+) {
+  if (!Number.isInteger(p.qtyWrong) || p.qtyWrong < 1) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe quantos cookies foram errados.");
+  if (!inteiroNaoNegativo(p.reentregaFeeCents)) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Digite a taxa de entrega do reenvio.");
+
+  let origin = p.origin ?? null;
+  let numero = p.originalOrderNumber ?? null;
+  let cliente = p.customerName ?? null;
+  let motoboyOriginal = p.originalMotoboyId ?? null;
+  if (p.originalOrderId) {
+    const o = await tx.deliveryOrder.findUnique({ where: { id: p.originalOrderId } });
+    if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Pedido original não encontrado.");
+    if (o.shiftId !== p.shiftId) throw new RegraDeliveryError("PEDIDO_DE_OUTRO_DIA", "Esse pedido é de outro dia. Use o atalho do painel para registrar o reenvio.");
+    origin = o.source === "IFOOD" ? "IFOOD" : "MANUAL";
+    numero = o.orderNumber; cliente = o.customerName; motoboyOriginal = o.motoboyId;
+  }
+  if (!origin) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha de onde veio o pedido.");
+
+  // Rota do reenvio: usa a que o motoboy tem em aberto hoje, senão cria.
+  const aberta = await tx.deliveryRoute.findFirst({ where: { shiftId: p.shiftId, motoboyId: p.motoboyId, returnedAt: null }, orderBy: { departedAt: "desc" } });
+  const rota = aberta ?? (await criarRota(tx, { userId: p.userId, shiftId: p.shiftId, motoboyId: p.motoboyId }));
+
+  const quem = p.involvedName?.trim() && !NAO_IDENTIFICADO.test(p.involvedName) ? p.involvedName.trim() : null;
+  const inc = await registrarReenvio(tx, {
+    userId: p.userId, shiftId: p.shiftId, origin, originalOrderNumber: numero, customerName: cliente, motoboyId: p.motoboyId, routeId: rota.id,
+    originalMotoboyId: motoboyOriginal, errorType: "OUTROS", description: `Reenvio registrado no balcão. Quem errou: ${quem ?? "ainda não identificado"}.`,
+    sector: p.sector ?? null, involvedName: quem, evidenceId: p.evidenceId, reentregaFeeCents: p.reentregaFeeCents, rapido: true,
+    products: [{ name: "Cookies errados", qtyAffected: p.qtyWrong }],
+  });
+  return inc;
+}
+
+/**
+ * Leitura da comanda reimpressa em SEGUNDO PLANO (depois de salvar). Guarda o que a IA viu e deixa pra Administração:
+ * taxa lida × digitada (e a diferença), leitura que falhou, foto ruim, quantidade maior que a da comanda. A taxa digitada
+ * continua valendo. Se a comanda mostra preços, estima o valor dos cookies pela média (marcado "IA_MEDIA", só indicador).
+ */
+export async function lerReenvioRapido(tx: Tx, p: { incidentId: string; executor?: (img: { base64: string; mimeType: "image/jpeg" | "image/png" | "image/webp" }) => Promise<unknown> }) {
+  const inc = await tx.wrongOrderIncident.findUnique({ where: { id: p.incidentId }, include: { products: true } });
+  if (!inc) throw new RegraDeliveryError("NAO_ENCONTRADO", "Ocorrência não encontrada.");
+  if (inc.readAt) return inc; // já lida
+  if (!iaLigada() && !p.executor) return inc;
+  const ev = await tx.evidence.findUnique({ where: { id: inc.evidenceId } });
+  if (!ev) return inc;
+
+  const imagem = { base64: Buffer.from(ev.data).toString("base64"), mimeType: ev.mimeType as "image/jpeg" | "image/png" | "image/webp" };
+  const leitura: LeituraProdutos = p.executor ? interpretarProdutos(await p.executor(imagem)) : await lerProdutosComanda(imagem);
+  await tx.evidence.update({ where: { id: ev.id }, data: { aiRead: leitura as unknown as Prisma.InputJsonValue, aiReadAt: new Date() } });
+
+  const razoes = new Set(inc.reviewReasons);
+  if (leitura.status === "FALHOU") razoes.add("LEITURA_FALHOU");
+  else {
+    if (leitura.qualidadeFoto === "ruim") razoes.add("FOTO_RUIM");
+    if (leitura.descontoOuCombo) razoes.add("PRECO_COM_DESCONTO_OU_COMBO");
+    if (leitura.taxaEntregaCents != null && leitura.taxaEntregaCents !== inc.reentregaFeeCents) razoes.add(`TAXA_LIDA_DIFERENTE:${inc.reentregaFeeCents}:${leitura.taxaEntregaCents}`);
+    const qtdNaComanda = leitura.itens.reduce((a, i) => a + i.qtd, 0);
+    const errados = inc.products.reduce((a, x) => a + x.qtyAffected, 0);
+    if (qtdNaComanda > 0 && errados > qtdNaComanda) razoes.add("QUANTIDADE_MAIOR_QUE_NA_COMANDA:Cookies errados");
+  }
+
+  // Estimativa do valor dos cookies pela média dos preços lidos (só indicador gerencial; nunca vai pro motoboy).
+  const comPreco = leitura.status === "FALHOU" ? [] : leitura.itens.filter((i) => i.unitCents != null);
+  let productsCents = inc.productsCents, totalCents = inc.totalCents;
+  if (comPreco.length > 0 && inc.products.length > 0) {
+    const unidades = comPreco.reduce((a, i) => a + i.qtd, 0);
+    const media = Math.round(comPreco.reduce((a, i) => a + (i.unitCents as number) * i.qtd, 0) / unidades);
+    const prod = inc.products[0];
+    productsCents = prod.qtyAffected * media;
+    totalCents = productsCents + inc.reentregaFeeCents + inc.returnFeeCents + inc.otherExpenseCents;
+    await tx.wrongOrderProduct.update({ where: { id: prod.id }, data: { unitPriceCents: media, totalCents: productsCents, priceSource: "IA_MEDIA" } });
+  }
+
+  const up = await tx.wrongOrderIncident.update({
+    where: { id: inc.id },
+    data: { readStatus: leitura.status, readFeeCents: leitura.taxaEntregaCents ?? null, readAt: new Date(), reviewReasons: Array.from(razoes), reviewStatus: inc.reviewStatus === "APROVADO" ? "APROVADO" : "PENDENTE", productsCents, totalCents },
+  });
+  await logAudit(tx, { actorId: null, action: "WRONG_ORDER_READ", targetType: "WrongOrderIncident", targetId: inc.id, metadata: { status: leitura.status, readFeeCents: leitura.taxaEntregaCents ?? null, typedFeeCents: inc.reentregaFeeCents } });
+  return up;
+}
+
+/** Administração abriu o caso: deixa de ser "novo". */
+export async function marcarReenvioVisto(tx: Tx, p: { id: string }) {
+  return tx.wrongOrderIncident.updateMany({ where: { id: p.id, adminSeenAt: null }, data: { adminSeenAt: new Date() } });
+}
+
+/** Administração pede ajuste: a mensagem fica no caso (a equipe vê) e ele continua pendente. Nada é apagado. */
+export async function pedirAjusteReenvio(tx: Tx, p: { userId: string; id: string; message: string }) {
+  const o = await tx.wrongOrderIncident.findUnique({ where: { id: p.id } });
+  if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Ocorrência não encontrada.");
+  if (o.status !== "ATIVO") throw new RegraDeliveryError("JA_CANCELADO", "Essa ocorrência está cancelada.");
+  if (p.message.trim().length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escreva o que precisa ser ajustado.");
+  const razoes = Array.from(new Set([...o.reviewReasons, "AJUSTE_SOLICITADO"]));
+  const up = await tx.wrongOrderIncident.update({ where: { id: o.id }, data: { reviewNote: p.message.trim(), reviewReasons: razoes, reviewStatus: "PENDENTE", reviewedById: p.userId, reviewedAt: new Date(), adminSeenAt: o.adminSeenAt ?? new Date() } });
+  await logAudit(tx, { actorId: p.userId, action: "WRONG_ORDER_ADJUST_REQUESTED", targetType: "WrongOrderIncident", targetId: o.id, metadata: { message: p.message.trim() } });
+  return up;
 }

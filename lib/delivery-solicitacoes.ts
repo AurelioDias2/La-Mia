@@ -128,10 +128,10 @@ export async function listarSolicitacoes(tx: Tx, opts: { somentePendentes?: bool
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     take: 100,
   });
-  const ids = Array.from(new Set(lista.map((s) => s.requestedById)));
+  const ids = Array.from(new Set(lista.flatMap((s) => [s.requestedById, s.resolvedById ?? ""]).filter(Boolean)));
   const usuarios = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, employee: { select: { fullName: true } } } });
   const nome = new Map(usuarios.map((u) => [u.id, u.employee?.fullName ?? u.username]));
-  return lista.map((s) => ({ ...s, rotulo: TIPOS_SOLICITACAO[s.kind as TipoSolicitacao]?.rotulo ?? s.kind, solicitante: nome.get(s.requestedById) ?? "—" }));
+  return lista.map((s) => ({ ...s, rotulo: TIPOS_SOLICITACAO[s.kind as TipoSolicitacao]?.rotulo ?? s.kind, solicitante: nome.get(s.requestedById) ?? "—", resolvidoPor: s.resolvedById ? nome.get(s.resolvedById) ?? "—" : null }));
 }
 
 export const contarPendentes = (tx: Tx) => tx.deliveryChangeRequest.count({ where: { status: "PENDENTE" } });

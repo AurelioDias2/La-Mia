@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PedidoForm } from "@/components/PedidoForm";
 import { PedidoRapido } from "@/components/PedidoRapido";
+import { ReenvioRapidoForm } from "@/components/ReenvioRapidoForm";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
 import { pedirCorrecao } from "@/lib/pedir-correcao";
@@ -27,6 +28,7 @@ export default function EntregasPage() {
   const [escolhido, setEscolhido] = useState("");
   const [form, setForm] = useState<null | { motoboy: { id: string; nome: string }; routeId: string | null; source: "IFOOD" | "MANUAL" }>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [reenvio, setReenvio] = useState<null | { pedido: { id: string; numero: string | null; cliente: string | null; motoboyNome: string } | null }>(null);
 
   async function load() {
     const [d, m] = await Promise.all([fetch("/api/delivery/entregas").then((r) => r.json()), fetch("/api/delivery/motoboys").then((r) => r.json())]);
@@ -34,6 +36,8 @@ export default function EntregasPage() {
     setTodos((m as (Motoboy & { active: boolean })[]).filter((x) => x.active));
   }
   useEffect(() => {
+    // Atalho do painel: /delivery/entregas?reenvio=1 abre o reenvio sem pedido original.
+    if (new URLSearchParams(window.location.search).get("reenvio")) setReenvio({ pedido: null });
     load();
     fetch("/api/delivery/me").then((r) => r.json()).then((d) => setNivel(d.level));
   }, []);
@@ -88,6 +92,10 @@ export default function EntregasPage() {
   const noDia = (id: string) => dia.motoboys.find((m) => m.id === id) ?? todos.find((m) => m.id === id);
   const todosParaEscolher = todos;
 
+  if (reenvio) {
+    return <ReenvioRapidoForm pedido={reenvio.pedido} motoboys={todos} onDone={() => { setReenvio(null); load(); }} onCancel={() => setReenvio(null)} />;
+  }
+
   if (form) {
     return <PedidoForm {...form} onDone={() => { setForm(null); load(); }} onCancel={() => setForm(null)} />;
   }
@@ -107,6 +115,8 @@ export default function EntregasPage() {
 
       <PedidoRapido motoboys={todosParaEscolher} obterRota={obterRota} onNovoMotoboy={novoMotoboy} onSalvo={load} />
       {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+
+      <button onClick={() => setReenvio({ pedido: null })} className="btn-secondary w-full text-sm">Reenvio de pedido que não está cadastrado</button>
 
       <details className="card">
         <summary className="cursor-pointer text-sm font-semibold text-carvao-700">Entrega manual (balcão, telefone, site)</summary>
@@ -150,6 +160,7 @@ export default function EntregasPage() {
             {p.reviewStatus === "APROVADO" && <p className="text-xs font-semibold text-oliva-500">Conferido pela Administração</p>}
             <div className="mt-1 flex gap-3 text-xs font-semibold">
               <a href={`/api/delivery/evidence/${p.evidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver comanda</a>
+              {p.status === "ATIVO" && <button onClick={() => setReenvio({ pedido: { id: p.id, numero: p.orderNumber, cliente: p.customerName, motoboyNome: nome(noDia(p.motoboyId) ?? { id: "", fullName: "—", nickname: null }) } })} className="text-carvao-700 hover:underline">Registrar reenvio</button>}
               {p.status === "ATIVO" && (nivel === "ADMIN"
                 ? <button onClick={() => cancelar(p)} className="text-vinho-500 hover:underline">Cancelar</button>
                 : <button onClick={() => pedirCorrecao("CANCELAR_PEDIDO", p.id, `Pedir à Administração para cancelar o pedido ${p.orderNumber ?? ""} de ${p.customerName ?? "cliente"}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}

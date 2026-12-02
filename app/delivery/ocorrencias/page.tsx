@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReenvioForm } from "@/components/ReenvioForm";
+import { ReenvioRapidoForm } from "@/components/ReenvioRapidoForm";
 import { RetornoForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { DESTINOS_PRODUTO, MOTIVOS_RETORNO, MOTIVOS_TAXA_EXTRA, ORIGENS_PEDIDO, ROTULO_RESPONSABILIDADE, TIPOS_ERRO } from "@/lib/delivery-labels";
@@ -15,7 +16,7 @@ type Produto = { id: string; name: string; qtyAffected: number; qtyResent: numbe
 type Reenvio = {
   id: string; origin: string; originalOrderNumber: string | null; customerName: string | null; motoboyId: string; errorType: string; description: string;
   involvedName: string | null; responsibility: string; evidenceId: string; reentregaFeeCents: number; returnFeeCents: number; otherExpenseCents: number;
-  productsCents: number; totalCents: number; reviewStatus: "OK" | "PENDENTE" | "APROVADO"; reviewReasons: string[]; status: "ATIVO" | "CANCELADO"; cancelReason: string | null; products: Produto[];
+  productsCents: number; totalCents: number; reviewStatus: "OK" | "PENDENTE" | "APROVADO"; reviewReasons: string[]; reviewNote: string | null; status: "ATIVO" | "CANCELADO"; cancelReason: string | null; products: Produto[];
 };
 type Retorno = { id: string; motoboyId: string; reason: string; description: string; amountCents: number; orderNumber: string | null; evidenceId: string; status: "ATIVO" | "CANCELADO"; cancelReason: string | null; incidentId: string | null };
 type Taxa = { id: string; motoboyId: string; reason: string; description: string; requestedCents: number; registeredCents: number; evidenceId: string; reviewStatus: "OK" | "PENDENTE" | "APROVADO"; reviewReasons: string[]; status: "ATIVO" | "CANCELADO"; cancelReason: string | null };
@@ -25,7 +26,7 @@ type Dados = {
 } | null;
 type Dia = { motoboys: Motoboy[]; rotas: Rota[] } | null;
 
-type Tela = null | "REENVIO" | "RETORNO" | "TAXA";
+type Tela = null | "REENVIO" | "RAPIDO" | "RETORNO" | "TAXA";
 
 export default function OcorrenciasPage() {
   const [dados, setDados] = useState<Dados | undefined>(undefined);
@@ -67,6 +68,7 @@ export default function OcorrenciasPage() {
     .map((r) => ({ id: r.id, label: `${r.originalOrderNumber ? `#${r.originalOrderNumber} ` : ""}${nome(r.motoboyId)} — ${TIPOS_ERRO[r.errorType as keyof typeof TIPOS_ERRO] ?? r.errorType}` }));
 
   if (tela === "REENVIO") return <ReenvioForm motoboys={motoboys} rotas={dia!.rotas} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
+  if (tela === "RAPIDO") return <ReenvioRapidoForm pedido={null} motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "RETORNO") return <RetornoForm motoboys={motoboys} incidentes={semRetorno} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "TAXA") return <TaxaExtraForm motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
 
@@ -78,7 +80,8 @@ export default function OcorrenciasPage() {
       <h1 className="font-display text-xl font-semibold text-vinho-500">Ocorrências de hoje</h1>
 
       <div className="grid gap-2">
-        <button onClick={() => setTela("REENVIO")} className="btn-primary">Reenvio de pedido errado</button>
+        <button onClick={() => setTela("RAPIDO")} className="btn-primary">Reenvio rápido</button>
+        <button onClick={() => setTela("REENVIO")} className="btn-secondary text-sm">Reenvio completo (com todos os detalhes)</button>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => setTela("RETORNO")} className="btn-secondary text-sm">Retorno de motoboy</button>
           <button onClick={() => setTela("TAXA")} className="btn-secondary text-sm">Taxa extra</button>
@@ -127,8 +130,10 @@ export default function OcorrenciasPage() {
             <p className="mt-1 text-xs text-carvao-500">
               Reentrega {formatBRL(o.reentregaFeeCents)}{o.returnFeeCents > 0 && ` · retorno ${formatBRL(o.returnFeeCents)}`}{o.otherExpenseCents > 0 && ` · outras ${formatBRL(o.otherExpenseCents)}`}
             </p>
+            {o.status === "ATIVO" && <p className="mt-1 rounded-card bg-oliva-50 p-1.5 text-xs font-semibold text-oliva-500">Reenvio registrado — pode liberar a sacola para {nome(o.motoboyId)}</p>}
             {o.status === "CANCELADO" && <p className="text-xs font-semibold text-vinho-500">Cancelado: {o.cancelReason}</p>}
-            {o.status === "ATIVO" && o.reviewStatus === "PENDENTE" && <ul className="mt-1 list-disc pl-4 text-xs text-crosta-600">{o.reviewReasons.map((c) => <li key={c}>{rotuloMotivo(c)}</li>)}</ul>}
+            {o.reviewReasons.includes("AJUSTE_SOLICITADO") && o.reviewNote && <p className="mt-1 rounded-card bg-crosta-50 p-1.5 text-xs font-semibold text-vinho-500">A Administração pediu um ajuste: {o.reviewNote}</p>}
+            {nivel === "ADMIN" && o.status === "ATIVO" && o.reviewStatus === "PENDENTE" && <ul className="mt-1 list-disc pl-4 text-xs text-crosta-600">{o.reviewReasons.map((c) => <li key={c}>{rotuloMotivo(c)}</li>)}</ul>}
             {o.reviewStatus === "APROVADO" && <p className="text-xs font-semibold text-oliva-500">Conferido pela Administração</p>}
             <div className="mt-1 flex flex-wrap gap-3 text-xs font-semibold">
               {ver(o.evidenceId)}

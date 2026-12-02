@@ -14,6 +14,11 @@ export const ROTULO_CAMPO: Record<CampoComanda, string> = {
 
 /** Por que um pedido ficou pendente de conferência, em português claro. */
 export function rotuloMotivo(codigo: string): string {
+  if (codigo.startsWith("TAXA_LIDA_DIFERENTE:")) {
+    const [, digitada, lida] = codigo.split(":").map(Number);
+    const dif = digitada - lida;
+    return `Taxa digitada ${formatBRL(digitada)} diferente da lida na foto (${formatBRL(lida)}): ${formatBRL(Math.abs(dif))} a ${dif > 0 ? "mais" : "menos"}`;
+  }
   if (codigo.startsWith("POSSIVEL_DUPLICIDADE:")) return `Possível duplicidade: a foto parece ser do pedido ${codigo.split(":")[1]}, que já foi lançado hoje`;
   if (codigo.startsWith("VALOR_DIVERGENTE_FOTO:")) {
     const [, digitado, foto] = codigo.split(":").map(Number);
@@ -29,6 +34,9 @@ export function rotuloMotivo(codigo: string): string {
     return `A IA não leu ${ROTULO_CAMPO[campo] ?? campo}; foi preenchido manualmente`;
   }
   const mapa: Record<string, string> = {
+    NOVO_REENVIO: "Reenvio novo, aguardando conferência da Administração",
+    LEITURA_FALHOU: "Não foi possível ler a foto da comanda; confira a foto",
+    AJUSTE_SOLICITADO: "A Administração pediu um ajuste",
     IA_FALHOU: "Leitura automática falhou; tudo preenchido manualmente",
     IA_NAO_TENTADA: "Leitura automática não foi feita",
     PARECE_SITE_PROPRIO: "A comanda parece ser do site próprio, mas foi lançada como iFood (risco de contar em dobro)",

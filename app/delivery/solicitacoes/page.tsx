@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Sol = {
   id: string; rotulo: string; summary: string; message: string; status: "PENDENTE" | "APROVADA" | "RECUSADA";
-  solicitante: string; createdAt: string; resolvedAt: string | null; resolutionNote: string | null;
+  solicitante: string; createdAt: string; resolvedAt: string | null; resolutionNote: string | null; resolvidoPor: string | null;
 };
 
 const quando = (d: string) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -98,7 +98,7 @@ export default function SolicitacoesPage() {
               <p className="text-sm font-semibold text-carvao-900">{s.rotulo} — <span className={s.status === "APROVADA" ? "text-oliva-500" : "text-vinho-500"}>{s.status === "APROVADA" ? "aprovada" : "recusada"}</span></p>
               <p className="text-xs text-carvao-700">{s.summary}</p>
               <p className="text-xs text-carvao-500">“{s.message}” · {s.solicitante} · {quando(s.createdAt)}</p>
-              {s.resolutionNote && <p className="text-xs text-carvao-500">Resposta: {s.resolutionNote}</p>}
+              <p className="text-xs text-carvao-500">{s.status === "APROVADA" ? "Aprovada" : "Recusada"} por {s.resolvidoPor ?? "—"}{s.resolvedAt ? ` em ${quando(s.resolvedAt)}` : ""}{s.resolutionNote ? ` — ${s.resolutionNote}` : ""}</p>
             </div>
           ))}
         </div>

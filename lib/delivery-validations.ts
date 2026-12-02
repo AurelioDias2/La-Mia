@@ -173,3 +173,17 @@ export const solicitacaoSchema = z.object({
   summary: z.string().optional().nullable(),
 });
 export const decisaoSchema = z.object({ decisao: z.enum(["APROVAR", "RECUSAR"]), note: z.string().optional().nullable() });
+
+export const reenvioRapidoSchema = z.object({
+  evidenceId: z.string().min(1, "A foto da comanda reimpressa é obrigatória."),
+  motoboyId: z.string().min(1, "Escolha o motoboy do reenvio."),
+  qtyWrong: z.coerce.number().int("Quantidade inválida.").min(1, "Informe quantos cookies foram errados."),
+  reentregaFee: z.string().min(1, "Digite a taxa de entrega."),
+  originalOrderId: z.string().optional().nullable(),
+  origin: z.enum(["IFOOD", "SITE_PROPRIO", "MANUAL"]).optional().nullable(),
+  originalOrderNumber: z.string().optional().nullable(),
+  customerName: z.string().optional().nullable(),
+  involvedName: z.string().optional().nullable(),
+  sector: z.string().optional().nullable(),
+});
+export const ajusteSchema = z.object({ message: z.string().default("") });

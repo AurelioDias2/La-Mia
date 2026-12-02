@@ -31,7 +31,7 @@ export default async function ModulosPage() {
         </div>
 
         <div className="space-y-3">
-          <Link href="/delivery" className="card block transition hover:border-vinho-500">
+          <Link href="/delivery/operacao" className="card block transition hover:border-vinho-500">
             <p className="font-display text-xl font-semibold text-vinho-500">Delivery</p>
             <p className="text-sm text-carvao-500">Expediente, motoboys, caixa, entregas e pagamentos.</p>
           </Link>

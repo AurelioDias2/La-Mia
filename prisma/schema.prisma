@@ -811,7 +811,14 @@ model WrongOrderIncident {
   originalOrderId     String? // pedido original, se foi lançado no sistema hoje
   // Motoboy que levou o pedido errado na 1ª vez (só informativo: a taxa da reentrega é paga a quem faz o REENVIO).
   originalMotoboyId   String?
-  customerName        String?
+
+  // Registro rápido no balcão (botão "Registrar reenvio" na entrega): a leitura da foto roda DEPOIS, em segundo plano.
+  quickEntry   Boolean   @default(false)
+  readStatus   String? // LIDO | PARCIAL | FALHOU (resultado da leitura em segundo plano)
+  readFeeCents Int? // valor da entrega lido na comanda reimpressa (a Administração compara com a taxa digitada)
+  readAt       DateTime?
+  adminSeenAt  DateTime? // quando a Administração abriu/conferiu (antes disso é "novo")
+  customerName String?
 
   // Motoboy que faz o reenvio e a ROTA dele (obrigatória): a taxa de reentrega vai pro fechamento dele.
   motoboyId String

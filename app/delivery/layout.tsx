@@ -44,6 +44,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
         </div>
         <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
           {[
+            ...(level === "ADMIN" ? [{ href: "/delivery/operacao", label: "Operação de hoje" }] : []),
             ...nav,
             { href: "/delivery/solicitacoes", label: pendentes > 0 ? `Solicitações (${pendentes})` : "Solicitações" },
             ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }, { href: "/delivery/dias", label: "Dias enviados" }] : []),
