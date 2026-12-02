@@ -16,6 +16,10 @@ async function reduzir(file: File, maxLado = 1600, qualidade = 0.8): Promise<Blo
   );
 }
 
+// Prints de conversa e comprovantes de Pix já estão no celular (galeria): nesses casos além da câmera
+// tem o botão de anexar da galeria. Nas demais (comanda, caixa…) a foto é tirada na hora.
+const ACEITA_GALERIA = ["RECLAMACAO", "PAGAMENTO_MOTOBOY"];
+
 export function PhotoCapture({
   kind,
   label,
@@ -27,6 +31,8 @@ export function PhotoCapture({
   onChange: (evidenceId: string | null) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const galeriaRef = useRef<HTMLInputElement>(null);
+  const galeria = ACEITA_GALERIA.includes(kind);
   const [estado, setEstado] = useState<"vazio" | "enviando" | "ok" | "erro">("vazio");
   const [previa, setPrevia] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -37,7 +43,7 @@ export function PhotoCapture({
     setMsg(null);
     onChange(null);
     try {
-      const blob = await reduzir(file);
+      const blob = galeria ? await reduzir(file, 2400, 0.85) : await reduzir(file); // print de conversa pode ser comprido: mantém mais definição
       setPrevia(URL.createObjectURL(blob));
       const form = new FormData();
       form.append("kind", kind);
@@ -57,17 +63,20 @@ export function PhotoCapture({
   return (
     <div>
       <p className="field-label">{label}</p>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => escolher(e.target.files?.[0])}
-      />
-      <button type="button" onClick={() => inputRef.current?.click()} disabled={estado === "enviando"} className="btn-secondary w-full">
-        {estado === "enviando" ? "Enviando foto…" : estado === "ok" ? "Trocar foto" : "Tirar foto / escolher da galeria"}
-      </button>
+      <input ref={inputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { escolher(e.target.files?.[0]); e.target.value = ""; }} />
+      {galeria && <input ref={galeriaRef} type="file" accept="image/*" className="hidden" onChange={(e) => { escolher(e.target.files?.[0]); e.target.value = ""; }} />}
+      {galeria ? (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => galeriaRef.current?.click()} disabled={estado === "enviando"} className="btn-primary">
+            {estado === "enviando" ? "Enviando…" : estado === "ok" ? "Trocar print" : "Anexar print da galeria"}
+          </button>
+          <button type="button" onClick={() => inputRef.current?.click()} disabled={estado === "enviando"} className="btn-secondary">Tirar foto</button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={estado === "enviando"} className="btn-secondary w-full">
+          {estado === "enviando" ? "Enviando foto…" : estado === "ok" ? "Trocar foto" : "Tirar foto"}
+        </button>
+      )}
       {previa && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={previa} alt="Prévia da foto" className="mt-2 max-h-48 rounded-card border border-carvao-100" />
