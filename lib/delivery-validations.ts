@@ -203,3 +203,15 @@ export const respostaReclamacaoSchema = z.object({
   customerMood: z.string().min(1, "Diga se o cliente ficou tranquilo ou chateado."),
   note: z.string().optional().nullable(),
 });
+
+// Pendências com motoboys (o que ficou em aberto: dinheiro, maquininha, comanda, prestar conta).
+export const pendenciaSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  kind: z.enum(["DINHEIRO", "MAQUININHA", "COMANDA", "PRESTAR_CONTA"], { errorMap: () => ({ message: "Escolha o que ficou em aberto." }) }),
+  amount: z.string().optional().nullable(),
+  orderRef: z.string().trim().optional().nullable(),
+  note: z.string().trim().optional().nullable(),
+});
+export const pendenciaReceberSchema = z.object({ amount: z.string().min(1, "Informe quanto o motoboy entregou."), evidenceId: z.string().min(1, "Tire a foto do dinheiro.") });
+export const pendenciaResolverSchema = z.object({ note: z.string().trim().optional().nullable() });
+export const pendenciaBaixaSchema = z.object({ reason: z.string().trim().min(5, "Explique o motivo da baixa (ex.: descontado do pagamento).") });

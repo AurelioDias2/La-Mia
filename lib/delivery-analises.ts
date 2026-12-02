@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { formatBRL } from "@/lib/money";
 import { TIPOS_ERRO } from "@/lib/delivery-labels";
+import { ajudaDoDia } from "@/lib/delivery-regras";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -19,7 +20,7 @@ export type LinhaMotoboy = {
   reentregaCents: number;
   retornoCents: number;
   extrasCents: number;
-  ajudaCombustivelCents: number; // ajuda de combustível dos dias fechados
+  ajudaCombustivelCents: number; // ajuda de combustível dos dias trabalhados (fechados ou ainda abertos)
   totalCents: number; // site próprio + taxas internas + reentrega + retorno + extras + ajuda de combustível
   diferencaIfoodCents: number; // (taxa do iFood − taxa interna): só pra análise, NÃO é lucro automático
 };
@@ -106,6 +107,21 @@ export async function analisarPeriodo(tx: Tx, de: Date, ate: Date) {
   }
   for (const r of retornos) { linha(r.motoboyId).retornoCents += r.amountCents; somaDia(r.shiftId, r.amountCents); }
   for (const e of extras) { linha(e.motoboyId).extrasCents += e.registeredCents; somaDia(e.shiftId, e.registeredCents); }
+  // Dia trabalhado e ainda sem fechamento ativo: a ajuda de combustível já conta (mesma regra do relatório do motoboy).
+  const trabalhados = new Set<string>();
+  for (const o of pedidos) trabalhados.add(`${o.shiftId}|${o.motoboyId}`);
+  for (const i of incidentes) { trabalhados.add(`${i.shiftId}|${i.motoboyId}`); if (i.returnMotoboyId) trabalhados.add(`${i.shiftId}|${i.returnMotoboyId}`); }
+  for (const r of retornos) trabalhados.add(`${r.shiftId}|${r.motoboyId}`);
+  for (const e of extras) trabalhados.add(`${e.shiftId}|${e.motoboyId}`);
+  const fechados = new Set(fechamentos.map((c) => `${c.shiftId}|${c.motoboyId}`));
+  for (const chave of trabalhados) {
+    if (fechados.has(chave)) continue;
+    const [shiftId, motoboyId] = chave.split("|");
+    const ajuda = ajudaDoDia(true);
+    linha(motoboyId).ajudaCombustivelCents += ajuda;
+    somaDia(shiftId, ajuda);
+    dias.get(motoboyId)!.add(shiftId);
+  }
   for (const c of fechamentos) {
     const l = linha(c.motoboyId);
     l.sitePropriaCents += c.siteFeesCents;
@@ -147,6 +163,8 @@ export type ErroLinha = {
   envolvido: string | null;
   responsabilidade: string;
   motoboyReenvio: string; // recebe a taxa da reentrega
+  motoboyReenvioId: string;
+  motoboyRetornoId: string | null; // quem voltou com o pedido (taxa de retorno), se houve
   motoboyOriginal: string | null; // levou o pedido errado na 1ª vez (só registro)
   produtos: string[];
   produtosCents: number;
@@ -177,7 +195,7 @@ export async function analisarErros(tx: Tx, de: Date, ate: Date) {
   const lista: ErroLinha[] = incs.map((i) => ({
     id: i.id, data: iso(dataDoShift.get(i.shiftId)!), origem: i.origin, numero: i.originalOrderNumber, cliente: i.customerName,
     tipoErro: i.errorType, descricao: i.description, setor: i.sector, envolvido: i.involvedName, responsabilidade: i.responsibility,
-    motoboyReenvio: nome(i.motoboyId) ?? "—", motoboyOriginal: nome(i.originalMotoboyId),
+    motoboyReenvio: nome(i.motoboyId) ?? "—", motoboyReenvioId: i.motoboyId, motoboyRetornoId: i.returnFeeCents > 0 ? i.returnMotoboyId ?? i.motoboyId : null, motoboyOriginal: nome(i.originalMotoboyId),
     produtos: i.products.map((p) => `${p.qtyAffected}× ${p.name}`),
     produtosCents: i.productsCents, reentregaCents: i.reentregaFeeCents, retornoCents: i.returnFeeCents, outrasCents: i.otherExpenseCents,
     prejuizoCents: i.totalCents, evidenceId: i.evidenceId,

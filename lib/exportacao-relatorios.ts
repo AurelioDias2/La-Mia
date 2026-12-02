@@ -1,7 +1,7 @@
 // Monta os Documentos (mensagem / PDF / Excel) a partir dos dados que as telas já mostram.
 import type { Documento, Secao } from "@/lib/exportacao";
 import type { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
-import type { analisarPeriodo, analisarErros } from "@/lib/delivery-analises";
+import type { analisarPeriodo, analisarErros, ErroLinha } from "@/lib/delivery-analises";
 import type { resumoGeral } from "@/lib/delivery-fechamento";
 import type { resumoPagamentos } from "@/lib/delivery-pagamentos";
 import { HUMOR_CLIENTE, RESOLUCAO_RECLAMACAO, TIPOS_ERRO, TIPOS_RECLAMACAO } from "@/lib/delivery-labels";
@@ -29,6 +29,76 @@ function secoesReclamacoes(lista: (ReclamacaoLinha & { data?: string })[]): Seca
 }
 
 const origem = (o: string) => (o === "IFOOD" ? "iFood" : o === "SITE_PROPRIO" ? "Site próprio" : "Manual");
+
+const tipoErroLabel = (t: string) => (TIPOS_ERRO as Record<string, string>)[t] ?? t;
+const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
+
+/**
+ * Resumo das ocorrências (pedidos errados) pra qualquer relatório: explica em palavras se houve erro, quanto a loja perdeu,
+ * quem errou, quais cookies foram errados e traz a foto da comanda do pedido que foi reenviado.
+ * Lista no formato de `analisarErros` (do mais novo pro mais antigo ou o contrário — aqui sai do mais antigo pro mais novo).
+ */
+export function secoesOcorrencias(lista: ErroLinha[], p: { entregas: number; quem?: string }): Secao[] {
+  const itens = [...lista].sort((a, b) => a.data.localeCompare(b.data));
+  const alvo = p.quem ? ` de ${p.quem}` : "";
+  if (itens.length === 0) {
+    return [{ tipo: "texto", titulo: "Resumo das ocorrências", paragrafos: [`Nenhum pedido errado registrado no período${alvo} (${plural(p.entregas, "entrega", "entregas")} lançadas no total).`] }];
+  }
+  const soma = (f: (x: ErroLinha) => number) => itens.reduce((a, x) => a + f(x), 0);
+  const prejuizo = soma((x) => x.prejuizoCents);
+  const porPessoa = new Map<string, { pessoa: string; setor: string; qtd: number; cents: number }>();
+  for (const x of itens) {
+    const pessoa = x.envolvido?.trim() || "Não identificado";
+    const k = `${pessoa}|${x.setor?.trim() ?? ""}`;
+    const v = porPessoa.get(k) ?? { pessoa, setor: x.setor?.trim() || "—", qtd: 0, cents: 0 };
+    v.qtd++; v.cents += x.prejuizoCents; porPessoa.set(k, v);
+  }
+  const tipos = new Map<string, number>();
+  for (const x of itens) tipos.set(x.tipoErro, (tipos.get(x.tipoErro) ?? 0) + 1);
+  const maiorCausa = Array.from(tipos.entries()).sort((a, b) => b[1] - a[1])[0];
+  const pessoas = Array.from(porPessoa.values()).sort((a, b) => b.cents - a.cents);
+  const cookies = itens.flatMap((x) => x.produtos);
+
+  const secoes: Secao[] = [
+    {
+      tipo: "texto", titulo: "Resumo das ocorrências",
+      paragrafos: [
+        `${plural(itens.length, "pedido errado", "pedidos errados")} no período${alvo}${p.entregas > 0 ? `, de ${plural(p.entregas, "entrega lançada", "entregas lançadas")}` : ""}. Prejuízo da loja: ${fmt(prejuizo)}.`,
+        maiorCausa ? `Principal motivo: ${tipoErroLabel(maiorCausa[0])} (${plural(maiorCausa[1], "caso", "casos")}).` : "",
+        pessoas[0] && pessoas[0].pessoa !== "Não identificado" ? `Quem mais errou: ${pessoas[0].pessoa}${pessoas[0].setor !== "—" ? ` (${pessoas[0].setor})` : ""} — ${plural(pessoas[0].qtd, "pedido", "pedidos")}, ${fmt(pessoas[0].cents)}.` : "",
+        cookies.length > 0 ? `Cookies que foram errados: ${cookies.join(", ")}.` : "",
+      ].filter(Boolean),
+    },
+    {
+      tipo: "linhas", titulo: "Quanto a loja perdeu com pedido errado",
+      linhas: [
+        { rotulo: "Cookies/produtos errados (valor de comanda)", valor: { c: soma((x) => x.produtosCents) } },
+        { rotulo: "Reenvios (taxa paga ao motoboy que levou de novo)", valor: { c: soma((x) => x.reentregaCents) } },
+        { rotulo: "Retornos", valor: { c: soma((x) => x.retornoCents) } },
+        { rotulo: "Outras despesas", valor: { c: soma((x) => x.outrasCents) } },
+        { rotulo: "PREJUÍZO TOTAL com pedidos errados", valor: { c: prejuizo }, destaque: true },
+      ],
+    },
+    {
+      tipo: "tabela", titulo: "Quem errou o pedido",
+      colunas: [{ titulo: "Pessoa", peso: 2 }, { titulo: "Setor", peso: 1.6 }, { titulo: "Pedidos errados", peso: 1 }, { titulo: "Prejuízo", peso: 1.2, dinheiro: true }],
+      linhas: pessoas.map((v) => [v.pessoa, v.setor, v.qtd, { c: v.cents }]),
+    },
+    {
+      tipo: "tabela", titulo: "Cada pedido errado",
+      colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Pedido", peso: 1.3 }, { titulo: "Cliente", peso: 1.5 }, { titulo: "Erro", peso: 1.8 }, { titulo: "Cookies errados", peso: 2.2 }, { titulo: "Quem errou", peso: 1.5 }, { titulo: "1ª entrega", peso: 1.1 }, { titulo: "Reenvio por", peso: 1.1 }, { titulo: "Prejuízo", peso: 1.1, dinheiro: true }],
+      linhas: itens.map((x) => [br(x.data), `${origem(x.origem)}${x.numero ? ` #${x.numero}` : ""}`, x.cliente ?? "", tipoErroLabel(x.tipoErro), x.produtos.join(", ") || "—", `${x.envolvido ?? "não identificado"}${x.setor ? ` (${x.setor})` : ""}`, x.motoboyOriginal ?? "—", x.motoboyReenvio, { c: x.prejuizoCents }]),
+    },
+    {
+      tipo: "fotos", titulo: "Fotos dos pedidos reenviados (comanda do pedido errado e cookies)",
+      itens: itens.map((x) => ({
+        legenda: `${br(x.data)} · ${origem(x.origem)}${x.numero ? ` #${x.numero}` : ""} · ${x.cliente ?? "sem nome"} · ${tipoErroLabel(x.tipoErro)} · cookies errados: ${x.produtos.join(", ") || "não informado"} · quem errou: ${x.envolvido ?? "não identificado"}${x.setor ? ` (${x.setor})` : ""} · prejuízo ${fmt(x.prejuizoCents)} (reenvio por ${x.motoboyReenvio}, taxa ${fmt(x.reentregaCents)})`,
+        evidenceId: x.evidenceId,
+      })),
+    },
+  ];
+  return secoes;
+}
 
 type Rel = Awaited<ReturnType<typeof relatorioMotoboy>>;
 type Analise = Awaited<ReturnType<typeof analisarPeriodo>>;
@@ -100,7 +170,8 @@ export function docRelatorioMotoboy(r: Rel): Documento {
     for (const x of d.reentregas) errados.push({ legenda: `${br(d.data)} · ${x.papel === "reenvio" ? "Reenvio" : "Retorno"}${x.numero ? ` #${x.numero}` : ""}${x.cliente ? ` · ${x.cliente}` : ""} · taxa ${fmt(x.taxaCents)}`, evidenceId: x.evidenceId });
   }
   if (analisar.length > 0) secoes.push({ tipo: "fotos", titulo: "Fotos dos valores para analisar", itens: analisar });
-  if (errados.length > 0) secoes.push({ tipo: "fotos", titulo: "Fotos dos pedidos errados / retornos", itens: errados });
+  if (errados.length > 0 && r.ocorrencias.length === 0) secoes.push({ tipo: "fotos", titulo: "Fotos dos retornos", itens: errados });
+  secoes.push(...secoesOcorrencias(r.ocorrencias, { entregas: r.entregasNoPeriodo, quem: r.motoboy.nome }));
 
   const semFech = r.dias.filter((d) => d.semFechamento).map((d) => br(d.data));
   if (semFech.length > 0) secoes.push({ tipo: "texto", titulo: "Atenção", paragrafos: [`Dias sem o fechamento do motoboy (site próprio e extrato ainda não entraram na conta): ${semFech.join(", ")}.`] });
@@ -124,7 +195,7 @@ export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (Reclamacao
         { rotulo: "Reentregas", valor: { c: t.reentregaCents } },
         { rotulo: "Retornos", valor: { c: t.retornoCents } },
         { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
-        { rotulo: "Ajuda de combustível (dias fechados)", valor: { c: t.ajudaCombustivelCents } },
+        { rotulo: "Ajuda de combustível (dias trabalhados)", valor: { c: t.ajudaCombustivelCents } },
         { rotulo: "TOTAL pros motoboys", valor: { c: t.totalCents }, destaque: true },
         { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
         { rotulo: `Taxas digitadas na mão (${t.taxasManuaisQtd})`, valor: { c: t.taxasManuaisCents } },
@@ -139,26 +210,9 @@ export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (Reclamacao
     linhas: a.motoboys.map((m) => [m.nome, m.dias, m.ifood, m.manuais, { c: m.sitePropriaCents }, { c: m.taxasInternasCents }, { c: m.reentregaCents + m.retornoCents }, { c: m.extrasCents }, { c: m.ajudaCombustivelCents }, { c: m.totalCents }]),
   });
 
-  secoes.push({
-    tipo: "linhas", titulo: "Pedidos errados e prejuízo",
-    linhas: [
-      { rotulo: `Ocorrências (de ${e.totais.entregasNoPeriodo} entregas)`, valor: e.totais.qtd },
-      { rotulo: "Cookies afetados (preço da comanda)", valor: { c: e.totais.produtosCents } },
-      { rotulo: "Taxas de reentrega", valor: { c: e.totais.reentregaCents } },
-      { rotulo: "Retornos", valor: { c: e.totais.retornoCents } },
-      { rotulo: "Outras despesas", valor: { c: e.totais.outrasCents } },
-      { rotulo: "PREJUÍZO com erros", valor: { c: e.totais.prejuizoCents }, destaque: true },
-    ],
-  });
+  secoes.push(...secoesOcorrencias(e.lista, { entregas: e.totais.entregasNoPeriodo }));
   if (e.insights.length > 0) secoes.push({ tipo: "texto", titulo: "O que o sistema percebeu", paragrafos: e.insights });
-  if (e.porTipo.length > 0) secoes.push({ tipo: "barras", titulo: "Prejuízo por tipo de erro", barras: e.porTipo.map((g) => ({ rotulo: (TIPOS_ERRO as Record<string, string>)[g.chave] ?? g.chave, centavos: g.prejuizoCents })) });
-  if (e.lista.length > 0) {
-    secoes.push({
-      tipo: "tabela", titulo: "Notas dos pedidos errados",
-      colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Pedido", peso: 1 }, { titulo: "Erro", peso: 2 }, { titulo: "Reenvio por", peso: 1.3 }, { titulo: "Cookies", peso: 1.1, dinheiro: true }, { titulo: "Taxa", peso: 1, dinheiro: true }, { titulo: "Prejuízo", peso: 1.2, dinheiro: true }],
-      linhas: e.lista.map((x) => [br(x.data), x.numero ?? "", (TIPOS_ERRO as Record<string, string>)[x.tipoErro] ?? x.tipoErro, x.motoboyReenvio, { c: x.produtosCents }, { c: x.reentregaCents }, { c: x.prejuizoCents }]),
-    });
-  }
+  if (e.porTipo.length > 0) secoes.push({ tipo: "barras", titulo: "Prejuízo por tipo de erro", barras: e.porTipo.map((g) => ({ rotulo: tipoErroLabel(g.chave), centavos: g.prejuizoCents })) });
   if (a.taxasManuais.length > 0) {
     secoes.push({
       tipo: "tabela", titulo: "Taxas digitadas na mão (para avaliar)",
@@ -170,12 +224,6 @@ export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (Reclamacao
     secoes.push({
       tipo: "fotos", titulo: "Fotos dos valores para analisar",
       itens: a.taxasManuais.map((x) => ({ legenda: `${br(x.data)} · ${x.motoboyNome} · ${x.bairro ?? ""}${x.numero ? ` · #${x.numero}` : ""} · pago ${fmt(x.valorCents)} · tabela ${x.tabelaCents != null ? fmt(x.tabelaCents) : "não tem"}${x.ifoodCents != null ? ` · foto do iFood ${fmt(x.ifoodCents)}` : ""}`, evidenceId: x.evidenceId })),
-    });
-  }
-  if (e.lista.length > 0) {
-    secoes.push({
-      tipo: "fotos", titulo: "Fotos dos pedidos errados",
-      itens: e.lista.map((x) => ({ legenda: `${br(x.data)} · ${x.numero ? `#${x.numero} · ` : ""}${x.cliente ?? "sem nome"} · ${(TIPOS_ERRO as Record<string, string>)[x.tipoErro] ?? x.tipoErro} · reenvio ${x.motoboyReenvio} · prejuízo ${fmt(x.prejuizoCents)} · quem errou: ${x.envolvido ?? "não identificado"}`, evidenceId: x.evidenceId })),
     });
   }
   secoes.push(...secoesReclamacoes(reclamacoes));

@@ -31,7 +31,7 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const relatorio = q.get("relatorio") ?? "";
   const formato = q.get("formato") ?? "texto";
-  if (!["texto", "pdf", "xlsx"].includes(formato)) return erro(400, "Formato inválido.");
+  if (!["texto", "pdf", "xlsx", "json"].includes(formato)) return erro(400, "Formato inválido.");
 
   const hoje = dataDoExpediente();
   const de = dia(q.get("de")) ?? hoje;
@@ -62,6 +62,8 @@ export async function GET(req: Request) {
       return erro(400, "Relatório inválido.");
     }
 
+    // Na tela (json) vai tudo, com as fotos abrindo do servidor; nos arquivos as fotos são limitadas e reduzidas.
+    if (formato === "json") return NextResponse.json({ documento: doc });
     doc = limitarFotos(doc);
     if (formato === "texto") return NextResponse.json({ texto: paraTexto(doc, { baseUrl: new URL(req.url).origin }), titulo: doc.titulo });
     // PDF e Excel levam as fotos dentro (reduzidas)

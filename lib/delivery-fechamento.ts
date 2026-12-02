@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { recalcularPendencia, registrarPendenciasDoEncerramento, removerPendenciasAutomaticasDoDia, resolverPrestarConta } from "@/lib/delivery-pendencias";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo, reabrirCaixa } from "@/lib/delivery-caixa";
 import { ehSaidaExcepcional } from "@/lib/delivery-labels";
@@ -165,6 +166,7 @@ export async function fecharMotoboy(
       cashHandedCents: cash, cashMovementId, notes: p.notes?.trim() || null, createdById: p.userId,
     },
   });
+  await resolverPrestarConta(tx, { userId: p.userId, shiftId: p.shiftId, motoboyId: p.motoboyId });
   await logAudit(tx, {
     actorId: p.userId, action: "MOTOBOY_CLOSING_CREATED", targetType: "MotoboyClosing", targetId: fechamento.id,
     metadata: { motoboyId: p.motoboyId, calculatedCents, reportedCents: p.reportedCents, divergenceCents, cashHandedCents: cash },
@@ -268,7 +270,7 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
  * O que ainda está faltando pra encerrar o dia: motoboy que trabalhou e não foi fechado, maquininha que não voltou.
  * (Pedido esperando conferência da Administração NÃO trava: a Administração confere depois.)
  */
-export async function pendenciasDoEncerramento(tx: Tx, shiftId: string): Promise<string[]> {
+export async function lacunasDoEncerramento(tx: Tx, shiftId: string) {
   const [shift, fechados, maquininhas, pedidos, reclamacoes] = await Promise.all([
     tx.deliveryShift.findUnique({ where: { id: shiftId }, include: { motoboys: { include: { motoboy: { select: { fullName: true, nickname: true } } } } } }),
     tx.motoboyClosing.findMany({ where: { shiftId, status: "ATIVO" }, select: { motoboyId: true } }),
@@ -278,16 +280,27 @@ export async function pendenciasDoEncerramento(tx: Tx, shiftId: string): Promise
   ]);
   if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
   const feitos = new Set(fechados.map((f) => f.motoboyId));
-  const comEntrega = new Set(pedidos.map((p) => p.motoboyId));
-  const out: string[] = [];
+  const comEntrega = new Set(pedidos.map((x) => x.motoboyId));
+  const naoFechados: { motoboyId: string; nome: string }[] = [];
   for (const sm of shift.motoboys) {
     if (feitos.has(sm.motoboyId)) continue;
     const c = await calcularMotoboyDoExpediente(tx, shiftId, sm.motoboyId);
     const trabalhou = comEntrega.has(sm.motoboyId) || c.reentregaCents + c.retornoCents + c.extrasCents > 0;
-    if (trabalhou) out.push(`${sm.motoboy.nickname || sm.motoboy.fullName} ainda não foi fechado`);
+    if (trabalhou) naoFechados.push({ motoboyId: sm.motoboyId, nome: sm.motoboy.nickname || sm.motoboy.fullName });
   }
-  for (const r of reclamacoes) out.push(`Reclamação${r.customerName ? ` de ${r.customerName}` : ""}${r.orderNumber ? ` (pedido #${r.orderNumber})` : ""} ainda sem resposta: foi solucionado? o cliente ficou tranquilo?`);
-  for (const m of maquininhas) out.push(`A maquininha ${m.machine.label} ainda está com ${m.motoboy.nickname || m.motoboy.fullName}`);
+  return {
+    naoFechados,
+    reclamacoes,
+    maquininhas: maquininhas.map((m) => ({ assignmentId: m.id, motoboyId: m.motoboyId, label: m.machine.label, nome: m.motoboy.nickname || m.motoboy.fullName })),
+  };
+}
+
+export async function pendenciasDoEncerramento(tx: Tx, shiftId: string): Promise<string[]> {
+  const l = await lacunasDoEncerramento(tx, shiftId);
+  const out: string[] = [];
+  for (const n of l.naoFechados) out.push(`${n.nome} ainda não foi fechado`);
+  for (const r of l.reclamacoes) out.push(`Reclamação${r.customerName ? ` de ${r.customerName}` : ""}${r.orderNumber ? ` (pedido #${r.orderNumber})` : ""} ainda sem resposta: foi solucionado? o cliente ficou tranquilo?`);
+  for (const m of l.maquininhas) out.push(`A maquininha ${m.label} ainda está com ${m.nome}`);
   return out;
 }
 
@@ -303,6 +316,7 @@ export async function encerrarExpediente(tx: Tx, p: { userId: string; shiftId: s
   if (!(await fechamentoAtivo(tx, p.shiftId))) {
     throw new RegraDeliveryError("CAIXA_NAO_FECHADO", "Feche o caixa (conte o dinheiro e mande a foto) antes de encerrar o dia.");
   }
+  const lacunas = await lacunasDoEncerramento(tx, p.shiftId);
   const pendencias = await pendenciasDoEncerramento(tx, p.shiftId);
   const nota = p.note?.trim() ?? "";
   if (pendencias.length > 0 && (!p.confirmarPendencias || nota.length < 5)) {
@@ -312,6 +326,8 @@ export async function encerrarExpediente(tx: Tx, p: { userId: string; shiftId: s
     where: { id: p.shiftId },
     data: { status: pendencias.length > 0 ? "PENDENTE" : "FECHADO", closedAt: new Date(), closedById: p.userId, closingNote: nota || null, closingPendencies: pendencias },
   });
+  // O que ficou na rua (maquininha, motoboy sem fechar) vira pendência pra cobrar no dia seguinte.
+  await registrarPendenciasDoEncerramento(tx, { userId: p.userId, shiftId: p.shiftId, naoFechados: lacunas.naoFechados, maquininhas: lacunas.maquininhas });
   await logAudit(tx, { actorId: p.userId, action: "SHIFT_CLOSED", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { status: up.status, pendencias, note: nota || null } });
   return up;
 }
@@ -323,6 +339,7 @@ export async function reabrirExpediente(tx: Tx, p: { userId: string; shiftId: st
   if (shift.status === "ABERTO") throw new RegraDeliveryError("EXPEDIENTE_JA_ABERTO", "Esse dia já está aberto.");
   if (p.reason.trim().length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Informe o motivo da reabertura.");
   if (await fechamentoAtivo(tx, p.shiftId)) await reabrirCaixa(tx, { userId: p.userId, shiftId: p.shiftId, reason: p.reason });
+  await removerPendenciasAutomaticasDoDia(tx, p.shiftId);
   const up = await tx.deliveryShift.update({ where: { id: p.shiftId }, data: { status: "ABERTO", closedAt: null, closedById: null, closingNote: null, closingPendencies: [] } });
   await logAudit(tx, { actorId: p.userId, action: "SHIFT_REOPENED", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { reason: p.reason.trim(), anterior: shift.status } });
   return up;
@@ -423,6 +440,7 @@ export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shift
   const alvos = [...pedidos, ...erros, ...retornos, ...extras, ...movs, ...reclamacoes].map((x) => x.id);
 
   // Ordem respeita as chaves estrangeiras.
+  const doDinheiro = await tx.cashMovement.findMany({ where: { shiftId: p.shiftId, pendencyId: { not: null } }, select: { pendencyId: true } });
   await tx.complaint.deleteMany({ where });
   await tx.motoboyClosing.deleteMany({ where });
   await tx.extraFee.deleteMany({ where });
@@ -433,6 +451,8 @@ export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shift
   await tx.cardMachineAssignment.deleteMany({ where });
   await tx.cashClosing.deleteMany({ where });
   await tx.cashMovement.deleteMany({ where });
+  await tx.motoboyPendency.deleteMany({ where });
+  for (const id of new Set(doDinheiro.map((m) => m.pendencyId!))) await recalcularPendencia(tx, id);
   await tx.deliveryChangeRequest.deleteMany({ where: { targetId: { in: alvos } } });
   await tx.deliveryShift.delete({ where: { id: p.shiftId } }); // motoboys do dia caem junto
   await tx.evidence.deleteMany({ where: { id: { in: evidencias } } });

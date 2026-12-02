@@ -26,6 +26,8 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
 
   // Administração vê quantos pedidos de correção estão esperando resposta.
   const pendentes = level === "ADMIN" ? await prisma.deliveryChangeRequest.count({ where: { status: "PENDENTE" } }) : 0;
+  // Motoboys devendo dinheiro, maquininha, comanda ou fechamento (todos veem: a equipe também cobra).
+  const aCobrar = await prisma.motoboyPendency.count({ where: { status: "ABERTA" } });
 
   return (
     <div className="min-h-screen bg-crosta-50">
@@ -46,8 +48,9 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
         </div>
         <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
           {[
-            ...(level === "ADMIN" ? [{ href: "/delivery/operacao", label: "Operação de hoje" }] : []),
+            ...(level === "ADMIN" ? [{ href: "/delivery/operacao", label: "Operação de hoje" }, { href: "/delivery/relatorio-dia", label: "Relatório do dia" }] : []),
             ...nav,
+            { href: "/delivery/pendencias", label: aCobrar > 0 ? `Cobrar motoboys (${aCobrar})` : "Cobrar motoboys" },
             { href: "/delivery/solicitacoes", label: pendentes > 0 ? `Solicitações (${pendentes})` : "Solicitações" },
             ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }, { href: "/delivery/dias", label: "Dias enviados" }] : []),
             ...(level === "ADMIN" ? [{ href: "/delivery/fotos", label: "Conferir fotos" }, { href: "/delivery/acessos", label: "Logins" }] : []),

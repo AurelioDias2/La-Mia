@@ -35,11 +35,16 @@ export async function resumoDetalhadoDoDia(tx: Tx, shiftId: string) {
   return {
     geral,
     dataISO: dia.toISOString().slice(0, 10),
-    abertura: { cents: shift.openingCashCents },
+    abertura: { cents: shift.openingCashCents, esperadoCents: shift.expectedOpeningCents, nota: shift.openingDivergenceNote, evidenceId: shift.openingEvidenceId, quando: shift.openedAt },
     caixaContadoCents: fechCaixa?.countedCents ?? null,
+    fechamentoCaixa: fechCaixa ? { contadoCents: fechCaixa.countedCents, esperadoCents: fechCaixa.expectedCents, divergenciaCents: fechCaixa.divergenceCents, motivo: fechCaixa.divergenceReason, evidenceId: fechCaixa.evidenceId, quando: fechCaixa.closedAt } : null,
     erros,
     motoboys,
     saidasExcepcionais: movs.filter(ehSaidaExcepcional).map((x) => ({ hora: x.createdAt, categoria: x.category, party: x.party, motivo: x.reason, valorCents: x.amountCents, evidenceId: x.evidenceId })),
+    emAberto: (await tx.motoboyPendency.findMany({ where: { OR: [{ shiftId }, { status: "ABERTA" }] }, include: { motoboy: { select: { fullName: true, nickname: true } }, shift: { select: { businessDate: true } }, receipts: { where: { status: "ATIVO" }, select: { amountCents: true } } }, orderBy: { createdAt: "asc" } })).map((x) => ({
+      motoboy: x.motoboy.nickname || x.motoboy.fullName, tipo: x.kind, descricao: x.description, dia: x.shift.businessDate.toISOString().slice(0, 10), situacao: x.status,
+      valorCents: x.amountCents, recebidoCents: x.receipts.reduce((a, r) => a + r.amountCents, 0),
+    })),
     correcoes: correcoes.map((c) => ({ hora: c.createdAt, kind: c.kind, summary: c.summary, message: c.message, status: c.status, nota: c.resolutionNote })),
   };
 }

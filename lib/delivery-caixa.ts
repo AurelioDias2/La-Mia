@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
+import { recalcularPendencia } from "@/lib/delivery-pendencias";
 import { CATEGORIAS_AUTOMATICAS, CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA, SAIDA_COMUM } from "@/lib/delivery-labels";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
@@ -68,6 +69,8 @@ export async function registrarMovimento(
     motoboyId?: string | null;
     orderRef?: string | null;
     evidenceId?: string | null;
+    /** Dinheiro que quita (parte de) uma pendência em aberto de motoboy. */
+    pendencyId?: string | null;
     /** Só o próprio sistema (pagamento a motoboy, dinheiro entregue no fechamento) lança essas categorias. */
     automatico?: boolean;
   }
@@ -102,7 +105,7 @@ export async function registrarMovimento(
   const mov = await tx.cashMovement.create({
     data: {
       shiftId: p.shiftId, kind: p.kind, category: p.category as any, amountCents: p.amountCents, party, reason,
-      motoboyId: p.motoboyId || null, orderRef: p.orderRef?.trim() || null, evidenceId: p.evidenceId!, createdById: p.userId,
+      motoboyId: p.motoboyId || null, orderRef: p.orderRef?.trim() || null, evidenceId: p.evidenceId!, createdById: p.userId, pendencyId: p.pendencyId || null,
     },
   });
   await logAudit(tx, {
@@ -128,6 +131,8 @@ export async function estornarMovimento(tx: Tx, p: { userId: string; movementId:
     actorId: p.userId, action: "CASH_MOVEMENT_REVERSED", targetType: "CashMovement", targetId: mov.id,
     metadata: { reason: p.reason.trim(), amountCents: mov.amountCents, kind: mov.kind },
   });
+  // Dinheiro de pendência estornado: a dívida do motoboy volta a ficar em aberto.
+  if (mov.pendencyId) await recalcularPendencia(tx, mov.pendencyId);
   return up;
 }
 

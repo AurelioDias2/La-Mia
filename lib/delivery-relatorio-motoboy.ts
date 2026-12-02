@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { calcularMotoboyDoExpediente, totalCalculado } from "@/lib/delivery-fechamento";
+import { analisarErros } from "@/lib/delivery-analises";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -90,5 +91,9 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
   }
   const pagoCents = pagamentos?.filter((x) => x.status === "ATIVO").reduce((a, x) => a + x.valorCents, 0) ?? null;
 
-  return { motoboy: { id: motoboy.id, nome: motoboy.nickname || motoboy.fullName }, de: iso(p.de), ate: iso(p.ate), dias, totais: tot, pagamentos, pagoCents };
+  // Ocorrências do período em que esse motoboy fez o reenvio ou voltou com o pedido: quem errou, cookies, prejuízo e a foto.
+  const erros = await analisarErros(tx, p.de, p.ate);
+  const ocorrencias = erros.lista.filter((x) => x.motoboyReenvioId === p.motoboyId || x.motoboyRetornoId === p.motoboyId).reverse();
+
+  return { motoboy: { id: motoboy.id, nome: motoboy.nickname || motoboy.fullName }, de: iso(p.de), ate: iso(p.ate), dias, totais: tot, ocorrencias, entregasNoPeriodo: erros.totais.entregasNoPeriodo, pagamentos, pagoCents };
 }

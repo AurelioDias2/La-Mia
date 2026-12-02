@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { rotuloMotivo } from "@/lib/comanda-campos";
+import { TIPOS_ERRO } from "@/lib/delivery-labels";
 import { formatBRL } from "@/lib/money";
 import { ExportarBotoes } from "@/components/ExportarBotoes";
 import { GraficoBarras } from "@/components/GraficoBarras";
@@ -20,8 +21,11 @@ type Dia = {
 type Rel = {
   motoboy: { id: string; nome: string }; de: string; ate: string; dias: Dia[];
   totais: { divergenciaCents: number; diasComDivergencia: number; entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; diasTrabalhados: number; cartaoCents: number; totalCents: number };
+  ocorrencias: Ocorrencia[]; entregasNoPeriodo: number;
   pagamentos: { id: string; tipo: string; forma: string; valorCents: number; de: string; ate: string; status: string; evidenceId: string }[] | null; pagoCents: number | null;
 };
+type Ocorrencia = { id: string; data: string; origem: string; numero: string | null; cliente: string | null; tipoErro: string; setor: string | null; envolvido: string | null; produtos: string[]; produtosCents: number; reentregaCents: number; retornoCents: number; outrasCents: number; prejuizoCents: number; motoboyReenvio: string; motoboyOriginal: string | null; evidenceId: string };
+const TIPO_ERRO: Record<string, string> = TIPOS_ERRO;
 
 const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 const somaDias = (iso: string, n: number) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
@@ -176,6 +180,29 @@ export default function RelatorioMotoboyPage() {
               )}
             </div>
           ))}
+          <div className="card space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Ocorrências do período (pedido errado)</p>
+            {rel.ocorrencias.length === 0 ? (
+              <p className="text-sm text-carvao-700">Nenhum pedido errado registrado para {rel.motoboy.nome} neste período ({rel.entregasNoPeriodo} entregas lançadas no total).</p>
+            ) : (
+              <>
+                <p className="text-sm text-carvao-700">
+                  {rel.ocorrencias.length} pedido{rel.ocorrencias.length === 1 ? "" : "s"} errado{rel.ocorrencias.length === 1 ? "" : "s"} em que {rel.motoboy.nome} fez o reenvio ou voltou com o pedido. Prejuízo da loja:{" "}
+                  <strong className="text-vinho-500">{formatBRL(rel.ocorrencias.reduce((a, x) => a + x.prejuizoCents, 0))}</strong>.
+                </p>
+                {rel.ocorrencias.map((x) => (
+                  <div key={x.id} className="space-y-1 rounded-xl border border-carvao-100 p-3 text-sm">
+                    <p className="flex justify-between font-semibold"><span>{br(x.data)} · {x.origem === "IFOOD" ? "iFood" : x.origem === "SITE_PROPRIO" ? "Site próprio" : "Manual"}{x.numero && ` #${x.numero}`}{x.cliente && ` · ${x.cliente}`}</span><span className="text-vinho-500">{formatBRL(x.prejuizoCents)}</span></p>
+                    <p className="text-xs text-carvao-700">Erro: {TIPO_ERRO[x.tipoErro] ?? x.tipoErro}</p>
+                    <p className="text-xs text-carvao-700">Quem errou: {x.envolvido ?? "não identificado"}{x.setor && ` (${x.setor})`}</p>
+                    <p className="text-xs text-carvao-700">Cookies errados: {x.produtos.length > 0 ? x.produtos.join(", ") : "não informado"} ({formatBRL(x.produtosCents)} em preço de comanda)</p>
+                    <p className="text-xs text-carvao-500">1ª entrega: {x.motoboyOriginal ?? "—"} · Reenvio: {x.motoboyReenvio} (taxa {formatBRL(x.reentregaCents)}){x.retornoCents > 0 && ` · retorno ${formatBRL(x.retornoCents)}`}{x.outrasCents > 0 && ` · outras despesas ${formatBRL(x.outrasCents)}`}</p>
+                    <a href={`/api/delivery/evidence/${x.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">Ver foto da comanda reenviada</a>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
           <p className="text-[11px] text-carvao-500">* valor provisório (bairro fora da tabela). Entregas riscadas foram canceladas e não entram na conta.</p>
 
           {rel.pagamentos && rel.pagamentos.length > 0 && (

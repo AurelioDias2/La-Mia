@@ -56,12 +56,12 @@ describe("pagamentos a motoboys", () => {
   it("saldo do período: ganho − pago − adiantado; pagamento parcial até zerar", async () => {
     const c = await cenario();
     const { de, ate } = periodoDoCiclo("SEMANA", c.hoje);
-    expect((await saldoDoPeriodo(prisma, c.ze.id, de, ate)).saldoCents).toBe(4000);
+    expect((await saldoDoPeriodo(prisma, c.ze.id, de, ate)).saldoCents).toBe(6000); // 5 entregas R$ 40 + ajuda de combustível R$ 20 (dia trabalhado, mesmo sem fechar)
     await pagar(c, { amountCents: 1500 });
     await pagar(c, { kind: "ADIANTAMENTO", amountCents: 500, note: "Pediu pro aluguel", confirmarDuplicado: true });
-    expect(await saldoDoPeriodo(prisma, c.ze.id, de, ate)).toMatchObject({ ganhoCents: 4000, pagoCents: 1500, adiantadoCents: 500, saldoCents: 2000 });
-    await expect(pagar(c, { amountCents: 2100 })).rejects.toMatchObject({ codigo: "PAGAMENTO_MAIOR_QUE_SALDO" });
-    await pagar(c, { amountCents: 2000 });
+    expect(await saldoDoPeriodo(prisma, c.ze.id, de, ate)).toMatchObject({ ganhoCents: 6000, pagoCents: 1500, adiantadoCents: 500, saldoCents: 4000 });
+    await expect(pagar(c, { amountCents: 4100 })).rejects.toMatchObject({ codigo: "PAGAMENTO_MAIOR_QUE_SALDO" });
+    await pagar(c, { amountCents: 4000 });
     await expect(pagar(c, { amountCents: 100 })).rejects.toMatchObject({ codigo: "SEM_SALDO" });
     const r = await resumoPagamentos(prisma, de, ate);
     expect(r.motoboys[0]).toMatchObject({ situacao: "PAGO", saldoCents: 0 });
@@ -118,7 +118,7 @@ describe("pagamentos a motoboys", () => {
     const guardado = await prisma.motoboyPayment.findUniqueOrThrow({ where: { id: p.id } });
     expect(guardado.status).toBe("ESTORNADO");
     const { de, ate } = periodoDoCiclo("SEMANA", c.hoje);
-    expect((await saldoDoPeriodo(prisma, c.ze.id, de, ate)).saldoCents).toBe(4000); // voltou a dever
+    expect((await saldoDoPeriodo(prisma, c.ze.id, de, ate)).saldoCents).toBe(6000); // voltou a dever
     await expect(estornarPagamento(prisma, { userId: c.u.id, paymentId: p.id, reason: "de novo" })).rejects.toMatchObject({ codigo: "JA_ESTORNADO" });
   });
 

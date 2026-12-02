@@ -403,8 +403,9 @@ model Motoboy {
   returns     MotoboyReturn[]
   extraFees   ExtraFee[]
 
-  closings MotoboyClosing[]
-  payments MotoboyPayment[]
+  closings   MotoboyClosing[]
+  payments   MotoboyPayment[]
+  pendencies MotoboyPendency[]
 
   @@map("motoboys")
 }
@@ -509,6 +510,7 @@ model DeliveryShift {
 
   motoboyClosings MotoboyClosing[]
   complaints      Complaint[]
+  pendencies      MotoboyPendency[]
 
   @@map("delivery_shifts")
 }
@@ -586,6 +588,10 @@ model CashMovement {
 
   motoboyClosing MotoboyClosing?
   motoboyPayment MotoboyPayment?
+
+  // Dinheiro que o motoboy devolveu ao caixa por uma pendência em aberto (cobrança do dia seguinte).
+  pendencyId String?
+  pendency   MotoboyPendency? @relation(fields: [pendencyId], references: [id], onDelete: SetNull)
 
   @@index([shiftId, createdAt])
   @@map("cash_movements")
@@ -1092,12 +1098,12 @@ enum ChangeRequestStatus {
 }
 
 model DeliveryChangeRequest {
-  id         String @id @default(cuid())
-  kind       String // CANCELAR_PEDIDO | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | OUTRO
-  targetType String // DeliveryOrder | CashMovement | WrongOrderIncident | MotoboyReturn | ExtraFee | OUTRO
-  targetId   String
-  summary    String // descrição do lançamento na hora do pedido (a Administração entende sem abrir)
-  message    String // o que a pessoa escreveu
+  id             String  @id @default(cuid())
+  kind           String // CANCELAR_PEDIDO | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | OUTRO
+  targetType     String // DeliveryOrder | CashMovement | WrongOrderIncident | MotoboyReturn | ExtraFee | OUTRO
+  targetId       String
+  summary        String // descrição do lançamento na hora do pedido (a Administração entende sem abrir)
+  message        String // o que a pessoa escreveu
   // Só em ALTERAR_TAXA: valor lançado na hora do pedido, valor que o motoboy diz que é, e a foto da entrega (pra Administração conferir).
   currentCents   Int?
   requestedCents Int?
@@ -1169,4 +1175,49 @@ model Complaint {
 
   @@index([shiftId, createdAt])
   @@map("complaints")
+}
+
+// ---------------------------------------------------------------------------
+// PENDÊNCIAS COM MOTOBOYS — o que o motoboy ficou devendo (dinheiro, maquininha, comanda, prestar conta)
+// ---------------------------------------------------------------------------
+
+enum PendencyKind {
+  DINHEIRO // saiu com dinheiro e não entregou
+  MAQUININHA // saiu com a maquininha e não devolveu / não mostrou o extrato
+  COMANDA // falta entregar uma comanda
+  PRESTAR_CONTA // trabalhou e não foi fechado (não prestou conta)
+}
+
+enum PendencyStatus {
+  ABERTA
+  RESOLVIDA // dinheiro recebido, maquininha devolvida, comanda entregue, contas prestadas
+  BAIXADA // Administração deu baixa por outro caminho (descontado, perdoado...), com motivo
+}
+
+model MotoboyPendency {
+  id        String         @id @default(cuid())
+  shiftId   String // dia em que ficou em aberto
+  shift     DeliveryShift  @relation(fields: [shiftId], references: [id])
+  motoboyId String
+  motoboy   Motoboy        @relation(fields: [motoboyId], references: [id])
+  kind      PendencyKind
+  status    PendencyStatus @default(ABERTA)
+
+  amountCents  Int? // DINHEIRO: quanto ficou com o motoboy
+  orderRef     String? // COMANDA / pedido relacionado
+  assignmentId String? // MAQUININHA: a entrega da maquininha
+  description  String
+  auto         Boolean @default(false) // criada pelo sistema ao encerrar o dia
+
+  createdById    String
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolvedById   String?
+  resolutionNote String?
+
+  receipts CashMovement[]
+
+  @@index([status, motoboyId])
+  @@index([shiftId])
+  @@map("motoboy_pendencies")
 }

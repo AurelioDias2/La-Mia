@@ -73,48 +73,7 @@ export function docResumoDia(r: Resumo): Documento {
   secoes.push(resumo);
   if (porMotoboy.length > 1) secoes.push({ tipo: "barras", titulo: "Total por motoboy", barras: porMotoboy.map((m) => ({ rotulo: m.nome, centavos: m.d.totalDiaCents })) });
 
-  // ---- 2. cada motoboy: totais + cada entrega ----
-  for (const m of porMotoboy) {
-    const f = m.d.fechamento;
-    const linhas: Extract<Secao, { tipo: "linhas" }>["linhas"] = [
-      { rotulo: `Entregas iFood (${m.ifoodQtd})`, valor: { c: m.ifoodCents } },
-      ...(m.temFotoIfood ? [{ rotulo: "  Valor de entrega que aparece nas fotos do iFood (só informativo)", valor: { c: m.fotoIfoodCents } }] : []),
-      { rotulo: `Entregas manuais (${m.manualQtd})`, valor: { c: m.manualCents } },
-      { rotulo: `Feito no site próprio / sistema${f ? ` (${f.siteCount} entregas)` : ""}`, valor: f ? { c: f.siteCents } : "ainda não fechado" },
-      { rotulo: "Reentregas", valor: { c: m.d.calculo.reentregaCents } },
-      { rotulo: "Retornos", valor: { c: m.d.calculo.retornoCents } },
-      { rotulo: "Taxas extras", valor: { c: m.d.calculo.extrasCents } },
-      { rotulo: "Ajuda de combustível", valor: { c: m.d.calculo.ajudaCombustivelCents } },
-      { rotulo: "TOTAL do motoboy no dia", valor: { c: m.d.totalDiaCents }, destaque: true },
-    ];
-    if (f) {
-      linhas.push({ rotulo: "O motoboy informou", valor: { c: f.informadoCents } });
-      if (f.divergenciaCents !== 0) linhas.push({ rotulo: "Divergência", valor: `${fmt(f.divergenciaCents)}${f.motivo ? ` — ${f.motivo}` : ""}` });
-      if (f.cartaoCents > 0) linhas.push({ rotulo: "Passado no cartão (extrato)", valor: { c: f.cartaoCents } });
-      if (f.dinheiroEntregueCents > 0) linhas.push({ rotulo: "Dinheiro entregue no caixa", valor: { c: f.dinheiroEntregueCents } });
-    } else linhas.push({ rotulo: "Situação", valor: "motoboy ainda não foi fechado" });
-    secoes.push({ tipo: "linhas", titulo: `Motoboy: ${m.nome} — ${fmt(m.d.totalDiaCents)}`, linhas });
-
-    const linhasEntregas: Celula[][] = m.entregas.map((x) => [hora(x.hora), x.rota, `${origemLabel(x.origem)}${x.numero ? ` #${x.numero}` : ""}`, x.cliente ?? "", x.bairro ?? "", x.jaNoSite ? "já no site" : { c: x.lojaCents ?? 0 }, x.ifoodCents != null ? { c: x.ifoodCents } : "—"]);
-    if (linhasEntregas.length > 0) {
-      secoes.push({
-        tipo: "tabela", titulo: `Entregas de ${m.nome}`,
-        colunas: [{ titulo: "Hora", peso: 0.8 }, { titulo: "Rota", peso: 0.9 }, { titulo: "Pedido", peso: 1.7 }, { titulo: "Cliente", peso: 1.9 }, { titulo: "Bairro", peso: 1.9 }, { titulo: "Pago ao motoboy", peso: 1.2, dinheiro: true }, { titulo: "Valor no iFood", peso: 1.1, dinheiro: true }],
-        linhas: linhasEntregas,
-      });
-    }
-    const outros: Celula[][] = [
-      ...m.d.reentregas.map((x) => [hora(x.hora), x.papel === "reenvio" ? "Reenvio" : "Retorno do pedido errado", `${x.numero ? `#${x.numero} ` : ""}${x.cliente ?? ""}`.trim(), { c: x.taxaCents }]),
-      ...m.d.retornos.map((x) => [hora(x.hora), "Retorno", `${x.numero ? `#${x.numero} · ` : ""}${x.motivo}`, { c: x.valorCents }]),
-      ...m.d.extras.map((x) => [hora(x.hora), "Taxa extra", `${x.pedido ? `${x.pedido} · ` : ""}${x.motivo}`, { c: x.valorCents }]),
-    ];
-    if (outros.length > 0) {
-      secoes.push({ tipo: "tabela", titulo: `Reenvios, retornos e taxas extras de ${m.nome}`, colunas: [{ titulo: "Hora", peso: 0.8 }, { titulo: "Tipo", peso: 1.6 }, { titulo: "Detalhe", peso: 3.5 }, { titulo: "Valor", peso: 1.1, dinheiro: true }], linhas: outros });
-    }
-  }
-  const semMovimento = r.motoboys.filter((m) => !m.dia).map((m) => m.nome);
-  if (semMovimento.length > 0) secoes.push({ tipo: "texto", titulo: "Motoboys sem movimento no dia", paragrafos: [semMovimento.join(", ")] });
-
+  // (o detalhe de cada motoboy vem no fim do relatório)
   // ---- 3. pedidos errados: quanto custou e quem errou ----
   if (e.lista.length === 0) {
     secoes.push({ tipo: "texto", titulo: "Pedidos errados", paragrafos: ["Nenhum pedido errado registrado hoje."] });
@@ -202,9 +161,106 @@ export function docResumoDia(r: Resumo): Documento {
       linhas: r.correcoes.map((c) => [hora(c.hora), (TIPOS_SOLICITACAO as Record<string, { rotulo: string }>)[c.kind]?.rotulo ?? c.kind, c.summary, c.message, c.status === "PENDENTE" ? "aguardando" : `${c.status === "APROVADA" ? "aprovada" : "recusada"}${c.nota ? ` — ${c.nota}` : ""}`]),
     });
   }
+  const abertas = r.emAberto.filter((x) => x.situacao === "ABERTA");
+  if (abertas.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: "Em aberto com motoboys (cobrar na abertura do próximo dia)",
+      colunas: [{ titulo: "Motoboy", peso: 1.4 }, { titulo: "Dia", peso: 0.9 }, { titulo: "O que ficou em aberto", peso: 4 }, { titulo: "Valor", peso: 1.1, dinheiro: true }],
+      linhas: abertas.map((x) => [x.motoboy, br(x.dia), x.descricao, x.valorCents != null ? { c: x.valorCents - x.recebidoCents } : "—"]),
+    });
+  }
   const pend: string[] = [...g.encerramento.pendencias];
   if (g.pendencias.pedidos + g.pendencias.ocorrencias > 0) pend.push(`${g.pendencias.pedidos} entrega(s) e ${g.pendencias.ocorrencias} ocorrência(s) aguardando conferência da Administração.`);
   secoes.push({ tipo: "texto", titulo: "Pendências", paragrafos: pend.length > 0 ? pend : ["Nada pendente."] });
+
+  // ---- cada motoboy: totais + cada entrega (vai no fim) ----
+  const detalhe: Secao[] = [];
+  for (const m of porMotoboy) {
+    const f = m.d.fechamento;
+    const linhas: Extract<Secao, { tipo: "linhas" }>["linhas"] = [
+      { rotulo: `Entregas iFood (${m.ifoodQtd})`, valor: { c: m.ifoodCents } },
+      ...(m.temFotoIfood ? [{ rotulo: "  Valor de entrega que aparece nas fotos do iFood (só informativo)", valor: { c: m.fotoIfoodCents } }] : []),
+      { rotulo: `Entregas manuais (${m.manualQtd})`, valor: { c: m.manualCents } },
+      { rotulo: `Feito no site próprio / sistema${f ? ` (${f.siteCount} entregas)` : ""}`, valor: f ? { c: f.siteCents } : "ainda não fechado" },
+      { rotulo: "Reentregas", valor: { c: m.d.calculo.reentregaCents } },
+      { rotulo: "Retornos", valor: { c: m.d.calculo.retornoCents } },
+      { rotulo: "Taxas extras", valor: { c: m.d.calculo.extrasCents } },
+      { rotulo: "Ajuda de combustível", valor: { c: m.d.calculo.ajudaCombustivelCents } },
+      { rotulo: "TOTAL do motoboy no dia", valor: { c: m.d.totalDiaCents }, destaque: true },
+    ];
+    if (f) {
+      linhas.push({ rotulo: "O motoboy informou", valor: { c: f.informadoCents } });
+      if (f.divergenciaCents !== 0) linhas.push({ rotulo: "Divergência", valor: `${fmt(f.divergenciaCents)}${f.motivo ? ` — ${f.motivo}` : ""}` });
+      if (f.cartaoCents > 0) linhas.push({ rotulo: "Passado no cartão (extrato)", valor: { c: f.cartaoCents } });
+      if (f.dinheiroEntregueCents > 0) linhas.push({ rotulo: "Dinheiro entregue no caixa", valor: { c: f.dinheiroEntregueCents } });
+    } else linhas.push({ rotulo: "Situação", valor: "motoboy ainda não foi fechado" });
+    detalhe.push({ tipo: "linhas", titulo: `Motoboy: ${m.nome} — ${fmt(m.d.totalDiaCents)}`, linhas });
+
+    const linhasEntregas: Celula[][] = m.entregas.map((x) => [hora(x.hora), x.rota, `${origemLabel(x.origem)}${x.numero ? ` #${x.numero}` : ""}`, x.cliente ?? "", x.bairro ?? "", x.jaNoSite ? "já no site" : { c: x.lojaCents ?? 0 }, x.ifoodCents != null ? { c: x.ifoodCents } : "—"]);
+    if (linhasEntregas.length > 0) {
+      detalhe.push({
+        tipo: "tabela", titulo: `Entregas de ${m.nome}`,
+        colunas: [{ titulo: "Hora", peso: 0.8 }, { titulo: "Rota", peso: 0.9 }, { titulo: "Pedido", peso: 1.7 }, { titulo: "Cliente", peso: 1.9 }, { titulo: "Bairro", peso: 1.9 }, { titulo: "Pago ao motoboy", peso: 1.2, dinheiro: true }, { titulo: "Valor no iFood", peso: 1.1, dinheiro: true }],
+        linhas: linhasEntregas,
+      });
+    }
+    const outros: Celula[][] = [
+      ...m.d.reentregas.map((x) => [hora(x.hora), x.papel === "reenvio" ? "Reenvio" : "Retorno do pedido errado", `${x.numero ? `#${x.numero} ` : ""}${x.cliente ?? ""}`.trim(), { c: x.taxaCents }]),
+      ...m.d.retornos.map((x) => [hora(x.hora), "Retorno", `${x.numero ? `#${x.numero} · ` : ""}${x.motivo}`, { c: x.valorCents }]),
+      ...m.d.extras.map((x) => [hora(x.hora), "Taxa extra", `${x.pedido ? `${x.pedido} · ` : ""}${x.motivo}`, { c: x.valorCents }]),
+    ];
+    if (outros.length > 0) {
+      detalhe.push({ tipo: "tabela", titulo: `Reenvios, retornos e taxas extras de ${m.nome}`, colunas: [{ titulo: "Hora", peso: 0.8 }, { titulo: "Tipo", peso: 1.6 }, { titulo: "Detalhe", peso: 3.5 }, { titulo: "Valor", peso: 1.1, dinheiro: true }], linhas: outros });
+    }
+  }
+  const semMovimento = r.motoboys.filter((m) => !m.dia).map((m) => m.nome);
+  if (semMovimento.length > 0) detalhe.push({ tipo: "texto", titulo: "Motoboys sem movimento no dia", paragrafos: [semMovimento.join(", ")] });
+
+
+  // ---- caixa: foto e valor da abertura e do fechamento ----
+  const cx: Secao[] = [];
+  const dif = r.fechamentoCaixa?.divergenciaCents ?? 0;
+  cx.push({
+    tipo: "linhas", titulo: "Caixa do dia",
+    linhas: [
+      { rotulo: `Abertura do caixa (${hora(r.abertura.quando)})`, valor: { c: r.abertura.cents } },
+      ...(r.abertura.esperadoCents != null && r.abertura.esperadoCents !== r.abertura.cents ? [{ rotulo: "  Último fechamento tinha deixado", valor: { c: r.abertura.esperadoCents } }, { rotulo: "  Por que a abertura foi diferente", valor: r.abertura.nota ?? "não informado" }] : []),
+      { rotulo: "Entradas e saídas do dia", valor: `entradas ${fmt(g.caixa.entradasCents)} · saídas ${fmt(g.caixa.saidasCents)}` },
+      { rotulo: "Esperado no caixa", valor: { c: g.caixa.esperadoCents } },
+      { rotulo: r.fechamentoCaixa ? `Fechamento do caixa — contado (${hora(r.fechamentoCaixa.quando)})` : "Fechamento do caixa", valor: r.fechamentoCaixa ? { c: r.fechamentoCaixa.contadoCents } : "ainda não foi fechado", destaque: true },
+      ...(r.fechamentoCaixa ? [{ rotulo: "Diferença (contado − esperado)", valor: dif === 0 ? "bateu certinho" : `${fmt(dif)}${r.fechamentoCaixa.motivo ? ` — ${r.fechamentoCaixa.motivo}` : ""}` }] : []),
+    ],
+  });
+  cx.push({
+    tipo: "fotos", titulo: "Fotos do caixa (abertura e fechamento)",
+    itens: [
+      { legenda: `Abertura do caixa · ${fmt(r.abertura.cents)}`, evidenceId: r.abertura.evidenceId },
+      ...(r.fechamentoCaixa ? [{ legenda: `Fechamento do caixa · contado ${fmt(r.fechamentoCaixa.contadoCents)} (esperado ${fmt(r.fechamentoCaixa.esperadoCents)})`, evidenceId: r.fechamentoCaixa.evidenceId }] : []),
+    ],
+  });
+
+  // ---- no fim: quanto cada um fez + ajuda de combustível + total que a loja paga ----
+  const fim: Secao[] = [
+    {
+      tipo: "tabela", titulo: "Quanto cada motoboy fez no dia",
+      colunas: [{ titulo: "Motoboy", peso: 1.8 }, { titulo: "Entregas", peso: 0.8 }, { titulo: "iFood + manuais", peso: 1.3, dinheiro: true }, { titulo: "Site próprio", peso: 1.2, dinheiro: true }, { titulo: "Reenvios/retornos", peso: 1.3, dinheiro: true }, { titulo: "Taxas extras", peso: 1.1, dinheiro: true }, { titulo: "Ajuda combustível", peso: 1.3, dinheiro: true }, { titulo: "TOTAL", peso: 1.2, dinheiro: true }],
+      linhas: porMotoboy.map((m) => [m.nome, m.ifoodQtd + m.manualQtd + (m.d.fechamento?.siteCount ?? 0), { c: m.ifoodCents + m.manualCents }, { c: m.d.fechamento?.siteCents ?? 0 }, { c: m.d.calculo.reentregaCents + m.d.calculo.retornoCents }, { c: m.d.calculo.extrasCents }, { c: m.d.calculo.ajudaCombustivelCents }, { c: m.d.totalDiaCents }]),
+    },
+    {
+      tipo: "linhas", titulo: "Total que a loja vai pagar de entregas neste dia",
+      linhas: [
+        { rotulo: "Entregas (iFood + manuais)", valor: { c: soma((m) => m.ifoodCents + m.manualCents) } },
+        { rotulo: "Site próprio", valor: { c: soma((m) => m.d.fechamento?.siteCents ?? 0) } },
+        { rotulo: "Reenvios + retornos", valor: { c: soma((m) => m.d.calculo.reentregaCents + m.d.calculo.retornoCents) } },
+        { rotulo: "Taxas extras", valor: { c: soma((m) => m.d.calculo.extrasCents) } },
+        { rotulo: `Ajuda de combustível (${fmt(AJUDA_COMBUSTIVEL_CENTS)} × ${porMotoboy.filter((m) => m.d.calculo.ajudaCombustivelCents > 0).length} motoboy${porMotoboy.filter((m) => m.d.calculo.ajudaCombustivelCents > 0).length === 1 ? "" : "s"})`, valor: { c: soma((m) => m.d.calculo.ajudaCombustivelCents) } },
+        { rotulo: "TOTAL A PAGAR AOS MOTOBOYS NO DIA", valor: { c: totalMotoboys }, destaque: true },
+      ],
+    },
+  ];
+  // ordem: resumo → caixa → pedidos errados (prejuízo, quem errou, fotos) → o resto → quanto cada um fez → detalhe por motoboy
+  const abertura = secoes.splice(0, secoes.length);
+  secoes.push(abertura[0], ...cx, ...abertura.slice(1), ...fim, ...detalhe);
 
   return { titulo: "Resumo completo do dia", subtitulo: `Dia ${br(r.dataISO)}`, secoes, nomeArquivo: `resumo-do-dia-${r.dataISO}` };
 }

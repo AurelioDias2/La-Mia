@@ -157,6 +157,18 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
     expect(txt).toContain("Pronta Entrega");
     expect(txt).toContain("Cada pedido errado");
     expect(idsDeFotos(resumo).length).toBeGreaterThan(0);
+    // caixa (abertura e fechamento com foto), quanto cada um fez e o total a pagar no fim
+    const t2 = txt.replace(/\u00a0/g, " ");
+    expect(t2).toContain("Caixa do dia");
+    expect(t2).toContain("Fotos do caixa (abertura e fechamento)");
+    expect(t2).toContain("Abertura do caixa");
+    expect(t2).toContain("Fechamento do caixa");
+    expect(t2).toContain("Quanto cada motoboy fez no dia");
+    expect(t2).toContain("TOTAL A PAGAR AOS MOTOBOYS NO DIA: R$ 145,00");
+    expect(t2.indexOf("Pedidos errados e prejuízo da loja")).toBeLessThan(t2.indexOf("Quanto cada motoboy fez no dia"));
+    expect(t2.indexOf("Quanto cada motoboy fez no dia")).toBeLessThan(t2.indexOf("Motoboy: Zé"));
+    const fotosCaixa = resumo.secoes.filter((x) => x.tipo === "fotos" && x.titulo?.startsWith("Fotos do caixa")).flatMap((x) => (x as any).itens);
+    expect(fotosCaixa).toHaveLength(2);
     const fotosResumo = await prepararFotos(idsDeFotos(resumo), async (id) => { const ev = await prisma.evidence.findUnique({ where: { id }, select: { data: true } }); return ev ? Buffer.from(ev.data) : null; });
     expect(Buffer.from((await paraPdf(resumo, fotosResumo)).slice(0, 4)).toString()).toBe("%PDF");
     expect((await paraExcel(resumo, fotosResumo)).length).toBeGreaterThan(1000);

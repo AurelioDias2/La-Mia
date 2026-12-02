@@ -47,11 +47,11 @@ describe("análises por motoboy", () => {
 
     const r = await analisarPeriodo(prisma, D1, D2);
     const z = r.motoboys.find((m) => m.nome === "Zé")!;
-    expect(z).toMatchObject({ dias: 2, ifood: 4, manuais: 0, taxasInternasCents: 3300, taxasManuaisCents: 900, taxasManuaisQtd: 1, reentregaCents: 800, retornoCents: 600, extrasCents: 1000, totalCents: 3300 + 800 + 600 + 1000 });
+    expect(z).toMatchObject({ dias: 2, ifood: 4, manuais: 0, taxasInternasCents: 3300, taxasManuaisCents: 900, taxasManuaisQtd: 1, reentregaCents: 800, retornoCents: 600, extrasCents: 1000, totalCents: 3300 + 800 + 600 + 1000 + 4000, ajudaCombustivelCents: 4000 }); // 2 dias trabalhados × R$ 20 (mesmo sem fechar)
     expect(z.diferencaIfoodCents).toBe(200 + 200 + 300 + 200); // (iFood − interna), só pra análise
 
     const b = r.motoboys.find((m) => m.nome === "Beto")!;
-    expect(b).toMatchObject({ ifood: 0, manuais: 1, taxasInternasCents: 0, totalCents: 0 }); // cancelada fora; manual já no site próprio não soma
+    expect(b).toMatchObject({ ifood: 0, manuais: 1, taxasInternasCents: 0, totalCents: 2000 }); // cancelada fora; manual já no site próprio não soma
 
     // a lista pra avaliar tem o bairro fora da tabela com o valor digitado
     const manual = r.taxasManuais.find((t) => t.bairro === "Bairro Novo")!;
@@ -60,6 +60,6 @@ describe("análises por motoboy", () => {
 
     // período de 1 dia só enxerga aquele dia
     const so1 = await analisarPeriodo(prisma, D2, D2);
-    expect(so1.motoboys.find((m) => m.nome === "Zé")).toMatchObject({ dias: 1, ifood: 1, taxasInternasCents: 800, totalCents: 800 });
+    expect(so1.motoboys.find((m) => m.nome === "Zé")).toMatchObject({ dias: 1, ifood: 1, taxasInternasCents: 800, totalCents: 2800 });
   });
 });

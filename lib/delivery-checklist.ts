@@ -99,6 +99,12 @@ export async function checklistDoDia(tx: Tx, p: { admin: boolean; hoje?: Date })
         : { id: "fechar-motoboys", grupo: "DIA", titulo: "Motoboys fechados (site próprio + extrato)", estado: "pendente", detalhe: faltam.map((x) => x.replace(" ainda não foi fechado", "")).join(", ") + " ainda não fechou.", href: "/delivery/fechamento", acao: "Fechar motoboys" }
     );
     const divs = closings.filter((c) => c.divergenceCents !== 0).length;
+    const aCobrar = await tx.motoboyPendency.findMany({ where: { status: "ABERTA" }, select: { kind: true, amountCents: true, motoboy: { select: { fullName: true, nickname: true } } } });
+    if (aCobrar.length > 0) {
+      const nomes = Array.from(new Set(aCobrar.map((x) => x.motoboy.nickname || x.motoboy.fullName))).join(", ");
+      const dinheiroCents = aCobrar.reduce((a, x) => a + (x.amountCents ?? 0), 0);
+      itens.push({ id: "cobrar-motoboys", grupo: "DIA", titulo: "Cobrar motoboys (ficou em aberto)", estado: "pendente", detalhe: `${aCobrar.length} pendência(s) com ${nomes}${dinheiroCents > 0 ? ` — ${formatBRL(dinheiroCents)} em dinheiro` : ""}. Dinheiro, maquininha ou comanda que ficou na rua.`, href: "/delivery/pendencias", acao: "Cobrar" });
+    }
     if (divs > 0) itens.push({ id: "divergencias", grupo: "DIA", titulo: "Divergências no valor informado pelos motoboys", estado: "atencao", detalhe: `${divs} motoboy(s) informaram valor diferente do sistema (justificado por escrito).`, href: "/delivery/relatorio", acao: "Ver relatório" });
 
     const excepcionais = movs.filter(ehSaidaExcepcional).length;

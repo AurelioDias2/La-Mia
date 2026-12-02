@@ -3,6 +3,11 @@ import { prisma, resetDb } from "./db";
 import { criarDiretor } from "./helpers";
 import { salvarEvidencia } from "../lib/storage";
 import { abrirExpediente } from "../lib/delivery-shift";
+import { readFileSync } from "node:fs";
+import { registrarReenvio } from "../lib/delivery-ocorrencias";
+import { criarRota } from "../lib/delivery-pedidos";
+import { docRelatorioMotoboy } from "../lib/exportacao-relatorios";
+import { paraTexto } from "../lib/exportacao";
 import { criarBairro, criarMotoboy, excluirMotoboySemMovimento } from "../lib/delivery-cadastros";
 import { alterarValorEntrega, aprovarTodosPedidos, cancelarPedido, registrarPedido } from "../lib/delivery-pedidos";
 import { anexarExtratoMaquininha, calcularMotoboyDoExpediente, encerrarExpediente, fecharMotoboy, listarDias } from "../lib/delivery-fechamento";
@@ -187,5 +192,65 @@ describe("motoboy repetido", () => {
     await c.pedir(c.ze.id, null, "1");
     await expect(excluirMotoboySemMovimento(prisma, { userId: c.adm.id, motoboyId: c.ze.id })).rejects.toMatchObject({ codigo: "MOTOBOY_COM_HISTORICO" });
     expect(await prisma.motoboy.findUnique({ where: { id: c.ze.id } })).not.toBeNull();
+  });
+});
+
+describe("relatório completo: ajuda retroativa e ocorrências", () => {
+  beforeEach(resetDb);
+
+  it("fechamento feito antes da ajuda ganha os R$ 20 (migration) sem mudar a divergência; dia aberto já conta nas análises", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, null, "1");
+    await c.pedir(c.beto.id, null, "2"); // Beto trabalhou e ainda não fechou
+    const f = await fechar(c, c.ze.id, 800 + 2000);
+    // simula o fechamento antigo (antes da ajuda existir)
+    await prisma.motoboyClosing.update({ where: { id: f.id }, data: { fuelAidCents: 0, calculatedCents: 800, reportedCents: 800 } });
+
+    const sql = readFileSync("prisma/migrations/20261204010000_delivery_ajuda_combustivel_retroativa/migration.sql", "utf8");
+    await prisma.$executeRawUnsafe(sql);
+    const depois = await prisma.motoboyClosing.findUniqueOrThrow({ where: { id: f.id } });
+    expect(depois).toMatchObject({ fuelAidCents: 2000, calculatedCents: 2800, reportedCents: 2800, divergenceCents: 0 });
+    expect(depois.notes).toContain("Ajuda de combustível");
+    // rodar de novo não duplica
+    await prisma.$executeRawUnsafe(sql);
+    expect((await prisma.motoboyClosing.findUniqueOrThrow({ where: { id: f.id } })).fuelAidCents).toBe(2000);
+
+    const a = await analisarPeriodo(prisma, HOJE, HOJE);
+    expect(a.motoboys.find((m) => m.nome === "Zé")).toMatchObject({ ajudaCombustivelCents: 2000, totalCents: 2800 });
+    // Beto ainda não fechou, mas o dia trabalhado já leva a ajuda (bate com o relatório dele)
+    const rel = await relatorioMotoboy(prisma, { motoboyId: c.beto.id, de: HOJE, ate: HOJE, comPagamentos: false });
+    expect(a.motoboys.find((m) => m.nome === "Beto")).toMatchObject({ ajudaCombustivelCents: 2000, totalCents: rel.totais.totalCents });
+    expect(a.porDia[0].totalCents).toBe(a.totais.totalCents);
+  });
+
+  it("relatório do motoboy explica se teve erro, prejuízo, quem errou, cookies e traz a foto da comanda reenviada", async () => {
+    const c = await cenario();
+    await c.pedir(c.ze.id, null, "1");
+    const semErro = docRelatorioMotoboy(await relatorioMotoboy(prisma, { motoboyId: c.ze.id, de: HOJE, ate: HOJE, comPagamentos: false }));
+    expect(paraTexto(semErro)).toContain("Nenhum pedido errado");
+
+    const rota = await criarRota(prisma, { userId: c.atendente.id, shiftId: c.shift.id, motoboyId: c.ze.id });
+    const evId = await foto(c.atendente.id, "COMANDA_REENVIO" as any);
+    await registrarReenvio(prisma, {
+      userId: c.atendente.id, shiftId: c.shift.id, origin: "IFOOD", originalOrderNumber: "9", motoboyId: c.ze.id, originalMotoboyId: c.beto.id, routeId: rota.id, errorType: "SABOR_INCORRETO",
+      description: "Foram 2 Red Ninho no lugar de Tradicional", sector: "Pronta Entrega", involvedName: "Ana", reentregaFeeCents: 800, comandaDeliveryFeeCents: 800, evidenceId: evId,
+      products: [{ name: "Red Ninho", qtyAffected: 2, unitPriceCents: 1600 }],
+    } as any);
+
+    const rel = await relatorioMotoboy(prisma, { motoboyId: c.ze.id, de: HOJE, ate: HOJE, comPagamentos: false });
+    expect(rel.ocorrencias).toHaveLength(1);
+    expect(rel.ocorrencias[0]).toMatchObject({ prejuizoCents: 4000, envolvido: "Ana", evidenceId: evId });
+    // quem não fez o reenvio não leva a ocorrência
+    expect((await relatorioMotoboy(prisma, { motoboyId: c.beto.id, de: HOJE, ate: HOJE, comPagamentos: false })).ocorrencias).toHaveLength(0);
+
+    const doc = docRelatorioMotoboy(rel);
+    const txt = paraTexto(doc).replace(/\u00a0/g, " ");
+    expect(txt).toContain("1 pedido errado");
+    expect(txt).toContain("Quem errou o pedido");
+    expect(txt).toContain("Ana");
+    expect(txt).toContain("2× Red Ninho");
+    expect(txt).toContain("R$ 40,00");
+    const fotos = doc.secoes.filter((x) => x.tipo === "fotos").flatMap((x) => (x as any).itens);
+    expect(fotos.some((i: any) => i.evidenceId === evId && i.legenda.includes("Red Ninho"))).toBe(true);
   });
 });

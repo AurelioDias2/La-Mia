@@ -90,3 +90,12 @@ campos não lidos sinalizados, preenchimento manual sempre possível, duplicidad
 
 ## Fase 6 — Administração
 Central de pendências, galeria de evidências, relatórios PDF/Excel, gráficos, checklist de expediente completo.
+
+## Pendências com motoboys, relatório completo e Relatório do dia (dezembro)
+
+- **Cobrar motoboys** (`/delivery/pendencias`): o que ficou na rua fica em aberto até ser resolvido. Tipos: dinheiro (valor), maquininha/extrato, comanda faltando, prestar conta. A equipe deixa em aberto à mão; ao **encerrar o dia** o sistema cria sozinho a pendência de maquininha que não voltou (`assignmentId`) e de motoboy que trabalhou e não foi fechado (não duplica; reabrir o dia remove as automáticas).
+- Dinheiro devolvido entra no caixa **de hoje** como ENTRADA "Dinheiro entregue por motoboy" (foto obrigatória), em partes se preciso (`CashMovement.pendencyId`); estornar o recebimento reabre a dívida. Maquininha devolvida e fechamento do motoboy resolvem sozinhos; comanda/prestar conta resolvem com um clique. **Baixa** (descontar/perdoar) é só da Administração, com motivo. Tudo no histórico de auditoria.
+- Aviso: faixa no Painel e na tela de abrir expediente, item no checklist, contador no menu e seção no Resumo do dia. Botão "Copiar mensagem de cobrança" por motoboy.
+- **Ajuda de combustível retroativa**: a migration `20261204010000` acrescenta os R$ 20 aos fechamentos antigos que tiveram movimento (soma no calculado e no informado, a divergência fica igual, nota no fechamento). As Análises/Pagamentos passam a contar a ajuda também de dia trabalhado ainda sem fechamento (igual ao relatório do motoboy).
+- **Relatório do motoboy / Análise**: seção "Resumo das ocorrências" (explica se houve erro, quanto a loja perdeu, quem errou, cookies errados e a foto da comanda reenviada).
+- **Relatório do dia** (`/delivery/relatorio-dia`, só Administração): escolhe a data; caixa (abertura e fechamento, valores e fotos), pedidos errados com prejuízo/quem errou/fotos, reclamações, e no fim quanto cada motoboy fez (com ajuda de combustível) e o total a pagar. Mesma base da mensagem/PDF/Excel (`/api/delivery/exportar?relatorio=dia&data=…`, `formato=json` para a tela).

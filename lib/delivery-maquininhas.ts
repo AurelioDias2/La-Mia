@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import { resolverMaquininhaDevolvida } from "@/lib/delivery-pendencias";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 
@@ -59,6 +60,7 @@ export async function devolverMaquininha(tx: Tx, p: { userId: string; machineId:
   const a = await tx.cardMachineAssignment.findFirst({ where: { machineId: p.machineId, returnedAt: null } });
   if (!a) throw new RegraDeliveryError("MAQUININHA_LIVRE", "Essa maquininha não está com ninguém.");
   const up = await tx.cardMachineAssignment.update({ where: { id: a.id }, data: { returnedAt: new Date(), returnedById: p.userId } });
+  await resolverMaquininhaDevolvida(tx, { userId: p.userId, assignmentId: a.id });
   await logAudit(tx, { actorId: p.userId, action: "CARD_MACHINE_RETURNED", targetType: "CardMachine", targetId: p.machineId, metadata: { motoboyId: a.motoboyId } });
   return up;
 }
