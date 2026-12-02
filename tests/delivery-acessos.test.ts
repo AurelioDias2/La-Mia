@@ -45,6 +45,17 @@ describe("logins só do Delivery", () => {
     await expect(alterarAcesso(prisma, { adminId: adm.id, userId: adm.id, status: "INATIVO" })).rejects.toMatchObject({ codigo: "NAO_ENCONTRADO" });
   });
 
+  it("Administração pode escolher usuário e senha; usuário repetido e senha curta são recusados", async () => {
+    const adm = await criarDiretor();
+    const a = await criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Delivery", senha: "12345678" });
+    expect(a).toMatchObject({ username: "Delivery", senha: "12345678" });
+    const u = await prisma.user.findUniqueOrThrow({ where: { username: "Delivery" } });
+    expect(await verifyPassword(u.passwordHash, "12345678")).toBe(true);
+    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Delivery" })).rejects.toMatchObject({ codigo: "USUARIO_EM_USO" });
+    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "Delivery2", senha: "123" })).rejects.toMatchObject({ codigo: "SENHA_CURTA" });
+    await expect(criarAcessoDelivery(prisma, { adminId: adm.id, level: "OPERACIONAL", usuario: "com espaço" })).rejects.toMatchObject({ codigo: "USUARIO_INVALIDO" });
+  });
+
   it("senhas geradas são diferentes e sem letras confusas", () => {
     const s = new Set(Array.from({ length: 50 }, () => gerarSenha()));
     expect(s.size).toBe(50);

@@ -38,11 +38,23 @@ export async function listarAcessos(tx: Tx) {
   return us;
 }
 
-/** Cria um login só do Delivery (sem ficha de funcionário). A senha só aparece agora — nunca fica guardada em texto. */
-export async function criarAcessoDelivery(tx: Tx, p: { adminId: string; nome?: string | null; level: "OPERACIONAL" | "RESPONSAVEL" }) {
+/**
+ * Cria um login só do Delivery (sem ficha de funcionário).
+ * Sem `usuario`/`senha`, o sistema inventa; a Administração também pode escolher os dois (senha com no mínimo 6 caracteres).
+ * A senha só aparece agora — nunca fica guardada em texto.
+ */
+export async function criarAcessoDelivery(tx: Tx, p: { adminId: string; nome?: string | null; level: "OPERACIONAL" | "RESPONSAVEL"; usuario?: string | null; senha?: string | null }) {
   if (p.level !== "OPERACIONAL" && p.level !== "RESPONSAVEL") throw new RegraDeliveryError("NIVEL_INVALIDO", "Nível de acesso inválido.");
-  const username = await proximoUsuario(tx, p.nome);
-  const senha = gerarSenha();
+  const escolhido = p.usuario?.trim();
+  if (escolhido && !/^[A-Za-z0-9._-]{3,30}$/.test(escolhido)) {
+    throw new RegraDeliveryError("USUARIO_INVALIDO", "O usuário deve ter de 3 a 30 letras, números, ponto, traço ou sublinhado (sem espaços).");
+  }
+  if (escolhido && (await tx.user.findUnique({ where: { username: escolhido } }))) {
+    throw new RegraDeliveryError("USUARIO_EM_USO", `O usuário "${escolhido}" já existe. Escolha outro.`);
+  }
+  if (p.senha && p.senha.length < 6) throw new RegraDeliveryError("SENHA_CURTA", "A senha precisa ter pelo menos 6 caracteres.");
+  const username = escolhido || (await proximoUsuario(tx, p.nome));
+  const senha = p.senha || gerarSenha();
   const u = await tx.user.create({
     data: { username, passwordHash: await hashPassword(senha), role: "FUNCIONARIO", status: "ATIVO", deliveryAccess: p.level },
   });

@@ -7,6 +7,8 @@ type Acesso = { id: string; username: string; status: "ATIVO" | "INATIVO" | "PEN
 export default function AcessosPage() {
   const [lista, setLista] = useState<Acesso[] | null | undefined>(undefined);
   const [nome, setNome] = useState("");
+  const [usuario, setUsuario] = useState("");
+  const [senha, setSenha] = useState("");
   const [nivel, setNivel] = useState<"OPERACIONAL" | "RESPONSAVEL">("OPERACIONAL");
   const [novo, setNovo] = useState<{ username: string; senha: string } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -22,12 +24,12 @@ export default function AcessosPage() {
   async function criar() {
     if (busy) return;
     setBusy(true); setErro(null);
-    const res = await fetch("/api/delivery/acessos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome, level: nivel }) });
+    const res = await fetch("/api/delivery/acessos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome, usuario, senha, level: nivel }) });
     setBusy(false);
     const d = await res.json().catch(() => null);
     if (!res.ok) return setErro(d?.message ?? "Não foi possível criar.");
     setNovo({ username: d.username, senha: d.senha });
-    setNome("");
+    setNome(""); setUsuario(""); setSenha("");
     load();
   }
 
@@ -67,8 +69,13 @@ export default function AcessosPage() {
 
       <div className="card space-y-2">
         <p className="text-sm font-semibold text-carvao-900">Criar login novo</p>
+        <div className="grid grid-cols-2 gap-2">
+          <div><label className="field-label">Usuário (opcional)</label><input className="field-input" value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Ex: Delivery" autoCapitalize="none" /></div>
+          <div><label className="field-label">Senha (opcional)</label><input className="field-input" value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Mín. 6 caracteres" /></div>
+        </div>
+        <p className="-mt-1 text-xs text-carvao-500">Deixe os dois vazios e o sistema inventa. Se escolher, evite senha fácil de adivinhar (como 123456): o Delivery mexe com dinheiro.</p>
         <div>
-          <label className="field-label">Nome da pessoa (opcional)</label>
+          <label className="field-label">Nome da pessoa (opcional, só pra gerar o usuário)</label>
           <input className="field-input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Ana — deixe vazio e eu invento" />
           <p className="mt-1 text-xs text-carvao-500">Um login por pessoa é melhor: assim o sistema sabe quem lançou cada coisa.</p>
         </div>

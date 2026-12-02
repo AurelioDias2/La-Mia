@@ -12,7 +12,7 @@ export async function GET() {
   return NextResponse.json(await listarAcessos(prisma));
 }
 
-const criarSchema = z.object({ nome: z.string().trim().max(40).optional().nullable(), level: z.enum(["OPERACIONAL", "RESPONSAVEL"]).default("OPERACIONAL") });
+const criarSchema = z.object({ nome: z.string().trim().max(40).optional().nullable(), usuario: z.string().trim().max(30).optional().nullable(), senha: z.string().max(72).optional().nullable(), level: z.enum(["OPERACIONAL", "RESPONSAVEL"]).default("OPERACIONAL") });
 
 export async function POST(req: Request) {
   const { session, error } = await requireDirector();
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const { data, resposta } = await lerCorpo(req, criarSchema);
   if (resposta) return resposta;
   try {
-    return NextResponse.json(await prisma.$transaction((tx) => criarAcessoDelivery(tx, { adminId: session!.user.id, nome: data.nome, level: data.level })), { status: 201 });
+    return NextResponse.json(await prisma.$transaction((tx) => criarAcessoDelivery(tx, { adminId: session!.user.id, nome: data.nome, level: data.level, usuario: data.usuario, senha: data.senha })), { status: 201 });
   } catch (e) {
     return tratarErroDelivery(e);
   }
