@@ -3,13 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { requireDelivery } from "@/lib/session";
 import { naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
 import { motoboySchema } from "@/lib/delivery-validations";
-import { criarMotoboy } from "@/lib/delivery-cadastros";
+import { criarMotoboy, movimentoDoMotoboy } from "@/lib/delivery-cadastros";
 
 export async function GET() {
   const { error } = await requireDelivery();
   if (error) return naoAutorizado();
   const lista = await prisma.motoboy.findMany({ orderBy: [{ active: "desc" }, { fullName: "asc" }] });
-  return NextResponse.json(lista);
+  // `semMovimento`: não tem nada lançado (a Administração pode excluir se foi cadastrado em duplicidade).
+  return NextResponse.json(await Promise.all(lista.map(async (m) => ({ ...m, semMovimento: (await movimentoDoMotoboy(prisma, m.id)).total === 0 }))));
 }
 
 export async function POST(req: Request) {

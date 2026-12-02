@@ -1,11 +1,11 @@
 "use client";
 
-import { confirmarAcao } from "@/lib/dialogo";
+import { confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
 
 type Motoboy = {
   id: string; fullName: string; nickname: string | null; phone: string | null; modality: "FIXO" | "EXTRA";
-  active: boolean; notes: string | null; pixKeyType: string | null; pixKey: string | null; pixHolderName: string | null; pixPendingReview: boolean;
+  active: boolean; notes: string | null; pixKeyType: string | null; pixKey: string | null; pixHolderName: string | null; pixPendingReview: boolean; semMovimento?: boolean;
 };
 const vazio = { fullName: "", nickname: "", phone: "", modality: "FIXO", notes: "", pixKeyType: "", pixKey: "", pixHolderName: "" };
 
@@ -69,6 +69,13 @@ export default function MotoboysPage() {
     const acao = m.active ? "Inativar" : "Reativar";
     if (!await confirmarAcao(`${acao} ${m.nickname || m.fullName}? ${m.active ? "O histórico financeiro é preservado." : ""}`)) return;
     await fetch(`/api/delivery/motoboys/${m.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !m.active }) });
+    load();
+  }
+
+  async function excluir(m: Motoboy) {
+    if (!await confirmarAcao(`Excluir ${m.nickname || m.fullName}?\n\nEle não tem nenhuma entrega nem lançamento, então some da lista de vez. Use só para cadastro repetido.`, { botao: "Excluir", perigo: true })) return;
+    const res = await fetch(`/api/delivery/motoboys/${m.id}`, { method: "DELETE" });
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível excluir.");
     load();
   }
 
@@ -153,6 +160,7 @@ export default function MotoboysPage() {
             <div className="mt-2 flex gap-3 text-xs font-semibold">
               <button onClick={() => abrirForm(m)} className="text-carvao-700 hover:underline">Editar</button>
               {nivel === "ADMIN" && <button onClick={() => alternarAtivo(m)} className="text-vinho-500 hover:underline">{m.active ? "Inativar" : "Reativar"}</button>}
+              {nivel === "ADMIN" && m.semMovimento && <button onClick={() => excluir(m)} className="text-vinho-500 hover:underline">Excluir (sem lançamentos)</button>}
               {nivel === "ADMIN" && m.pixPendingReview && <button onClick={() => aprovarPix(m)} className="text-oliva-500 hover:underline">Aprovar Pix</button>}
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient, PixKeyType, MotoboyModality } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
+import { normalizarTexto } from "@/lib/bairros";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -18,6 +19,14 @@ export type DadosMotoboy = {
 const limpa = (v?: string | null) => (v?.trim() ? v.trim() : null);
 
 export async function criarMotoboy(tx: Tx, userId: string, d: DadosMotoboy) {
+  // Evita o mesmo motoboy cadastrado duas vezes (confunde o sistema): compara nome e apelido sem acento/maiúscula.
+  const novo = normalizarTexto(d.nickname?.trim() || d.fullName);
+  const novoCompleto = normalizarTexto(d.fullName);
+  const existentes = await tx.motoboy.findMany({ select: { fullName: true, nickname: true, active: true } });
+  const igual = existentes.find((m) => [m.fullName, m.nickname ?? ""].some((n) => n && [novo, novoCompleto].includes(normalizarTexto(n))));
+  if (igual) {
+    throw new RegraDeliveryError("MOTOBOY_DUPLICADO", `Já existe um motoboy chamado "${igual.nickname || igual.fullName}"${igual.active ? "" : " (inativo — a Administração pode reativar)"}. Escolha ele na lista.`);
+  }
   const m = await tx.motoboy.create({
     data: {
       fullName: d.fullName.trim(),
@@ -141,4 +150,40 @@ export async function editarBairro(
     metadata: taxaMudou ? { antesCents: atual.internalFeeCents, depoisCents: d.internalFeeCents } : undefined,
   });
   return b;
+}
+
+/** O que o motoboy já tem lançado (qualquer coisa impede a exclusão: o histórico financeiro não se apaga). */
+export async function movimentoDoMotoboy(tx: Tx, motoboyId: string) {
+  const [entregas, rotas, erros, errosOutro, retornos, extras, fechamentos, pagamentos, maquininhas, caixa] = await Promise.all([
+    tx.deliveryOrder.count({ where: { motoboyId } }),
+    tx.deliveryRoute.count({ where: { motoboyId } }),
+    tx.wrongOrderIncident.count({ where: { motoboyId } }),
+    tx.wrongOrderIncident.count({ where: { OR: [{ originalMotoboyId: motoboyId }, { returnMotoboyId: motoboyId }] } }),
+    tx.motoboyReturn.count({ where: { motoboyId } }),
+    tx.extraFee.count({ where: { motoboyId } }),
+    tx.motoboyClosing.count({ where: { motoboyId } }),
+    tx.motoboyPayment.count({ where: { motoboyId } }),
+    tx.cardMachineAssignment.count({ where: { motoboyId } }),
+    tx.cashMovement.count({ where: { motoboyId } }),
+  ]);
+  const total = entregas + rotas + erros + errosOutro + retornos + extras + fechamentos + pagamentos + maquininhas + caixa;
+  return { total, entregas, rotas, erros: erros + errosOutro, retornos, extras, fechamentos, pagamentos, maquininhas, caixa };
+}
+
+/**
+ * Só a Administração: exclui um motoboy cadastrado em duplicidade que NÃO tem nada lançado
+ * (nem entrega, rota, ocorrência, fechamento, pagamento, maquininha ou caixa). Só some das listas dos dias em que
+ * foi incluído sem fazer nada. Quem tem histórico não é excluído: use "Inativar".
+ */
+export async function excluirMotoboySemMovimento(tx: Tx, p: { userId: string; motoboyId: string }) {
+  const m = await tx.motoboy.findUnique({ where: { id: p.motoboyId } });
+  if (!m) throw new RegraDeliveryError("NAO_ENCONTRADO", "Motoboy não encontrado.");
+  const mov = await movimentoDoMotoboy(tx, m.id);
+  if (mov.total > 0) {
+    throw new RegraDeliveryError("MOTOBOY_COM_HISTORICO", `${m.nickname || m.fullName} já tem lançamentos (${mov.entregas} entrega(s), ${mov.fechamentos} fechamento(s)…) e não pode ser excluído. Use "Inativar" para tirar da lista.`);
+  }
+  const dias = await tx.deliveryShiftMotoboy.deleteMany({ where: { motoboyId: m.id } });
+  await tx.motoboy.delete({ where: { id: m.id } });
+  await logAudit(tx, { actorId: p.userId, action: "MOTOBOY_DELETED", targetType: "Motoboy", targetId: m.id, metadata: { nome: m.fullName, apelido: m.nickname, diasRemovidos: dias.count } });
+  return { nome: m.nickname || m.fullName };
 }

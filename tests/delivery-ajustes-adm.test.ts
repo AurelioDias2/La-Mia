@@ -3,7 +3,7 @@ import { prisma, resetDb } from "./db";
 import { criarDiretor } from "./helpers";
 import { salvarEvidencia } from "../lib/storage";
 import { abrirExpediente } from "../lib/delivery-shift";
-import { criarBairro, criarMotoboy } from "../lib/delivery-cadastros";
+import { criarBairro, criarMotoboy, excluirMotoboySemMovimento } from "../lib/delivery-cadastros";
 import { alterarValorEntrega, aprovarTodosPedidos, cancelarPedido, registrarPedido } from "../lib/delivery-pedidos";
 import { anexarExtratoMaquininha, calcularMotoboyDoExpediente, encerrarExpediente, fecharMotoboy, listarDias } from "../lib/delivery-fechamento";
 import { fecharCaixa } from "../lib/delivery-caixa";
@@ -165,5 +165,27 @@ describe("anexar o extrato da maquininha depois do fechamento", () => {
     const logs = await prisma.auditLog.findMany({ where: { action: "MOTOBOY_CARD_REPORT_ATTACHED", targetId: f.id }, orderBy: { createdAt: "asc" } });
     expect(logs).toHaveLength(2);
     expect(logs[1].metadata).toMatchObject({ anteriorCents: 15000, fotoAnterior: evId });
+  });
+});
+
+describe("motoboy repetido", () => {
+  beforeEach(resetDb);
+
+  it("não deixa cadastrar o mesmo nome de novo; a Administração exclui só quem não tem nenhum lançamento", async () => {
+    const c = await cenario();
+    const marcio = await criarMotoboy(prisma, c.adm.id, { fullName: "Márcio", modality: "FIXO" });
+    await expect(criarMotoboy(prisma, c.adm.id, { fullName: "marcio", modality: "FIXO" })).rejects.toMatchObject({ codigo: "MOTOBOY_DUPLICADO" });
+    await expect(criarMotoboy(prisma, c.adm.id, { fullName: "Zé", modality: "FIXO" })).rejects.toMatchObject({ codigo: "MOTOBOY_DUPLICADO" });
+
+    // o repetido (sem nada) é excluído, inclusive da lista do dia onde foi incluído
+    await prisma.deliveryShiftMotoboy.create({ data: { shiftId: c.shift.id, motoboyId: marcio.id, addedById: c.adm.id } });
+    expect(await excluirMotoboySemMovimento(prisma, { userId: c.adm.id, motoboyId: marcio.id })).toEqual({ nome: "Márcio" });
+    expect(await prisma.motoboy.findUnique({ where: { id: marcio.id } })).toBeNull();
+    expect(await prisma.auditLog.count({ where: { action: "MOTOBOY_DELETED" } })).toBe(1);
+
+    // quem tem entrega não pode ser excluído
+    await c.pedir(c.ze.id, null, "1");
+    await expect(excluirMotoboySemMovimento(prisma, { userId: c.adm.id, motoboyId: c.ze.id })).rejects.toMatchObject({ codigo: "MOTOBOY_COM_HISTORICO" });
+    expect(await prisma.motoboy.findUnique({ where: { id: c.ze.id } })).not.toBeNull();
   });
 });
