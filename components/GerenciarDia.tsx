@@ -10,7 +10,7 @@ async function msg(res: Response, padrao: string) {
 
 /**
  * Administração: reabrir o dia encerrado ou APAGAR o dia (teste) e começar do zero.
- * Quem só registra: pode pedir à Administração pra reabrir.
+ * Quem só registra vê só o aviso: reabrir e apagar são exclusivos da Administração.
  */
 export function GerenciarDia({ shift, nivel, onChange }: { shift: Shift; nivel: string | null; onChange: () => void }) {
   async function reabrir() {
@@ -37,13 +37,6 @@ export function GerenciarDia({ shift, nivel, onChange }: { shift: Shift; nivel: 
     onChange();
   }
 
-  async function pedirReabertura() {
-    const motivo = await pedirTexto("Explique por que o dia precisa ser reaberto. A Administração vai ver e responder em “Solicitações”.", { titulo: "Pedir para reabrir o dia", botao: "Enviar pedido" });
-    if (!motivo) return;
-    const res = await fetch("/api/delivery/solicitacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "OUTRO", message: motivo, summary: "Pedido para reabrir o dia de hoje" }) });
-    await avisar(res.ok ? "Pedido enviado para a Administração." : await msg(res, "Não foi possível enviar."), res.ok ? "Enviado" : "Não deu certo");
-  }
-
   if (nivel === "ADMIN") {
     return (
       <div className="card space-y-2">
@@ -61,9 +54,8 @@ export function GerenciarDia({ shift, nivel, onChange }: { shift: Shift; nivel: 
   }
   if (shift.status !== "ABERTO") {
     return (
-      <div className="card space-y-2">
-        <p className="text-sm text-carvao-700">O dia está encerrado e não aceita mais lançamentos. Só a Administração reabre.</p>
-        <button onClick={pedirReabertura} className="btn-secondary w-full text-sm">Pedir à Administração para reabrir</button>
+      <div className="card">
+        <p className="text-sm text-carvao-700">O dia está encerrado e não aceita mais lançamentos. Só a Administração (login Lamia) reabre ou apaga o dia.</p>
       </div>
     );
   }
