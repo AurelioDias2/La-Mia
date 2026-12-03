@@ -2,7 +2,7 @@
 
 import { confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
-import { AdicionalForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
+import { AdicionalForm, ExtraDirecaoForm } from "@/components/OcorrenciaForms";
 
 type Motoboy = {
   id: string; fullName: string; nickname: string | null; phone: string | null; modality: "FIXO" | "EXTRA";
@@ -90,7 +90,7 @@ export default function MotoboysPage() {
   const set = (k: keyof typeof vazio) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => (f ? { ...f, [k]: e.target.value } : f));
 
-  if (adicionalDe && nivel === "ADMIN") return <TaxaExtraForm motoboys={lista.filter((x) => x.active)} motoboyId={adicionalDe} onDone={() => setAdicionalDe(null)} onCancel={() => setAdicionalDe(null)} />;
+  if (adicionalDe && nivel === "ADMIN") return <ExtraDirecaoForm motoboys={lista.filter((x) => x.active)} motoboyId={adicionalDe} onDone={() => setAdicionalDe(null)} onCancel={() => setAdicionalDe(null)} />;
   if (adicionalDe) return <AdicionalForm motoboys={lista.filter((x) => x.active)} motoboyId={adicionalDe} onDone={() => setAdicionalDe(null)} onCancel={() => setAdicionalDe(null)} />;
 
   return (

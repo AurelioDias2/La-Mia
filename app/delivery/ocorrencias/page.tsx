@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReenvioForm } from "@/components/ReenvioForm";
 import { ReenvioRapidoForm } from "@/components/ReenvioRapidoForm";
-import { AdicionalForm, RetornoForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
+import { AdicionalForm, ExtraDirecaoForm, RetornoForm } from "@/components/OcorrenciaForms";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { DESTINOS_PRODUTO, MOTIVOS_RETORNO, MOTIVOS_TAXA_EXTRA, ORIGENS_PEDIDO, ROTULO_RESPONSABILIDADE, TIPOS_ERRO } from "@/lib/delivery-labels";
 import { pedirCorrecao } from "@/lib/pedir-correcao";
@@ -20,7 +20,7 @@ type Reenvio = {
   productsCents: number; totalCents: number; reviewStatus: "OK" | "PENDENTE" | "APROVADO"; reviewReasons: string[]; reviewNote: string | null; status: "ATIVO" | "CANCELADO"; cancelReason: string | null; products: Produto[];
 };
 type Retorno = { id: string; motoboyId: string; reason: string; description: string; amountCents: number; orderNumber: string | null; evidenceId: string; status: "ATIVO" | "CANCELADO"; cancelReason: string | null; incidentId: string | null };
-type Taxa = { id: string; motoboyId: string; reason: string; description: string; requestedCents: number; registeredCents: number; evidenceId: string; reviewStatus: "OK" | "PENDENTE" | "APROVADO"; reviewReasons: string[]; status: "ATIVO" | "CANCELADO"; cancelReason: string | null };
+type Taxa = { id: string; motoboyId: string; reason: string; description: string; requestedCents: number; registeredCents: number; evidenceId: string | null; reviewStatus: "OK" | "PENDENTE" | "APROVADO"; reviewReasons: string[]; status: "ATIVO" | "CANCELADO"; cancelReason: string | null };
 type Dados = {
   reenvios: Reenvio[]; retornos: Retorno[]; taxasExtras: Taxa[];
   resumo: { ocorrencias: number; produtosCents: number; reentregaCents: number; retornoCents: number; outrasDespesasCents: number; totalErrosCents: number; taxasExtrasCents: number; noPagamentoDosMotoboysCents: number };
@@ -72,7 +72,7 @@ export default function OcorrenciasPage() {
   if (tela === "RAPIDO") return <ReenvioRapidoForm pedido={null} motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "RETORNO") return <RetornoForm motoboys={motoboys} incidentes={semRetorno} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "TAXA" && nivel !== "ADMIN") return <AdicionalForm motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
-  if (tela === "TAXA") return <TaxaExtraForm motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
+  if (tela === "TAXA") return <ExtraDirecaoForm motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
 
   const r = dados.resumo;
   const ver = (id: string) => <a href={`/api/delivery/evidence/${id}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver foto</a>;
@@ -187,7 +187,7 @@ export default function OcorrenciasPage() {
               {o.reviewStatus === "APROVADO" && <p className="text-xs font-semibold text-oliva-500">Conferido pela Administração</p>}
               {o.status === "CANCELADO" && <p className="text-xs font-semibold text-vinho-500">Cancelado: {o.cancelReason}</p>}
               <div className="mt-1 flex gap-3 text-xs font-semibold">
-                {ver(o.evidenceId)}
+                {o.evidenceId ? ver(o.evidenceId) : <span className="text-carvao-500">Lançado pela Direção</span>}
                 {o.status === "ATIVO" && (nivel === "ADMIN"
                   ? <button onClick={() => cancelar(`/api/delivery/taxas-extras/${o.id}/cancelar`, "essa taxa extra")} className="text-vinho-500 hover:underline">Cancelar</button>
                   : <button onClick={() => pedirCorrecao("CANCELAR_TAXA_EXTRA", o.id, "Pedir à Administração para cancelar essa taxa extra.")} className="text-vinho-500 hover:underline">Pedir correção</button>)}

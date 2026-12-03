@@ -212,3 +212,55 @@ export function AdicionalForm({ motoboys, motoboyId, onDone, onCancel }: { motob
     </form>
   );
 }
+
+/** A Direção acrescenta valor extra pro motoboy na hora (ex.: entrega do site com valor divergente). Foto e justificativa são opcionais. */
+export function ExtraDirecaoForm({ motoboys, motoboyId, onDone, onCancel }: { motoboys: Motoboy[]; motoboyId?: string; onDone: () => void; onCancel: () => void }) {
+  const [fotoId, setFotoId] = useState<string | null>(null);
+  const [f, setF] = useState({ motoboyId: motoboyId ?? "", reason: "ENTREGA_DIVERGENTE", amount: "", orderRef: "", description: "" });
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const pronto = !!f.motoboyId && !!f.reason && f.amount.trim().length > 0;
+
+  return (
+    <form
+      className="card space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        const m = await enviar("/api/delivery/taxas-extras/direcao", { ...f, evidenceId: fotoId });
+        setBusy(false);
+        if (m) setErro(m);
+        else onDone();
+      }}
+    >
+      <p className="font-display text-lg font-semibold text-vinho-500">Acrescentar valor extra ao motoboy</p>
+      <p className="text-xs text-carvao-500">Lançamento da Direção: entra direto no pagamento de hoje, sem pedido. Foto e justificativa são opcionais.</p>
+      <div>
+        <label className="field-label">Motoboy</label>
+        <select className="field-input" value={f.motoboyId} onChange={set("motoboyId")} required>
+          <option value="">Escolher…</option>
+          {motoboys.map((m) => <option key={m.id} value={m.id}>{nomeMoto(m)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className="field-label">Motivo</label>
+        <select className="field-input" value={f.reason} onChange={set("reason")} required>
+          {Object.entries(MOTIVOS_TAXA_EXTRA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className="field-label">Valor a acrescentar (R$)</label><input className="field-input" inputMode="decimal" value={f.amount} onChange={set("amount")} required /></div>
+        <div><label className="field-label">Pedido (opcional)</label><input className="field-input" value={f.orderRef} onChange={set("orderRef")} /></div>
+      </div>
+      <div><label className="field-label">Justificativa (opcional)</label><textarea className="field-input" rows={2} value={f.description} onChange={set("description")} /></div>
+      <PhotoCapture kind="TAXA_EXTRA" label="Foto ou comprovante (opcional)" onChange={setFotoId} />
+      {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy || !pronto} className="btn-primary flex-1">{busy ? "Salvando…" : "Acrescentar"}</button>
+        <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancelar</button>
+      </div>
+    </form>
+  );
+}

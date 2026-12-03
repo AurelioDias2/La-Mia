@@ -6,7 +6,7 @@ import { abrirExpediente } from "../lib/delivery-shift";
 import { criarMotoboy } from "../lib/delivery-cadastros";
 import { criarSolicitacao, resolverSolicitacao } from "../lib/delivery-solicitacoes";
 import { dataDoExpediente } from "../lib/delivery-date";
-import { resumoOcorrencias } from "../lib/delivery-ocorrencias";
+import { acrescentarExtraDirecao, resumoOcorrencias } from "../lib/delivery-ocorrencias";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
 type K = "TAXA_EXTRA" | "CAIXA_ABERTURA";
@@ -74,5 +74,14 @@ describe("adicional do motoboy: a equipe pede, só a Administração libera", ()
     expect((await resumoOcorrencias(prisma, c.shift.id)).taxasExtrasCents).toBe(900);
     const r = await prisma.deliveryChangeRequest.findUniqueOrThrow({ where: { id: s.id } });
     expect(r.resolutionNote).toContain("valor liberado");
+  });
+  it("a Direção acrescenta valor extra direto: sem foto nem justificativa, já aprovado e contando no pagamento", async () => {
+    const c = await cenario();
+    await expect(acrescentarExtraDirecao(prisma, { adminId: c.adm.id, shiftId: c.shift.id, motoboyId: c.ze.id, reason: "ENTREGA_DIVERGENTE", cents: 0 })).rejects.toMatchObject({ codigo: "VALOR_INVALIDO" });
+    const f = await acrescentarExtraDirecao(prisma, { adminId: c.adm.id, shiftId: c.shift.id, motoboyId: c.ze.id, reason: "ENTREGA_DIVERGENTE", cents: 400, orderRef: "site 12" });
+    expect(f).toMatchObject({ evidenceId: null, reviewStatus: "APROVADO", registeredCents: 400, createdById: c.adm.id, description: "Lançado pela Direção" });
+    // com foto também funciona
+    await acrescentarExtraDirecao(prisma, { adminId: c.adm.id, shiftId: c.shift.id, motoboyId: c.ze.id, reason: "OUTRA", cents: 100, description: "Chuva forte", evidenceId: await foto(c.adm.id, "TAXA_EXTRA") });
+    expect((await resumoOcorrencias(prisma, c.shift.id)).taxasExtrasCents).toBe(500);
   });
 });

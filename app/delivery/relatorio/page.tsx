@@ -14,7 +14,7 @@ type Dia = {
   rotas: { id: string; numero: number; saiu: string; voltou: string | null; pedidos: Pedido[] }[]; soltos: Pedido[];
   reentregas: { id: string; numero: string | null; cliente: string | null; papel: string; taxaCents: number; evidenceId: string }[];
   retornos: { id: string; numero: string | null; motivo: string; valorCents: number; evidenceId: string }[];
-  extras: { id: string; pedido: string | null; motivo: string; valorCents: number; evidenceId: string }[];
+  extras: { id: string; pedido: string | null; motivo: string; valorCents: number; evidenceId: string | null }[];
   fechamento: { siteCount: number; siteCents: number; cartaoCents: number; informadoCents: number; divergenciaCents: number; motivo: string | null; dinheiroEntregueCents: number; siteEvidenceId: string | null; cartaoEvidenceId: string | null } | null;
   calculo: { ifoodCents: number; manualCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number };
 };

@@ -948,8 +948,8 @@ model ExtraFee {
   requestedCents  Int // o que o motoboy pediu
   registeredCents Int // o que foi registrado pra pagamento
 
-  evidenceId String   @unique
-  evidence   Evidence @relation(fields: [evidenceId], references: [id])
+  evidenceId String?   @unique // opcional só quando a própria Direção lança
+  evidence   Evidence? @relation(fields: [evidenceId], references: [id])
 
   reviewStatus  OrderReviewStatus @default(OK)
   reviewReasons String[]

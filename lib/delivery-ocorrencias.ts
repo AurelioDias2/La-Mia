@@ -326,6 +326,26 @@ export async function concederAdicional(
   return f;
 }
 
+/** A Direção acrescenta um valor extra direto pro motoboy: já nasce aprovado, foto e justificativa são opcionais. */
+export async function acrescentarExtraDirecao(
+  tx: Tx,
+  p: { adminId: string; shiftId: string; motoboyId: string; reason: string; cents: number; description?: string | null; orderRef?: string | null; evidenceId?: string | null }
+) {
+  if (!(p.reason in ExtraFeeReason)) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o motivo.");
+  if (!Number.isInteger(p.cents) || p.cents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Informe o valor.");
+  if (p.evidenceId) await conferirFoto(tx, p.evidenceId, "TAXA_EXTRA", p.adminId);
+  await garantirMotoboyNoExpediente(tx, { userId: p.adminId, shiftId: p.shiftId, motoboyId: p.motoboyId });
+  const f = await tx.extraFee.create({
+    data: {
+      shiftId: p.shiftId, motoboyId: p.motoboyId, orderRef: p.orderRef?.trim() || null, reason: p.reason as ExtraFeeReason,
+      description: p.description?.trim() || "Lançado pela Direção", requestedCents: p.cents, registeredCents: p.cents,
+      evidenceId: p.evidenceId || null, reviewStatus: "APROVADO", reviewReasons: [], reviewedById: p.adminId, reviewedAt: new Date(), createdById: p.adminId,
+    },
+  });
+  await logAudit(tx, { actorId: p.adminId, action: "EXTRA_FEE_BY_DIRECTION", targetType: "ExtraFee", targetId: f.id, metadata: { cents: p.cents, reason: p.reason } });
+  return f;
+}
+
 export async function cancelarTaxaExtra(tx: Tx, p: { userId: string; id: string; reason: string }) {
   const o = await tx.extraFee.findUnique({ where: { id: p.id } });
   if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Taxa extra não encontrada.");
