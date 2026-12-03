@@ -1,6 +1,6 @@
 import { pedirTexto, avisar } from "@/lib/dialogo";
 // Só no navegador. Quem só registra não cancela/estorna: pede à Administração.
-export type TipoPedido = "CANCELAR_PEDIDO" | "ALTERAR_TAXA" | "CORRIGIR_SITE" | "ESTORNAR_MOVIMENTO" | "CANCELAR_REENVIO" | "CANCELAR_RETORNO" | "CANCELAR_TAXA_EXTRA" | "CANCELAR_RECLAMACAO" | "OUTRO";
+export type TipoPedido = "CANCELAR_PEDIDO" | "ALTERAR_TAXA" | "CORRIGIR_SITE" | "ESTORNAR_MOVIMENTO" | "CANCELAR_REENVIO" | "CANCELAR_RETORNO" | "CANCELAR_TAXA_EXTRA" | "CANCELAR_RECLAMACAO" | "ADICIONAL_MOTOBOY" | "OUTRO";
 
 export async function pedirCorrecao(kind: TipoPedido, targetId: string | null, texto: string, summary?: string): Promise<boolean> {
   const mensagem = await pedirTexto(`${texto}\n\nExplique o que está errado — a Administração vai ver e responder:`);

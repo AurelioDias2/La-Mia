@@ -84,6 +84,7 @@ export const MOTIVOS_TAXA_EXTRA = {
   ESPERA_ADICIONAL: "Espera adicional",
   RETORNO_SOLICITADO: "Retorno solicitado",
   DISTANCIA_MAIOR: "Distância maior que a prevista",
+  ENTREGA_DIVERGENTE: "Entrega divergente (valor diferente do lançado)",
   OUTRA: "Outra cobrança extraordinária",
 } as const;
 

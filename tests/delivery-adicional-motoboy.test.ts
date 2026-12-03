@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { prisma, resetDb } from "./db";
+import { criarDiretor } from "./helpers";
+import { salvarEvidencia } from "../lib/storage";
+import { abrirExpediente } from "../lib/delivery-shift";
+import { criarMotoboy } from "../lib/delivery-cadastros";
+import { criarSolicitacao, resolverSolicitacao } from "../lib/delivery-solicitacoes";
+import { dataDoExpediente } from "../lib/delivery-date";
+import { resumoOcorrencias } from "../lib/delivery-ocorrencias";
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
+type K = "TAXA_EXTRA" | "CAIXA_ABERTURA";
+const foto = async (u: string, kind: K) => (await salvarEvidencia(prisma, { kind, data: JPEG, uploadedById: u })).id;
+
+async function cenario() {
+  const adm = await criarDiretor();
+  const atendente = await criarDiretor();
+  const ze = await criarMotoboy(prisma, adm.id, { fullName: "Zé", modality: "FIXO" });
+  const shift = await abrirExpediente(prisma, { userId: atendente.id, businessDate: dataDoExpediente(), openingCashCents: 5000, evidenceId: await foto(atendente.id, "CAIXA_ABERTURA"), motoboyIds: [ze.id] });
+  return { adm, atendente, ze, shift };
+}
+
+describe("adicional do motoboy: a equipe pede, só a Administração libera", () => {
+  beforeEach(resetDb);
+
+  it("pedir não coloca nada no pagamento; liberar cria a taxa extra aprovada", async () => {
+    const c = await cenario();
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ADICIONAL_MOTOBOY", targetId: c.ze.id, extraReason: "ENTREGA_DIVERGENTE", requestedCents: 700, message: "Cliente mudou o endereço, rodou mais 4 km", evidenceId: await foto(c.atendente.id, "TAXA_EXTRA"), orderRef: "88" });
+    expect(s.status).toBe("PENDENTE");
+    expect(s.summary).toContain("Zé");
+    expect(s.summary).toContain("R$");
+    expect(await prisma.extraFee.count()).toBe(0);
+    expect((await resumoOcorrencias(prisma, c.shift.id)).taxasExtrasCents).toBe(0);
+
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "APROVAR" });
+    const f = await prisma.extraFee.findFirstOrThrow();
+    expect(f).toMatchObject({ motoboyId: c.ze.id, shiftId: c.shift.id, reason: "ENTREGA_DIVERGENTE", registeredCents: 700, requestedCents: 700, reviewStatus: "APROVADO", createdById: c.atendente.id, orderRef: "88", status: "ATIVO" });
+    expect((await resumoOcorrencias(prisma, c.shift.id)).taxasExtrasCents).toBe(700);
+    await expect(resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "APROVAR" })).rejects.toMatchObject({ codigo: "JA_RESOLVIDA" });
+  });
+
+  it("recusar exige motivo e não cria nada", async () => {
+    const c = await cenario();
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ADICIONAL_MOTOBOY", targetId: c.ze.id, extraReason: "ESPERA_ADICIONAL", requestedCents: 500, message: "Esperou 20 minutos", evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") });
+    await expect(resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "RECUSAR" })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "RECUSAR", note: "Não combinado" });
+    expect(await prisma.extraFee.count()).toBe(0);
+    expect((await prisma.deliveryChangeRequest.findUniqueOrThrow({ where: { id: s.id } })).status).toBe("RECUSADA");
+  });
+
+  it("valida valor, motivo, justificativa, foto e expediente", async () => {
+    const c = await cenario();
+    const base = { userId: c.atendente.id, kind: "ADICIONAL_MOTOBOY" as const, targetId: c.ze.id, extraReason: "ESPERA_ADICIONAL", requestedCents: 500, message: "Esperou 20 minutos" };
+    await expect(criarSolicitacao(prisma, { ...base, evidenceId: null })).rejects.toMatchObject({ codigo: "FOTO_OBRIGATORIA" });
+    await expect(criarSolicitacao(prisma, { ...base, requestedCents: 0, evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") })).rejects.toMatchObject({ codigo: "VALOR_INVALIDO" });
+    await expect(criarSolicitacao(prisma, { ...base, extraReason: "QUALQUER", evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    await expect(criarSolicitacao(prisma, { ...base, message: "x", evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    // foto de outra pessoa não vale
+    await expect(criarSolicitacao(prisma, { ...base, evidenceId: await foto(c.adm.id, "TAXA_EXTRA") })).rejects.toMatchObject({ codigo: "FOTO_INVALIDA" });
+    // a mesma foto não vale em dois pedidos
+    const f = await foto(c.atendente.id, "TAXA_EXTRA");
+    await criarSolicitacao(prisma, { ...base, evidenceId: f });
+    await expect(criarSolicitacao(prisma, { ...base, evidenceId: f })).rejects.toMatchObject({ codigo: "FOTO_INVALIDA" });
+    // dois pedidos pro mesmo motoboy no dia são permitidos (fotos diferentes)
+    await criarSolicitacao(prisma, { ...base, evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") });
+    expect(await prisma.deliveryChangeRequest.count({ where: { kind: "ADICIONAL_MOTOBOY" } })).toBe(2);
+  });
+});

@@ -32,7 +32,7 @@ export default function SolicitacoesPage() {
     if (decisao === "RECUSAR") {
       note = await pedirTexto("Por que está recusando? (a pessoa vai ver)") ?? "";
       if (!note.trim()) return;
-    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}${s.kind === "CORRIGIR_SITE" ? `\n\nO valor do site do motoboy muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "—"} para ${formatBRL(s.requestedCents ?? 0)}${s.requestedCount != null ? ` (${s.requestedCount} entregas)` : ""} e o total dele no dia é refeito. O valor antigo fica no histórico.` : s.kind === "ALTERAR_TAXA" ? `\n\nO valor muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "sem valor"} para ${formatBRL(s.requestedCents ?? 0)}. O valor antigo fica no histórico.` : "\n\nO lançamento continua guardado, marcado como cancelado/estornado."}`)) return;
+    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}${s.kind === "CORRIGIR_SITE" ? `\n\nO valor do site do motoboy muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "—"} para ${formatBRL(s.requestedCents ?? 0)}${s.requestedCount != null ? ` (${s.requestedCount} entregas)` : ""} e o total dele no dia é refeito. O valor antigo fica no histórico.` : s.kind === "ADICIONAL_MOTOBOY" ? `\n\nO adicional de ${formatBRL(s.requestedCents ?? 0)} passa a contar no pagamento desse motoboy.` : s.kind === "ALTERAR_TAXA" ? `\n\nO valor muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "sem valor"} para ${formatBRL(s.requestedCents ?? 0)}. O valor antigo fica no histórico.` : "\n\nO lançamento continua guardado, marcado como cancelado/estornado."}`)) return;
     const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note }) });
     if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
     load();
@@ -86,12 +86,15 @@ export default function SolicitacoesPage() {
                 <div className="rounded-card bg-oliva-500/10 p-2"><p className="text-[11px] text-carvao-500">{s.kind === "CORRIGIR_SITE" ? "Valor correto para o motoboy" : "O motoboy diz que é"}</p><p className="font-semibold text-oliva-500">{formatBRL(s.requestedCents ?? 0)}{s.kind === "CORRIGIR_SITE" && s.requestedCount != null && ` · ${s.requestedCount} entregas`}</p></div>
               </div>
             )}
-            {s.evidenceId && <a href={`/api/delivery/evidence/${s.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 underline">{s.kind === "CORRIGIR_SITE" ? "Ver a foto do relatório do site" : "Ver a foto da entrega"}</a>}
+            {s.kind === "ADICIONAL_MOTOBOY" && (
+              <div className="rounded-card bg-oliva-500/10 p-2 text-center text-sm"><p className="text-[11px] text-carvao-500">Adicional pedido</p><p className="font-semibold text-oliva-500">{formatBRL(s.requestedCents ?? 0)}</p></div>
+            )}
+            {s.evidenceId && <a href={`/api/delivery/evidence/${s.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 underline">{s.kind === "CORRIGIR_SITE" ? "Ver a foto do relatório do site" : s.kind === "ADICIONAL_MOTOBOY" ? "Ver a foto / comprovante" : "Ver a foto da entrega"}</a>}
             <p className="rounded-card bg-crosta-50 p-2 text-sm text-carvao-900">“{s.message}”</p>
             <p className="text-xs text-carvao-500">{s.solicitante} · {quando(s.createdAt)}</p>
             {admin && (
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : s.kind === "CORRIGIR_SITE" ? "Aprovar e corrigir o valor" : s.kind === "ALTERAR_TAXA" ? "Aprovar e mudar o valor" : "Aprovar e executar"}</button>
+                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : s.kind === "CORRIGIR_SITE" ? "Aprovar e corrigir o valor" : s.kind === "ALTERAR_TAXA" ? "Aprovar e mudar o valor" : s.kind === "ADICIONAL_MOTOBOY" ? "Liberar adicional" : "Aprovar e executar"}</button>
                 <button onClick={() => decidir(s, "RECUSAR")} className="btn-secondary text-sm">Recusar</button>
               </div>
             )}

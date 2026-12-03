@@ -1,15 +1,17 @@
 import { randomBytes } from "crypto";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { ExtraFeeReason, Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { cancelarPedido, alterarValorEntrega } from "@/lib/delivery-pedidos";
 import { estornarMovimento } from "@/lib/delivery-caixa";
 import { corrigirSiteDoFechamento } from "@/lib/delivery-fechamento";
 import type { LeituraRelatorioSite } from "@/lib/relatorio-site-ia";
-import { cancelarReenvio, cancelarRetorno, cancelarTaxaExtra } from "@/lib/delivery-ocorrencias";
+import { cancelarReenvio, cancelarRetorno, cancelarTaxaExtra, concederAdicional } from "@/lib/delivery-ocorrencias";
 import { cancelarReclamacao } from "@/lib/delivery-reclamacoes";
 import { ROTULO_CATEGORIA } from "@/lib/delivery-labels";
 import { formatBRL } from "@/lib/money";
+import { dataDoExpediente } from "@/lib/delivery-date";
+import { MOTIVOS_TAXA_EXTRA } from "@/lib/delivery-labels";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
@@ -22,9 +24,11 @@ export const TIPOS_SOLICITACAO = {
   CANCELAR_RETORNO: { alvo: "MotoboyReturn", rotulo: "Cancelar retorno" },
   CANCELAR_TAXA_EXTRA: { alvo: "ExtraFee", rotulo: "Cancelar taxa extra" },
   CANCELAR_RECLAMACAO: { alvo: "Complaint", rotulo: "Cancelar reclamação" },
+  ADICIONAL_MOTOBOY: { alvo: "Motoboy", rotulo: "Adicional do motoboy / entrega divergente" },
   OUTRO: { alvo: "OUTRO", rotulo: "Outro pedido" },
 } as const;
 export type TipoSolicitacao = keyof typeof TIPOS_SOLICITACAO;
+const ROTULO_MOTIVO_ADICIONAL: Record<string, string> = MOTIVOS_TAXA_EXTRA;
 
 /** Descrição do lançamento NA HORA do pedido (a Administração entende sem abrir nada) + confere que ainda está ativo. */
 async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<string> {
@@ -85,7 +89,7 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
 }
 
 /** Qualquer pessoa com acesso ao Delivery pede; quem decide é só a Administração. */
-export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null; requestedCount?: number | null }) {
+export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null; requestedCount?: number | null; evidenceId?: string | null; extraReason?: string | null; orderRef?: string | null }) {
   if (!(p.kind in TIPOS_SOLICITACAO)) throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
   const message = p.message.trim();
   if (message.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o que está errado (mínimo de 5 letras).");
@@ -95,6 +99,22 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
   if (p.kind === "OUTRO") {
     summary = p.summary?.trim() || "Pedido livre";
     targetId = randomBytes(8).toString("hex"); // sem alvo: cada pedido é único
+  } else if (p.kind === "ADICIONAL_MOTOBOY") {
+    // Adicional: a equipe PEDE (valor, motivo, foto); nada conta no pagamento até a Administração liberar.
+    if (!p.targetId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o motoboy.");
+    targetId = p.targetId;
+    const m = await tx.motoboy.findUnique({ where: { id: targetId } });
+    if (!m || !m.active) throw new RegraDeliveryError("MOTOBOY_INVALIDO", "Motoboy inativo ou inexistente.");
+    if (!p.extraReason || !(p.extraReason in ExtraFeeReason)) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o motivo do adicional.");
+    if (p.requestedCents == null || !Number.isInteger(p.requestedCents) || p.requestedCents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Informe o valor do adicional que o motoboy pede.");
+    if (!p.evidenceId) throw new RegraDeliveryError("FOTO_OBRIGATORIA", "A foto ou comprovante é obrigatória.");
+    const f = await tx.evidence.findUnique({ where: { id: p.evidenceId }, select: { kind: true, uploadedById: true, wrongOrder: { select: { id: true } }, motoboyReturn: { select: { id: true } }, extraFee: { select: { id: true } } } });
+    if (!f || f.kind !== "TAXA_EXTRA" || f.uploadedById !== p.userId || f.wrongOrder || f.motoboyReturn || f.extraFee) throw new RegraDeliveryError("FOTO_INVALIDA", "Foto inválida. Envie de novo.");
+    const repetida = await tx.deliveryChangeRequest.findFirst({ where: { evidenceId: p.evidenceId } });
+    if (repetida) throw new RegraDeliveryError("FOTO_INVALIDA", "Essa foto já foi usada em outro pedido.");
+    const turno = await tx.deliveryShift.findUnique({ where: { businessDate: dataDoExpediente() } });
+    if (!turno) throw new RegraDeliveryError("SEM_EXPEDIENTE", "Abra o expediente de hoje primeiro.");
+    summary = `${m.nickname || m.fullName} · ${ROTULO_MOTIVO_ADICIONAL[p.extraReason] ?? p.extraReason} · pede ${formatBRL(p.requestedCents)}${p.orderRef?.trim() ? ` · pedido ${p.orderRef.trim()}` : ""}`;
   } else {
     if (!p.targetId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o lançamento.");
     targetId = p.targetId;
@@ -124,8 +144,9 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
     summary = `${summary} · valor correto para o motoboy: ${formatBRL(p.requestedCents)}${novaQtd != null ? ` (${novaQtd} entregas)` : ""}`;
   }
 
+  if (p.kind === "ADICIONAL_MOTOBOY") extra = { requestedCents: p.requestedCents, evidenceId: p.evidenceId };
   const s = await tx.deliveryChangeRequest.create({
-    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId, ...extra },
+    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId, ...extra, ...(p.kind === "ADICIONAL_MOTOBOY" ? { extraReason: p.extraReason, orderRef: p.orderRef?.trim() || null } : {}) },
   });
   await logAudit(tx, { actorId: p.userId, action: "DELIVERY_CHANGE_REQUESTED", targetType: "DeliveryChangeRequest", targetId: s.id, metadata: { kind: p.kind, alvo: targetId } });
   return s;
@@ -160,6 +181,10 @@ export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: stri
       case "CANCELAR_REENVIO": await cancelarReenvio(tx, { ...dados, id: s.targetId }); break;
       case "CANCELAR_RETORNO": await cancelarRetorno(tx, { ...dados, id: s.targetId }); break;
       case "CANCELAR_TAXA_EXTRA": await cancelarTaxaExtra(tx, { ...dados, id: s.targetId }); break;
+      case "ADICIONAL_MOTOBOY":
+        if (s.requestedCents == null || !s.extraReason || !s.evidenceId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido de adicional incompleto.");
+        await concederAdicional(tx, { adminId: p.adminId, requesterId: s.requestedById, motoboyId: s.targetId, orderRef: s.orderRef, reason: s.extraReason, description: s.message, cents: s.requestedCents, evidenceId: s.evidenceId, pedidoEm: s.createdAt });
+        break;
       case "CANCELAR_RECLAMACAO": await cancelarReclamacao(tx, { ...dados, id: s.targetId }); break;
       default: break; // OUTRO: a Administração resolve por fora e registra aqui
     }

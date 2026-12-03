@@ -144,3 +144,71 @@ export function TaxaExtraForm({ motoboys, onDone, onCancel }: { motoboys: Motobo
   );
 }
 
+/**
+ * Pedido de adicional do motoboy / entrega divergente. A equipe só PEDE (valor, motivo, justificativa e foto);
+ * nada entra no pagamento do motoboy até a Administração liberar em “Solicitações”.
+ */
+export function AdicionalForm({ motoboys, motoboyId, onDone, onCancel }: { motoboys: Motoboy[]; motoboyId?: string; onDone: () => void; onCancel: () => void }) {
+  const [fotoId, setFotoId] = useState<string | null>(null);
+  const [f, setF] = useState({ motoboyId: motoboyId ?? "", reason: "", amount: "", orderRef: "", message: "" });
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviado, setEnviado] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const pronto = !!fotoId && !!f.motoboyId && !!f.reason && f.amount.trim().length > 0 && f.message.trim().length >= 5;
+
+  if (enviado) {
+    return (
+      <div className="card space-y-3 text-center">
+        <p className="font-display text-lg font-semibold text-vinho-500">Pedido enviado</p>
+        <p className="text-sm text-carvao-700">A Administração vai ver a foto e a justificativa. O valor só entra no pagamento do motoboy se ela liberar. Você acompanha em “Solicitações”.</p>
+        <button onClick={onDone} className="btn-primary w-full">Ok</button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="card space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        const m = await enviar("/api/delivery/solicitacoes", {
+          kind: "ADICIONAL_MOTOBOY", targetId: f.motoboyId, extraReason: f.reason, requested: f.amount, orderRef: f.orderRef || null, message: f.message, evidenceId: fotoId,
+        });
+        setBusy(false);
+        if (m) setErro(m);
+        else setEnviado(true);
+      }}
+    >
+      <p className="font-display text-lg font-semibold text-vinho-500">Pedir adicional do motoboy</p>
+      <p className="text-xs text-carvao-500">Para taxa extra ou entrega divergente. Só a Administração libera — enquanto isso, nada muda no pagamento.</p>
+      <div>
+        <label className="field-label">Motoboy</label>
+        <select className="field-input" value={f.motoboyId} onChange={set("motoboyId")} required>
+          <option value="">Escolher…</option>
+          {motoboys.map((m) => <option key={m.id} value={m.id}>{nomeMoto(m)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className="field-label">Motivo</label>
+        <select className="field-input" value={f.reason} onChange={set("reason")} required>
+          <option value="">Escolher…</option>
+          {Object.entries(MOTIVOS_TAXA_EXTRA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className="field-label">Valor do adicional (R$)</label><input className="field-input" inputMode="decimal" value={f.amount} onChange={set("amount")} required /></div>
+        <div><label className="field-label">Pedido (opcional)</label><input className="field-input" value={f.orderRef} onChange={set("orderRef")} /></div>
+      </div>
+      <div><label className="field-label">Justificativa</label><textarea className="field-input" rows={2} value={f.message} onChange={set("message")} placeholder="Ex: cliente mudou o endereço e o motoboy rodou 4 km a mais" required /></div>
+      <PhotoCapture kind="TAXA_EXTRA" label="Foto ou comprovante (obrigatório)" onChange={setFotoId} />
+      {erro && <p className="text-sm text-vinho-500">{erro}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy || !pronto} className="btn-primary flex-1">{busy ? "Enviando…" : "Enviar pedido"}</button>
+        <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancelar</button>
+      </div>
+    </form>
+  );
+}

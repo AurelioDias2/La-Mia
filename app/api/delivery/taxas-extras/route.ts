@@ -7,8 +7,10 @@ import { registrarTaxaExtra } from "@/lib/delivery-ocorrencias";
 import { dataDoExpediente } from "@/lib/delivery-date";
 
 export async function POST(req: Request) {
-  const { session, error } = await requireDelivery();
+  const { session, level, error } = await requireDelivery();
   if (error) return naoAutorizado();
+  // Adicional do motoboy só conta com a liberação da Administração; a equipe usa “Pedir adicional” (solicitação).
+  if (level !== "ADMIN") return NextResponse.json({ error: "SO_ADMINISTRACAO", message: "Só a Administração libera taxa extra. Use “Pedir adicional” para enviar o pedido." }, { status: 403 });
   const { data, resposta } = await lerCorpo(req, taxaExtraSchema);
   if (resposta) return resposta;
   const pedido = dinheiroOpcional(data.requested, "Valor solicitado");

@@ -4,6 +4,7 @@ import { iaLigada } from "@/lib/ia-config";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { criarRota, garantirMotoboyNoExpediente } from "@/lib/delivery-pedidos";
 import { normalizarTexto } from "@/lib/bairros";
+import { dataDoExpediente } from "@/lib/delivery-date";
 import { interpretarProdutos, lerProdutosComanda, type LeituraProdutos } from "@/lib/comanda-produtos-ia";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
@@ -295,6 +296,33 @@ export async function registrarTaxaExtra(
     },
   });
   await logAudit(tx, { actorId: p.userId, action: "EXTRA_FEE_CREATED", targetType: "ExtraFee", targetId: f.id, metadata: { requestedCents: p.requestedCents, registeredCents: p.registeredCents } });
+  return f;
+}
+
+/**
+ * A Administração libera um adicional pedido pela equipe: só aqui o valor passa a contar no pagamento do motoboy.
+ * Vale no expediente do dia do pedido (se já fechou, no expediente aberto de hoje). A foto foi conferida quando o pedido foi feito.
+ */
+export async function concederAdicional(
+  tx: Tx,
+  p: { adminId: string; requesterId: string; motoboyId: string; orderRef?: string | null; reason: string; description: string; cents: number; evidenceId: string; pedidoEm: Date }
+) {
+  if (!(p.reason in ExtraFeeReason)) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o motivo da cobrança.");
+  if (!Number.isInteger(p.cents) || p.cents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Pedido sem valor.");
+  const usada = await tx.evidence.findUnique({ where: { id: p.evidenceId }, select: { extraFee: { select: { id: true } }, wrongOrder: { select: { id: true } }, motoboyReturn: { select: { id: true } } } });
+  if (!usada || usada.extraFee || usada.wrongOrder || usada.motoboyReturn) throw new RegraDeliveryError("FOTO_INVALIDA", "A foto desse pedido já foi usada em outro lançamento.");
+  let shift = await tx.deliveryShift.findUnique({ where: { businessDate: dataDoExpediente(p.pedidoEm) } });
+  if (!shift || shift.status !== "ABERTO") shift = await tx.deliveryShift.findUnique({ where: { businessDate: dataDoExpediente() } });
+  if (!shift || shift.status !== "ABERTO") throw new RegraDeliveryError("SEM_EXPEDIENTE", "Não há expediente aberto pra lançar esse adicional. Abra o expediente de hoje e aprove de novo.");
+  await garantirMotoboyNoExpediente(tx, { userId: p.adminId, shiftId: shift.id, motoboyId: p.motoboyId });
+  const f = await tx.extraFee.create({
+    data: {
+      shiftId: shift.id, motoboyId: p.motoboyId, orderRef: p.orderRef?.trim() || null, reason: p.reason as ExtraFeeReason,
+      description: p.description.trim(), requestedCents: p.cents, registeredCents: p.cents, evidenceId: p.evidenceId,
+      reviewStatus: "APROVADO", reviewReasons: [], reviewedById: p.adminId, reviewedAt: new Date(), createdById: p.requesterId,
+    },
+  });
+  await logAudit(tx, { actorId: p.adminId, action: "EXTRA_FEE_GRANTED", targetType: "ExtraFee", targetId: f.id, metadata: { requesterId: p.requesterId, cents: p.cents } });
   return f;
 }
 

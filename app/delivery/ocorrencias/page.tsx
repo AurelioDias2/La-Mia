@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReenvioForm } from "@/components/ReenvioForm";
 import { ReenvioRapidoForm } from "@/components/ReenvioRapidoForm";
-import { RetornoForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
+import { AdicionalForm, RetornoForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { DESTINOS_PRODUTO, MOTIVOS_RETORNO, MOTIVOS_TAXA_EXTRA, ORIGENS_PEDIDO, ROTULO_RESPONSABILIDADE, TIPOS_ERRO } from "@/lib/delivery-labels";
 import { pedirCorrecao } from "@/lib/pedir-correcao";
@@ -71,6 +71,7 @@ export default function OcorrenciasPage() {
   if (tela === "REENVIO") return <ReenvioForm motoboys={motoboys} rotas={dia!.rotas} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "RAPIDO") return <ReenvioRapidoForm pedido={null} motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "RETORNO") return <RetornoForm motoboys={motoboys} incidentes={semRetorno} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
+  if (tela === "TAXA" && nivel !== "ADMIN") return <AdicionalForm motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
   if (tela === "TAXA") return <TaxaExtraForm motoboys={motoboys} onDone={() => { setTela(null); load(); }} onCancel={() => setTela(null)} />;
 
   const r = dados.resumo;
@@ -85,7 +86,7 @@ export default function OcorrenciasPage() {
         <button onClick={() => setTela("REENVIO")} className="btn-secondary text-sm">Reenvio completo (com todos os detalhes)</button>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => setTela("RETORNO")} className="btn-secondary text-sm">Retorno de motoboy</button>
-          <button onClick={() => setTela("TAXA")} className="btn-secondary text-sm">Taxa extra</button>
+          <button onClick={() => setTela("TAXA")} className="btn-secondary text-sm">{nivel === "ADMIN" ? "Taxa extra" : "Pedir adicional"}</button>
         </div>
       </div>
 

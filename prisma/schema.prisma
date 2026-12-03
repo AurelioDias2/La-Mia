@@ -808,6 +808,7 @@ enum ExtraFeeReason {
   ESPERA_ADICIONAL
   RETORNO_SOLICITADO
   DISTANCIA_MAIOR
+  ENTREGA_DIVERGENTE
   OUTRA
 }
 
@@ -1102,7 +1103,7 @@ enum ChangeRequestStatus {
 
 model DeliveryChangeRequest {
   id             String  @id @default(cuid())
-  kind           String // CANCELAR_PEDIDO | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | OUTRO
+  kind           String // CANCELAR_PEDIDO | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | ADICIONAL_MOTOBOY | OUTRO
   targetType     String // DeliveryOrder | CashMovement | WrongOrderIncident | MotoboyReturn | ExtraFee | OUTRO
   targetId       String
   summary        String // descrição do lançamento na hora do pedido (a Administração entende sem abrir)
@@ -1112,6 +1113,9 @@ model DeliveryChangeRequest {
   requestedCents Int?
   requestedCount Int? // CORRIGIR_SITE: quantidade de entregas do site que a pessoa diz que é a certa
   evidenceId     String?
+  // Só em ADICIONAL_MOTOBOY (a equipe pede, só a Administração libera): motivo (ExtraFeeReason) e pedido relacionado. targetId = motoboy.
+  extraReason    String?
+  orderRef       String?
 
   status         ChangeRequestStatus @default(PENDENTE)
   requestedById  String
