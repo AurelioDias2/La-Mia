@@ -213,14 +213,13 @@ export function AdicionalForm({ motoboys, motoboyId, onDone, onCancel }: { motob
   );
 }
 
-/** A Direção acrescenta valor extra pro motoboy na hora (ex.: entrega do site com valor divergente). Foto e justificativa são opcionais. */
+/** A Direção acrescenta valor extra pro motoboy: só o valor e a justificativa. Entra direto no pagamento de hoje. */
 export function ExtraDirecaoForm({ motoboys, motoboyId, onDone, onCancel }: { motoboys: Motoboy[]; motoboyId?: string; onDone: () => void; onCancel: () => void }) {
-  const [fotoId, setFotoId] = useState<string | null>(null);
-  const [f, setF] = useState({ motoboyId: motoboyId ?? "", reason: "ENTREGA_DIVERGENTE", amount: "", orderRef: "", description: "" });
+  const [f, setF] = useState({ motoboyId: motoboyId ?? "", amount: "", description: "" });
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const pronto = !!f.motoboyId && !!f.reason && f.amount.trim().length > 0;
+  const pronto = !!f.motoboyId && f.amount.trim().length > 0 && f.description.trim().length >= 3;
 
   return (
     <form
@@ -229,33 +228,26 @@ export function ExtraDirecaoForm({ motoboys, motoboyId, onDone, onCancel }: { mo
         e.preventDefault();
         if (busy) return;
         setBusy(true);
-        const m = await enviar("/api/delivery/taxas-extras/direcao", { ...f, evidenceId: fotoId });
+        const m = await enviar("/api/delivery/taxas-extras/direcao", { ...f, reason: "OUTRA" });
         setBusy(false);
         if (m) setErro(m);
         else onDone();
       }}
     >
-      <p className="font-display text-lg font-semibold text-vinho-500">Acrescentar valor extra ao motoboy</p>
-      <p className="text-xs text-carvao-500">Lançamento da Direção: entra direto no pagamento de hoje, sem pedido. Foto e justificativa são opcionais.</p>
-      <div>
-        <label className="field-label">Motoboy</label>
-        <select className="field-input" value={f.motoboyId} onChange={set("motoboyId")} required>
-          <option value="">Escolher…</option>
-          {motoboys.map((m) => <option key={m.id} value={m.id}>{nomeMoto(m)}</option>)}
-        </select>
-      </div>
-      <div>
-        <label className="field-label">Motivo</label>
-        <select className="field-input" value={f.reason} onChange={set("reason")} required>
-          {Object.entries(MOTIVOS_TAXA_EXTRA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div><label className="field-label">Valor a acrescentar (R$)</label><input className="field-input" inputMode="decimal" value={f.amount} onChange={set("amount")} required /></div>
-        <div><label className="field-label">Pedido (opcional)</label><input className="field-input" value={f.orderRef} onChange={set("orderRef")} /></div>
-      </div>
-      <div><label className="field-label">Justificativa (opcional)</label><textarea className="field-input" rows={2} value={f.description} onChange={set("description")} /></div>
-      <PhotoCapture kind="TAXA_EXTRA" label="Foto ou comprovante (opcional)" onChange={setFotoId} />
+      <p className="font-display text-lg font-semibold text-vinho-500">Valor extra para o motoboy</p>
+      <p className="text-xs text-carvao-500">Entra direto no pagamento de hoje. Só você, da Direção, lança assim.</p>
+      {!motoboyId && (
+        <div>
+          <label className="field-label">Motoboy</label>
+          <select className="field-input" value={f.motoboyId} onChange={set("motoboyId")} required>
+            <option value="">Escolher…</option>
+            {motoboys.map((m) => <option key={m.id} value={m.id}>{nomeMoto(m)}</option>)}
+          </select>
+        </div>
+      )}
+      {motoboyId && <p className="text-sm font-semibold text-carvao-900">{nomeMoto(motoboys.find((m) => m.id === motoboyId) ?? { id: "", fullName: "—", nickname: null })}</p>}
+      <div><label className="field-label">Valor (R$)</label><input className="field-input" inputMode="decimal" value={f.amount} onChange={set("amount")} autoFocus required /></div>
+      <div><label className="field-label">Justificativa</label><textarea className="field-input" rows={2} value={f.description} onChange={set("description")} placeholder="Ex: entrega do site com valor menor que a taxa" required /></div>
       {erro && <p className="text-sm text-vinho-500">{erro}</p>}
       <div className="flex gap-2">
         <button type="submit" disabled={busy || !pronto} className="btn-primary flex-1">{busy ? "Salvando…" : "Acrescentar"}</button>

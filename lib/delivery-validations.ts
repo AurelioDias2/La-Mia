@@ -182,9 +182,10 @@ export const extraDirecaoSchema = z.object({
   reason: z.string().min(1, "Escolha o motivo."),
   amount: z.string().min(1, "Informe o valor."),
   orderRef: z.string().optional().nullable(),
-  description: z.string().optional().nullable(),
+  description: z.string().trim().min(3, "Escreva a justificativa."),
   evidenceId: z.string().optional().nullable(),
 });
+export const trocarMotoboySchema = z.object({ motoboyId: z.string().min(1, "Escolha o motoboy certo."), reason: z.string().optional().nullable() });
 export const alterarValorSchema = z.object({ value: z.string().min(1, "Digite o novo valor."), reason: z.string().optional().nullable() });
 export const extratoSchema = z.object({ cardTotal: z.string().min(1, "Digite o total do extrato."), evidenceId: z.string().min(1, "A foto do extrato é obrigatória.") });
 export const decisaoSchema = z.object({ decisao: z.enum(["APROVAR", "RECUSAR"]), note: z.string().optional().nullable(), value: z.string().optional().nullable() /* ADICIONAL_MOTOBOY: valor liberado, se a Administração mudar */ });

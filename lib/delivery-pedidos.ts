@@ -261,6 +261,52 @@ export async function aprovarTodosPedidos(tx: Tx, p: { userId: string; shiftId: 
  * Fica registrado o valor antigo e o novo; a entrega vira "conferida". Se o motoboy já foi fechado no dia, o total
  * congelado dele é refeito (o que ele informou continua igual, então a diferença aparece na divergência).
  */
+/** Motoboy já fechado no dia: refaz o total congelado (a ajuda de combustível e o site próprio continuam os do fechamento). */
+async function refazerFechamentoDoMotoboy(tx: Tx, shiftId: string, motoboyId: string, motivoDivergencia: string) {
+  const f = await tx.motoboyClosing.findFirst({ where: { shiftId, motoboyId, status: "ATIVO" } });
+  if (!f) return false;
+  const calc = await calcularMotoboyDoExpediente(tx, shiftId, motoboyId);
+  const calculatedCents = totalCalculado(calc, f.siteFeesCents, f.fuelAidCents);
+  const divergenceCents = f.reportedCents - calculatedCents;
+  await tx.motoboyClosing.update({
+    where: { id: f.id },
+    data: {
+      ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
+      calculatedCents, divergenceCents,
+      divergenceReason: divergenceCents !== 0 && !(f.divergenceReason ?? "").trim() ? motivoDivergencia : f.divergenceReason,
+    },
+  });
+  return true;
+}
+
+/**
+ * A Administração passa uma entrega pro motoboy certo (foi lançada no errado). A entrega vai pra rota em aberto do novo motoboy
+ * (ou uma rota nova); o valor e a foto continuam os mesmos. Se algum dos dois já fechou o dia, o total dele é refeito.
+ */
+export async function trocarMotoboyDaEntrega(tx: Tx, p: { userId: string; orderId: string; motoboyId: string; reason?: string | null }) {
+  const o = await tx.deliveryOrder.findUnique({ where: { id: p.orderId } });
+  if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Entrega não encontrada.");
+  if (o.status !== "ATIVO") throw new RegraDeliveryError("JA_CANCELADO", "Essa entrega foi cancelada.");
+  if (o.motoboyId === p.motoboyId) throw new RegraDeliveryError("SEM_MUDANCA", "A entrega já está nesse motoboy.");
+  await garantirMotoboyNoExpediente(tx, { userId: p.userId, shiftId: o.shiftId, motoboyId: p.motoboyId });
+  const aberta = await tx.deliveryRoute.findFirst({ where: { shiftId: o.shiftId, motoboyId: p.motoboyId, returnedAt: null }, orderBy: { departedAt: "desc" } });
+  const rotaId = aberta?.id ?? (await criarRota(tx, { userId: p.userId, shiftId: o.shiftId, motoboyId: p.motoboyId })).id;
+  const motivo = p.reason?.trim() || null;
+  await tx.deliveryOrder.update({
+    where: { id: o.id },
+    data: {
+      motoboyId: p.motoboyId, routeId: rotaId,
+      reviewNote: motivo ? `Motoboy trocado: ${motivo}` : "Motoboy trocado pela Administração",
+      reviewReasons: Array.from(new Set([...o.reviewReasons, `MOTOBOY_TROCADO_ADM:${o.motoboyId}:${p.motoboyId}`])),
+    },
+  });
+  const motivoDiv = "Entrega passada de/para esse motoboy pela Administração depois do fechamento";
+  const refeitoDe = await refazerFechamentoDoMotoboy(tx, o.shiftId, o.motoboyId, motivoDiv);
+  const refeitoPara = await refazerFechamentoDoMotoboy(tx, o.shiftId, p.motoboyId, motivoDiv);
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_MOTOBOY_CHANGED", targetType: "DeliveryOrder", targetId: o.id, metadata: { de: o.motoboyId, para: p.motoboyId, motivo, fechamentosRefeitos: { de: refeitoDe, para: refeitoPara } } });
+  return tx.deliveryOrder.findUniqueOrThrow({ where: { id: o.id } });
+}
+
 export async function alterarValorEntrega(tx: Tx, p: { userId: string; orderId: string; valueCents: number; reason?: string | null }) {
   const o = await tx.deliveryOrder.findUnique({ where: { id: p.orderId } });
   if (!o) throw new RegraDeliveryError("NAO_ENCONTRADO", "Entrega não encontrada.");
@@ -280,20 +326,7 @@ export async function alterarValorEntrega(tx: Tx, p: { userId: string; orderId: 
   });
 
   // Motoboy já fechado no dia: refaz o total congelado (a ajuda de combustível e o site próprio continuam os do fechamento).
-  const f = await tx.motoboyClosing.findFirst({ where: { shiftId: o.shiftId, motoboyId: o.motoboyId, status: "ATIVO" } });
-  if (f) {
-    const calc = await calcularMotoboyDoExpediente(tx, o.shiftId, o.motoboyId);
-    const calculatedCents = totalCalculado(calc, f.siteFeesCents, f.fuelAidCents);
-    const divergenceCents = f.reportedCents - calculatedCents;
-    await tx.motoboyClosing.update({
-      where: { id: f.id },
-      data: {
-        ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
-        calculatedCents, divergenceCents,
-        divergenceReason: divergenceCents !== 0 && !(f.divergenceReason ?? "").trim() ? "Valor de entrega alterado pela Administração depois do fechamento" : f.divergenceReason,
-      },
-    });
-  }
-  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_FEE_CHANGED", targetType: "DeliveryOrder", targetId: o.id, metadata: { antesCents: antes, depoisCents: p.valueCents, motivo, fechamentoRefeito: !!f } });
+  const refeito = await refazerFechamentoDoMotoboy(tx, o.shiftId, o.motoboyId, "Valor de entrega alterado pela Administração depois do fechamento");
+  await logAudit(tx, { actorId: p.userId, action: "DELIVERY_ORDER_FEE_CHANGED", targetType: "DeliveryOrder", targetId: o.id, metadata: { antesCents: antes, depoisCents: p.valueCents, motivo, fechamentoRefeito: refeito } });
   return tx.deliveryOrder.findUniqueOrThrow({ where: { id: o.id } });
 }

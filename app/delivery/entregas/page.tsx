@@ -90,6 +90,19 @@ export default function EntregasPage() {
     await chamar(`/api/delivery/pedidos/${p.id}/valor`, { value: novo, reason: motivo });
     load();
   }
+  async function trocarMotoboy(p: Pedido) {
+    const outros = todos.filter((m) => m.id !== p.motoboyId);
+    if (outros.length === 0) return void avisar("Não há outro motoboy cadastrado.");
+    const lista = outros.map((m, i) => `${i + 1} - ${nome(m)}`).join("\n");
+    const resp = await pedirTexto(`Pedido ${p.orderNumber ?? ""} ${p.customerName ?? ""}\nHoje está com: ${nome(noDia(p.motoboyId) ?? { id: "", fullName: "—", nickname: null })}.\n\nPassar pra qual motoboy? Digite o número:\n${lista}`);
+    if (!resp) return;
+    const novo = outros[Number.parseInt(resp, 10) - 1];
+    if (!novo) return void avisar("Número inválido.");
+    const motivo = await pedirTexto(`Passar a entrega pra ${nome(novo)}? O valor e a foto continuam os mesmos. Motivo (opcional):`, { opcional: true, botao: "Passar" });
+    if (motivo === null) return;
+    if (await chamar(`/api/delivery/pedidos/${p.id}/motoboy`, { motoboyId: novo.id, reason: motivo })) void avisar(`Entrega passada pra ${nome(novo)}.`);
+    load();
+  }
   async function retorno(r: Rota) {
     await chamar(`/api/delivery/rotas/${r.id}/retorno`);
     load();
@@ -184,6 +197,7 @@ export default function EntregasPage() {
               {p.status === "ATIVO" && (nivel === "ADMIN"
                 ? <button onClick={() => cancelar(p)} className="text-vinho-500 hover:underline">Cancelar</button>
                 : <button onClick={() => pedirCorrecao("CANCELAR_PEDIDO", p.id, `Pedir à Administração para cancelar o pedido ${p.orderNumber ?? ""} de ${p.customerName ?? "cliente"}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}
+              {nivel === "ADMIN" && p.status === "ATIVO" && <button onClick={() => trocarMotoboy(p)} className="text-carvao-700 hover:underline">Passar pra outro motoboy</button>}
               {nivel === "ADMIN" && p.status === "ATIVO" && p.reviewStatus === "PENDENTE" && <button onClick={() => aprovar(p)} className="text-oliva-500 hover:underline">Aprovar</button>}
               {p.status === "ATIVO" && (nivel === "ADMIN"
                 ? <button onClick={() => alterarValor(p)} className="text-carvao-700 hover:underline">Alterar valor</button>

@@ -29,6 +29,7 @@ export function rotuloMotivo(codigo: string): string {
     const [, antes, depois] = codigo.split(":").map(Number);
     return `Valor alterado pela Administração: ${antes < 0 ? "sem valor" : formatBRL(antes)} → ${formatBRL(depois)}`;
   }
+  if (codigo.startsWith("MOTOBOY_TROCADO_ADM:")) return "Entrega passada pra outro motoboy pela Administração";
   const [base, detalhe] = codigo.split(":");
   if (detalhe && base === "QUANTIDADE_MAIOR_QUE_NA_COMANDA") return `Quantidade informada de "${detalhe}" é maior que a da comanda`;
   if (detalhe && base === "PRECO_NAO_INFORMADO") return `Sem valor unitário de "${detalhe}"`;

@@ -3,13 +3,14 @@ import { prisma, resetDb } from "./db";
 import { criarDiretor } from "./helpers";
 import { salvarEvidencia } from "../lib/storage";
 import { abrirExpediente } from "../lib/delivery-shift";
-import { criarMotoboy } from "../lib/delivery-cadastros";
+import { criarBairro, criarMotoboy } from "../lib/delivery-cadastros";
+import { registrarPedido, trocarMotoboyDaEntrega } from "../lib/delivery-pedidos";
 import { criarSolicitacao, resolverSolicitacao } from "../lib/delivery-solicitacoes";
 import { dataDoExpediente } from "../lib/delivery-date";
 import { acrescentarExtraDirecao, resumoOcorrencias } from "../lib/delivery-ocorrencias";
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
-type K = "TAXA_EXTRA" | "CAIXA_ABERTURA";
+type K = "TAXA_EXTRA" | "CAIXA_ABERTURA" | "COMANDA";
 const foto = async (u: string, kind: K) => (await salvarEvidencia(prisma, { kind, data: JPEG, uploadedById: u })).id;
 
 async function cenario() {
@@ -83,5 +84,21 @@ describe("adicional do motoboy: a equipe pede, só a Administração libera", ()
     // com foto também funciona
     await acrescentarExtraDirecao(prisma, { adminId: c.adm.id, shiftId: c.shift.id, motoboyId: c.ze.id, reason: "OUTRA", cents: 100, description: "Chuva forte", evidenceId: await foto(c.adm.id, "TAXA_EXTRA") });
     expect((await resumoOcorrencias(prisma, c.shift.id)).taxasExtrasCents).toBe(500);
+  });
+  it("a Administração passa a entrega pro motoboy certo: vai pra rota dele, valor e foto continuam, e o fechamento é refeito", async () => {
+    const c = await cenario();
+    const ana = await criarMotoboy(prisma, c.adm.id, { fullName: "Ana", modality: "FIXO" });
+    const farol = await criarBairro(prisma, c.adm.id, { name: "Ponta do Farol", aliases: [], internalFeeCents: 800 });
+    const p = await registrarPedido(prisma, { userId: c.atendente.id, shiftId: c.shift.id, motoboyId: c.ze.id, neighborhoodId: farol.id, source: "IFOOD", evidenceId: await foto(c.atendente.id, "COMANDA"), orderNumber: "55", customerName: "Maria", ifoodFeeCents: 1000 });
+    await expect(trocarMotoboyDaEntrega(prisma, { userId: c.adm.id, orderId: p.id, motoboyId: c.ze.id })).rejects.toMatchObject({ codigo: "SEM_MUDANCA" });
+    const novo = await trocarMotoboyDaEntrega(prisma, { userId: c.adm.id, orderId: p.id, motoboyId: ana.id, reason: "Lancei no Zé sem querer" });
+    expect(novo).toMatchObject({ motoboyId: ana.id, internalFeeCents: 800, evidenceId: p.evidenceId, status: "ATIVO" });
+    const rota = await prisma.deliveryRoute.findUniqueOrThrow({ where: { id: novo.routeId! } });
+    expect(rota.motoboyId).toBe(ana.id);
+    expect(novo.reviewReasons.some((x) => x.startsWith("MOTOBOY_TROCADO_ADM:"))).toBe(true);
+    expect(await prisma.deliveryShiftMotoboy.count({ where: { shiftId: c.shift.id, motoboyId: ana.id } })).toBe(1);
+    // entrega cancelada não troca
+    await prisma.deliveryOrder.update({ where: { id: p.id }, data: { status: "CANCELADO" } });
+    await expect(trocarMotoboyDaEntrega(prisma, { userId: c.adm.id, orderId: p.id, motoboyId: c.ze.id })).rejects.toMatchObject({ codigo: "JA_CANCELADO" });
   });
 });
