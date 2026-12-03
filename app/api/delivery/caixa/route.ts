@@ -24,6 +24,8 @@ export async function GET() {
     saldo,
     expectedOpeningCents: shift.expectedOpeningCents,
     openingDivergenceNote: shift.openingDivergenceNote,
+    aberturaOriginalCents: shift.originalOpeningCashCents,
+    aberturaMotivo: shift.openingChangeReason,
     movimentos,
     fechamento,
     motoboys,

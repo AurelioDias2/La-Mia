@@ -11,12 +11,13 @@ import { pedirCorrecao } from "@/lib/pedir-correcao";
 type Mov = {
   id: string; kind: "ENTRADA" | "SAIDA"; category: string; amountCents: number; party: string; reason: string;
   evidenceId: string; status: "ATIVO" | "ESTORNADO"; createdAt: string; reversalReason: string | null; motoboyId: string | null;
+  originalAmountCents: number | null; amountChangeReason: string | null;
 };
 type Caixa = {
   saldo: { aberturaCents: number; entradasCents: number; saidasCents: number; esperadoCents: number };
-  expectedOpeningCents: number | null; openingDivergenceNote: string | null;
+  expectedOpeningCents: number | null; openingDivergenceNote: string | null; aberturaOriginalCents: number | null; aberturaMotivo: string | null;
   movimentos: Mov[];
-  fechamento: { countedCents: number; expectedCents: number; divergenceCents: number; divergenceReason: string | null; closedAt: string } | null;
+  fechamento: { countedCents: number; expectedCents: number; divergenceCents: number; divergenceReason: string | null; closedAt: string; originalCountedCents: number | null; countedChangeReason: string | null } | null;
   motoboys: { id: string; fullName: string; nickname: string | null }[];
 } | null;
 
@@ -61,6 +62,17 @@ export default function CaixaPage() {
   }
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  // Administração: corrige um valor colocado errado (o original fica guardado no histórico).
+  async function corrigirValor(url: string, descricao: string, atualCents: number) {
+    const novo = await pedirTexto(`${descricao}\nValor lançado: ${formatBRL(atualCents)}.\n\nQual é o valor certo (R$)?`, { valorInicial: (atualCents / 100).toFixed(2).replace(".", ","), botao: "Continuar" });
+    if (!novo?.trim()) return;
+    const motivo = await pedirTexto("Por que está corrigindo? (fica registrado)");
+    if (!motivo?.trim()) return;
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: novo, reason: motivo }) });
+    if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível corrigir.");
+    load();
+  }
 
   async function estornar(m: Mov) {
     const motivo = await pedirTexto(`Estornar ${m.kind === "SAIDA" ? "a saída" : "a entrada"} de ${formatBRL(m.amountCents)}? O lançamento continua guardado. Motivo:`);
@@ -111,10 +123,16 @@ export default function CaixaPage() {
         </div>
         <p className="font-display text-3xl font-semibold text-vinho-500">{formatBRL(caixa.saldo.esperadoCents)}</p>
         <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs text-carvao-500">
-          <div><p className="font-semibold text-carvao-900">{formatBRL(caixa.saldo.aberturaCents)}</p>Abertura</div>
+          <div>
+            <p className="font-semibold text-carvao-900">{formatBRL(caixa.saldo.aberturaCents)}</p>Abertura
+            {nivel === "ADMIN" && <button onClick={() => corrigirValor("/api/delivery/caixa/abertura", "Dinheiro da abertura do caixa.", caixa.saldo.aberturaCents)} className="block w-full font-semibold text-vinho-500 hover:underline">Corrigir</button>}
+          </div>
           <div><p className="font-semibold text-oliva-500">+ {formatBRL(caixa.saldo.entradasCents)}</p>Entradas</div>
           <div><p className="font-semibold text-vinho-500">− {formatBRL(caixa.saldo.saidasCents)}</p>Saídas</div>
         </div>
+        {caixa.aberturaOriginalCents != null && (
+          <p className="mt-2 text-xs text-carvao-500">Abertura corrigida pela Administração (era {formatBRL(caixa.aberturaOriginalCents)}): {caixa.aberturaMotivo}</p>
+        )}
         {caixa.openingDivergenceNote && (
           <p className="mt-2 rounded-card bg-crosta-50 p-2 text-xs text-carvao-700">
             Abertura diferente do último fechamento ({caixa.expectedOpeningCents !== null && formatBRL(caixa.expectedOpeningCents)}): {caixa.openingDivergenceNote}
@@ -133,6 +151,8 @@ export default function CaixaPage() {
               <p className="text-xs text-carvao-500">Justificativa: {caixa.fechamento.divergenceReason}</p>
             </>
           )}
+          {caixa.fechamento.originalCountedCents != null && <p className="text-xs text-carvao-500">Valor contado corrigido pela Administração (era {formatBRL(caixa.fechamento.originalCountedCents)}): {caixa.fechamento.countedChangeReason}</p>}
+          {nivel === "ADMIN" && <button onClick={() => corrigirValor("/api/delivery/caixa/contagem", "Dinheiro contado no fechamento do caixa.", caixa.fechamento!.countedCents)} className="mr-3 mt-2 text-xs font-semibold text-carvao-700 hover:underline">Corrigir valor contado</button>}
           {nivel === "ADMIN" && <button onClick={reabrir} className="mt-2 text-xs font-semibold text-vinho-500 hover:underline">Reabrir caixa (Administração)</button>}
         </div>
       )}
@@ -243,6 +263,7 @@ export default function CaixaPage() {
                 </p>
                 <p className="text-xs text-carvao-500">{m.reason}</p>
                 {m.status === "ESTORNADO" && <p className="text-xs font-semibold text-vinho-500">Estornado: {m.reversalReason}</p>}
+                {m.originalAmountCents != null && <p className="text-xs text-carvao-500">Valor corrigido pela Administração (era {formatBRL(m.originalAmountCents)}): {m.amountChangeReason}</p>}
               </div>
               <p className={`shrink-0 font-display text-lg font-semibold ${m.kind === "ENTRADA" ? "text-oliva-500" : "text-vinho-500"} ${m.status === "ESTORNADO" ? "line-through" : ""}`}>
                 {m.kind === "ENTRADA" ? "+" : "−"} {formatBRL(m.amountCents)}
@@ -250,6 +271,7 @@ export default function CaixaPage() {
             </div>
             <div className="mt-1 flex gap-3 text-xs font-semibold">
               <a href={`/api/delivery/evidence/${m.evidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver comprovante</a>
+              {m.status === "ATIVO" && nivel === "ADMIN" && m.category !== "PAGAMENTO_MOTOBOY" && m.category !== "ADIANTAMENTO" && <button onClick={() => corrigirValor(`/api/delivery/caixa/movimentos/${m.id}/valor`, `${m.kind === "SAIDA" ? "Saída" : "Entrada"}: ${ROTULO_CATEGORIA[m.category] ?? m.category} — ${m.party}.`, m.amountCents)} className="text-carvao-700 hover:underline">Corrigir valor</button>}
               {m.status === "ATIVO" && !fechado && (nivel === "ADMIN"
                 ? <button onClick={() => estornar(m)} className="text-vinho-500 hover:underline">Estornar</button>
                 : <button onClick={() => pedirCorrecao("ESTORNAR_MOVIMENTO", m.id, `Pedir à Administração para estornar ${m.kind === "SAIDA" ? "a saída" : "a entrada"} de ${formatBRL(m.amountCents)}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}

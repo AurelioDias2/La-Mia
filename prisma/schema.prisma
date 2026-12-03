@@ -499,6 +499,11 @@ model DeliveryShift {
   // Último saldo contado no fechamento anterior; se a abertura difere, exige justificativa.
   expectedOpeningCents  Int?
   openingDivergenceNote String?
+  // Abertura corrigida pela Administração: o valor original fica guardado.
+  originalOpeningCashCents Int?
+  openingChangeReason      String?
+  openingChangedAt         DateTime?
+  openingChangedById       String?
 
   motoboys      DeliveryShiftMotoboy[]
   movements     CashMovement[]
@@ -589,6 +594,12 @@ model CashMovement {
   reversedById   String?
   reversalReason String?
 
+  // Valor corrigido pela Administração: o valor original fica guardado.
+  originalAmountCents Int?
+  amountChangeReason  String?
+  amountChangedAt     DateTime?
+  amountChangedById   String?
+
   motoboyClosing MotoboyClosing?
   motoboyPayment MotoboyPayment?
 
@@ -615,6 +626,12 @@ model CashClosing {
   evidence         Evidence      @relation(fields: [evidenceId], references: [id])
   closedById       String
   closedAt         DateTime      @default(now())
+
+  // Valor contado corrigido pela Administração: o valor original fica guardado.
+  originalCountedCents Int?
+  countedChangeReason  String?
+  countedChangedAt     DateTime?
+  countedChangedById   String?
 
   // Reaberto pela Administração: o fechamento antigo continua no histórico.
   reopenedAt   DateTime?

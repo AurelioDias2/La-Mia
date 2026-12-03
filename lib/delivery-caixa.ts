@@ -180,3 +180,96 @@ export async function reabrirCaixa(tx: Tx, p: { userId: string; shiftId: string;
   });
   return up;
 }
+
+// ---------------------------------------------------------------------------
+// Correção de valor pela Administração (colocaram o valor errado): o original fica guardado, com motivo e responsável.
+// ---------------------------------------------------------------------------
+
+async function expedienteAberto(tx: Tx, shiftId: string) {
+  const shift = await tx.deliveryShift.findUnique({ where: { id: shiftId } });
+  if (!shift) throw new RegraDeliveryError("EXPEDIENTE_NAO_ENCONTRADO", "Expediente não encontrado.");
+  if (shift.status !== "ABERTO") throw new RegraDeliveryError("EXPEDIENTE_FECHADO", "Esse dia já foi encerrado. Reabra o dia pra corrigir o caixa.");
+  return shift;
+}
+
+const motivoObrigatorio = (reason: string) => {
+  const r = reason.trim();
+  if (r.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o motivo da correção (mínimo de 5 letras).");
+  return r;
+};
+
+/** Caixa já fechado: o esperado e a divergência congelados são refeitos com os valores novos (o contado não muda). */
+async function refazerFechamentoDoCaixa(tx: Tx, shiftId: string) {
+  const c = await fechamentoAtivo(tx, shiftId);
+  if (!c) return false;
+  const { esperadoCents } = await saldoDoCaixa(tx, shiftId);
+  const divergenceCents = c.countedCents - esperadoCents;
+  await tx.cashClosing.update({
+    where: { id: c.id },
+    data: {
+      expectedCents: esperadoCents, divergenceCents,
+      divergenceReason: divergenceCents !== 0 && !(c.divergenceReason ?? "").trim() ? "Valor do caixa corrigido pela Administração depois do fechamento" : c.divergenceReason,
+    },
+  });
+  return true;
+}
+
+/** Corrige o valor de uma entrada/saída do caixa. Pagamento/fechamento de motoboy não: esses vêm de outra tela e se corrigem lá. */
+export async function alterarValorMovimento(tx: Tx, p: { userId: string; movementId: string; valueCents: number; reason: string }) {
+  const mov = await tx.cashMovement.findUnique({ where: { id: p.movementId }, include: { motoboyPayment: { select: { id: true } }, motoboyClosing: { select: { id: true } } } });
+  if (!mov) throw new RegraDeliveryError("NAO_ENCONTRADO", "Lançamento não encontrado.");
+  if (mov.status !== "ATIVO") throw new RegraDeliveryError("JA_ESTORNADO", "Esse lançamento foi estornado.");
+  if (mov.motoboyPayment || mov.motoboyClosing || (CATEGORIAS_AUTOMATICAS as readonly string[]).includes(mov.category)) {
+    throw new RegraDeliveryError("LANCAMENTO_AUTOMATICO", "Esse lançamento veio do pagamento ou do fechamento de um motoboy. Corrija pela tela dele (ou estorne).");
+  }
+  if (!Number.isInteger(p.valueCents) || p.valueCents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Informe um valor maior que zero.");
+  if (p.valueCents === mov.amountCents) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor lançado.");
+  const motivo = motivoObrigatorio(p.reason);
+  await expedienteAberto(tx, mov.shiftId);
+
+  await tx.cashMovement.update({
+    where: { id: mov.id },
+    data: { amountCents: p.valueCents, originalAmountCents: mov.originalAmountCents ?? mov.amountCents, amountChangeReason: motivo, amountChangedAt: new Date(), amountChangedById: p.userId },
+  });
+  if (mov.pendencyId) await recalcularPendencia(tx, mov.pendencyId);
+  const refeito = await refazerFechamentoDoCaixa(tx, mov.shiftId);
+  await logAudit(tx, { actorId: p.userId, action: "CASH_MOVEMENT_AMOUNT_CHANGED", targetType: "CashMovement", targetId: mov.id, metadata: { antesCents: mov.amountCents, depoisCents: p.valueCents, motivo, fechamentoRefeito: refeito } });
+  return tx.cashMovement.findUniqueOrThrow({ where: { id: mov.id } });
+}
+
+/** Corrige o dinheiro da abertura do caixa. */
+export async function alterarAberturaCaixa(tx: Tx, p: { userId: string; shiftId: string; valueCents: number; reason: string }) {
+  const shift = await expedienteAberto(tx, p.shiftId);
+  if (!Number.isInteger(p.valueCents) || p.valueCents < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Valor inválido.");
+  if (p.valueCents === shift.openingCashCents) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor da abertura.");
+  const motivo = motivoObrigatorio(p.reason);
+  await tx.deliveryShift.update({
+    where: { id: shift.id },
+    data: { openingCashCents: p.valueCents, originalOpeningCashCents: shift.originalOpeningCashCents ?? shift.openingCashCents, openingChangeReason: motivo, openingChangedAt: new Date(), openingChangedById: p.userId },
+  });
+  const refeito = await refazerFechamentoDoCaixa(tx, shift.id);
+  await logAudit(tx, { actorId: p.userId, action: "CASH_OPENING_CHANGED", targetType: "DeliveryShift", targetId: shift.id, metadata: { antesCents: shift.openingCashCents, depoisCents: p.valueCents, motivo, fechamentoRefeito: refeito } });
+  return tx.deliveryShift.findUniqueOrThrow({ where: { id: shift.id } });
+}
+
+/** Corrige o dinheiro contado no fechamento do caixa; a divergência é recalculada. */
+export async function alterarContagemFechamento(tx: Tx, p: { userId: string; shiftId: string; valueCents: number; reason: string }) {
+  await expedienteAberto(tx, p.shiftId);
+  const c = await fechamentoAtivo(tx, p.shiftId);
+  if (!c) throw new RegraDeliveryError("CAIXA_NAO_FECHADO", "O caixa desse dia ainda não foi fechado.");
+  if (!Number.isInteger(p.valueCents) || p.valueCents < 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Valor inválido.");
+  if (p.valueCents === c.countedCents) throw new RegraDeliveryError("SEM_MUDANCA", "Esse já é o valor contado.");
+  const motivo = motivoObrigatorio(p.reason);
+  const { esperadoCents } = await saldoDoCaixa(tx, p.shiftId);
+  const divergenceCents = p.valueCents - esperadoCents;
+  const up = await tx.cashClosing.update({
+    where: { id: c.id },
+    data: {
+      countedCents: p.valueCents, expectedCents: esperadoCents, divergenceCents,
+      originalCountedCents: c.originalCountedCents ?? c.countedCents, countedChangeReason: motivo, countedChangedAt: new Date(), countedChangedById: p.userId,
+      divergenceReason: divergenceCents !== 0 && !(c.divergenceReason ?? "").trim() ? `Contagem corrigida pela Administração: ${motivo}` : c.divergenceReason,
+    },
+  });
+  await logAudit(tx, { actorId: p.userId, action: "CASH_COUNT_CHANGED", targetType: "DeliveryShift", targetId: p.shiftId, metadata: { antesCents: c.countedCents, depoisCents: p.valueCents, motivo } });
+  return up;
+}
