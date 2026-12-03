@@ -2,7 +2,7 @@
 
 import { confirmarAcao, avisar } from "@/lib/dialogo";
 import { useEffect, useState } from "react";
-import { AdicionalForm } from "@/components/OcorrenciaForms";
+import { AdicionalForm, TaxaExtraForm } from "@/components/OcorrenciaForms";
 
 type Motoboy = {
   id: string; fullName: string; nickname: string | null; phone: string | null; modality: "FIXO" | "EXTRA";
@@ -90,6 +90,7 @@ export default function MotoboysPage() {
   const set = (k: keyof typeof vazio) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => (f ? { ...f, [k]: e.target.value } : f));
 
+  if (adicionalDe && nivel === "ADMIN") return <TaxaExtraForm motoboys={lista.filter((x) => x.active)} motoboyId={adicionalDe} onDone={() => setAdicionalDe(null)} onCancel={() => setAdicionalDe(null)} />;
   if (adicionalDe) return <AdicionalForm motoboys={lista.filter((x) => x.active)} motoboyId={adicionalDe} onDone={() => setAdicionalDe(null)} onCancel={() => setAdicionalDe(null)} />;
 
   return (
@@ -163,7 +164,7 @@ export default function MotoboysPage() {
             </div>
             <div className="mt-2 flex gap-3 text-xs font-semibold">
               <button onClick={() => abrirForm(m)} className="text-carvao-700 hover:underline">Editar</button>
-              {m.active && <button onClick={() => setAdicionalDe(m.id)} className="text-crosta-600 hover:underline">Pedir adicional</button>}
+              {m.active && <button onClick={() => setAdicionalDe(m.id)} className="text-crosta-600 hover:underline">{nivel === "ADMIN" ? "Acrescentar valor extra" : "Pedir adicional"}</button>}
               {nivel === "ADMIN" && <button onClick={() => alternarAtivo(m)} className="text-vinho-500 hover:underline">{m.active ? "Inativar" : "Reativar"}</button>}
               {nivel === "ADMIN" && m.semMovimento && <button onClick={() => excluir(m)} className="text-vinho-500 hover:underline">Excluir (sem lançamentos)</button>}
               {nivel === "ADMIN" && m.pixPendingReview && <button onClick={() => aprovarPix(m)} className="text-oliva-500 hover:underline">Aprovar Pix</button>}

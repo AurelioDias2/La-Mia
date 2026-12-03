@@ -91,9 +91,9 @@ export function RetornoForm({
   );
 }
 
-export function TaxaExtraForm({ motoboys, onDone, onCancel }: { motoboys: Motoboy[]; onDone: () => void; onCancel: () => void }) {
+export function TaxaExtraForm({ motoboys, motoboyId, onDone, onCancel }: { motoboys: Motoboy[]; motoboyId?: string; onDone: () => void; onCancel: () => void }) {
   const [fotoId, setFotoId] = useState<string | null>(null);
-  const [f, setF] = useState({ motoboyId: "", orderRef: "", reason: "", requested: "", registered: "", description: "" });
+  const [f, setF] = useState({ motoboyId: motoboyId ?? "", orderRef: "", reason: "", requested: "", registered: "", description: "" });
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));

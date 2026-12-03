@@ -65,4 +65,14 @@ describe("adicional do motoboy: a equipe pede, só a Administração libera", ()
     await criarSolicitacao(prisma, { ...base, evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") });
     expect(await prisma.deliveryChangeRequest.count({ where: { kind: "ADICIONAL_MOTOBOY" } })).toBe(2);
   });
+  it("a Administração pode liberar um valor diferente do pedido (pra mais ou pra menos); o pedido fica guardado", async () => {
+    const c = await cenario();
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "ADICIONAL_MOTOBOY", targetId: c.ze.id, extraReason: "ENTREGA_DIVERGENTE", requestedCents: 500, message: "Site mostrou valor menor que a taxa", evidenceId: await foto(c.atendente.id, "TAXA_EXTRA") });
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "APROVAR", valueCents: 900 });
+    const f = await prisma.extraFee.findFirstOrThrow();
+    expect(f).toMatchObject({ requestedCents: 500, registeredCents: 900, reviewStatus: "APROVADO" });
+    expect((await resumoOcorrencias(prisma, c.shift.id)).taxasExtrasCents).toBe(900);
+    const r = await prisma.deliveryChangeRequest.findUniqueOrThrow({ where: { id: s.id } });
+    expect(r.resolutionNote).toContain("valor liberado");
+  });
 });

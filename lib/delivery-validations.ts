@@ -179,7 +179,7 @@ export const solicitacaoSchema = z.object({
 });
 export const alterarValorSchema = z.object({ value: z.string().min(1, "Digite o novo valor."), reason: z.string().optional().nullable() });
 export const extratoSchema = z.object({ cardTotal: z.string().min(1, "Digite o total do extrato."), evidenceId: z.string().min(1, "A foto do extrato é obrigatória.") });
-export const decisaoSchema = z.object({ decisao: z.enum(["APROVAR", "RECUSAR"]), note: z.string().optional().nullable() });
+export const decisaoSchema = z.object({ decisao: z.enum(["APROVAR", "RECUSAR"]), note: z.string().optional().nullable(), value: z.string().optional().nullable() /* ADICIONAL_MOTOBOY: valor liberado, se a Administração mudar */ });
 
 export const reenvioRapidoSchema = z.object({
   evidenceId: z.string().min(1, "A foto da comanda reimpressa é obrigatória."),

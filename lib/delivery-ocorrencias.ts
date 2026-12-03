@@ -305,7 +305,7 @@ export async function registrarTaxaExtra(
  */
 export async function concederAdicional(
   tx: Tx,
-  p: { adminId: string; requesterId: string; motoboyId: string; orderRef?: string | null; reason: string; description: string; cents: number; evidenceId: string; pedidoEm: Date }
+  p: { adminId: string; requesterId: string; motoboyId: string; orderRef?: string | null; reason: string; description: string; cents: number; pediuCents?: number; evidenceId: string; pedidoEm: Date }
 ) {
   if (!(p.reason in ExtraFeeReason)) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o motivo da cobrança.");
   if (!Number.isInteger(p.cents) || p.cents <= 0) throw new RegraDeliveryError("VALOR_INVALIDO", "Pedido sem valor.");
@@ -318,11 +318,11 @@ export async function concederAdicional(
   const f = await tx.extraFee.create({
     data: {
       shiftId: shift.id, motoboyId: p.motoboyId, orderRef: p.orderRef?.trim() || null, reason: p.reason as ExtraFeeReason,
-      description: p.description.trim(), requestedCents: p.cents, registeredCents: p.cents, evidenceId: p.evidenceId,
+      description: p.description.trim(), requestedCents: p.pediuCents ?? p.cents, registeredCents: p.cents, evidenceId: p.evidenceId,
       reviewStatus: "APROVADO", reviewReasons: [], reviewedById: p.adminId, reviewedAt: new Date(), createdById: p.requesterId,
     },
   });
-  await logAudit(tx, { actorId: p.adminId, action: "EXTRA_FEE_GRANTED", targetType: "ExtraFee", targetId: f.id, metadata: { requesterId: p.requesterId, cents: p.cents } });
+  await logAudit(tx, { actorId: p.adminId, action: "EXTRA_FEE_GRANTED", targetType: "ExtraFee", targetId: f.id, metadata: { requesterId: p.requesterId, cents: p.cents, pediuCents: p.pediuCents ?? p.cents } });
   return f;
 }
 

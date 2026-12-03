@@ -29,11 +29,16 @@ export default function SolicitacoesPage() {
 
   async function decidir(s: Sol, decisao: "APROVAR" | "RECUSAR") {
     let note = "";
-    if (decisao === "RECUSAR") {
+    let value: string | undefined;
+    if (decisao === "APROVAR" && s.kind === "ADICIONAL_MOTOBOY") {
+      const v = await pedirTexto(`${s.summary}\n\nQuanto liberar de adicional (R$)? Pode mudar o valor pedido — pra mais ou pra menos.`, { valorInicial: ((s.requestedCents ?? 0) / 100).toFixed(2).replace(".", ","), botao: "Liberar" });
+      if (!v?.trim()) return;
+      value = v;
+    } else if (decisao === "RECUSAR") {
       note = await pedirTexto("Por que está recusando? (a pessoa vai ver)") ?? "";
       if (!note.trim()) return;
     } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}${s.kind === "CORRIGIR_SITE" ? `\n\nO valor do site do motoboy muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "—"} para ${formatBRL(s.requestedCents ?? 0)}${s.requestedCount != null ? ` (${s.requestedCount} entregas)` : ""} e o total dele no dia é refeito. O valor antigo fica no histórico.` : s.kind === "ADICIONAL_MOTOBOY" ? `\n\nO adicional de ${formatBRL(s.requestedCents ?? 0)} passa a contar no pagamento desse motoboy.` : s.kind === "ALTERAR_TAXA" ? `\n\nO valor muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "sem valor"} para ${formatBRL(s.requestedCents ?? 0)}. O valor antigo fica no histórico.` : "\n\nO lançamento continua guardado, marcado como cancelado/estornado."}`)) return;
-    const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note }) });
+    const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note, value }) });
     if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
     load();
   }

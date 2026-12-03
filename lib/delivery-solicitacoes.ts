@@ -156,11 +156,11 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
  * Só a Administração. Aprovar EXECUTA a ação (cancelar/estornar, com o texto da pessoa como motivo) e marca como aprovada;
  * se a ação não puder ser feita (ex: caixa fechado), nada muda e o pedido continua pendente. Recusar exige uma explicação.
  */
-export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: string; decisao: "APROVAR" | "RECUSAR"; note?: string | null }) {
+export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: string; decisao: "APROVAR" | "RECUSAR"; note?: string | null; valueCents?: number | null }) {
   const s = await tx.deliveryChangeRequest.findUnique({ where: { id: p.id } });
   if (!s) throw new RegraDeliveryError("NAO_ENCONTRADO", "Pedido não encontrado.");
   if (s.status !== "PENDENTE") throw new RegraDeliveryError("JA_RESOLVIDA", "Esse pedido já foi respondido.");
-  const note = p.note?.trim() ?? "";
+  let note = p.note?.trim() ?? "";
 
   if (p.decisao === "RECUSAR") {
     if (note.length < 3) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Diga o motivo de recusar.");
@@ -183,7 +183,12 @@ export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: stri
       case "CANCELAR_TAXA_EXTRA": await cancelarTaxaExtra(tx, { ...dados, id: s.targetId }); break;
       case "ADICIONAL_MOTOBOY":
         if (s.requestedCents == null || !s.extraReason || !s.evidenceId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido de adicional incompleto.");
-        await concederAdicional(tx, { adminId: p.adminId, requesterId: s.requestedById, motoboyId: s.targetId, orderRef: s.orderRef, reason: s.extraReason, description: s.message, cents: s.requestedCents, evidenceId: s.evidenceId, pedidoEm: s.createdAt });
+        {
+          // A Administração pode liberar um valor diferente do pedido (pra mais ou pra menos); o pedido original fica guardado.
+          const liberado = p.valueCents ?? s.requestedCents;
+          await concederAdicional(tx, { adminId: p.adminId, requesterId: s.requestedById, motoboyId: s.targetId, orderRef: s.orderRef, reason: s.extraReason, description: s.message, cents: liberado, pediuCents: s.requestedCents, evidenceId: s.evidenceId, pedidoEm: s.createdAt });
+          if (liberado !== s.requestedCents) note = `${note ? `${note} — ` : ""}valor liberado ${formatBRL(liberado)} (pedido: ${formatBRL(s.requestedCents)})`;
+        }
         break;
       case "CANCELAR_RECLAMACAO": await cancelarReclamacao(tx, { ...dados, id: s.targetId }); break;
       default: break; // OUTRO: a Administração resolve por fora e registra aqui
