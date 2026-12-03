@@ -104,6 +104,9 @@ model User {
   // (role DIRETOR_ADMIN) sempre tem acesso a tudo, independente disso.
   deliveryAccess ModuleAccessLevel?
 
+  // Acesso ao módulo Estoque (nulo = sem acesso). O Diretor/Admin sempre tem tudo.
+  stockAccess StockAccessLevel?
+
   employee Employee?
 
   @@map("users")
@@ -1221,4 +1224,438 @@ model MotoboyPendency {
   @@index([status, motoboyId])
   @@index([shiftId])
   @@map("motoboy_pendencies")
+}
+
+// ---------------------------------------------------------------------------
+// ESTOQUE (insumos, embalagens, mercadorias, produção e compras)
+// Saldo = soma dos movimentos (nunca um número solto): todo movimento guarda
+// motivo, hora e usuário; correção é por estorno ligado ao original.
+// ---------------------------------------------------------------------------
+
+enum StockAccessLevel {
+  OPERADOR // registra entradas, saídas, baixa diária e contagens
+  PRODUCAO // + abre e conclui ordens de produção
+  GESTOR // + mínimos, receitas, compras, custos e aprova ajustes
+}
+
+enum StockItemType {
+  INGREDIENTE
+  EMBALAGEM
+  MERCADORIA
+  PRODUTO_FABRICADO
+}
+
+enum StockUnit {
+  KG
+  G
+  L
+  ML
+  UN
+}
+
+enum StockLotStatus {
+  UTIL
+  QUARENTENA
+  DESCARTADO
+}
+
+enum StockMovementKind {
+  ENTRADA
+  SAIDA
+  TRANSFERENCIA
+  AJUSTE_INVENTARIO
+  PRODUCAO_CONSUMO
+  PRODUCAO_ENTRADA
+  ESTORNO
+}
+
+enum StockReservationStatus {
+  ATIVA
+  CONSUMIDA
+  CANCELADA
+}
+
+enum StockProductionStatus {
+  PLANEJADA
+  APROVADA // com reserva dos insumos
+  PENDENTE_FALTA // aprovada, mas falta insumo: fica pendente listando o que falta
+  CONCLUIDA
+  CANCELADA
+  ESTORNADA
+}
+
+enum StockPurchaseStatus {
+  RASCUNHO
+  PEDIDO
+  PARCIAL
+  RECEBIDO
+  CANCELADO
+}
+
+enum StockCountStatus {
+  ABERTA
+  EM_REVISAO
+  APLICADA
+  CANCELADA
+}
+
+model StockLocation {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  movements    StockMovement[]
+  reservations StockReservation[]
+  counts       StockCount[]
+  productions  StockProductionOrder[]
+
+  @@map("stock_locations")
+}
+
+model StockSupplier {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  contact      String?
+  phone        String?
+  email        String?
+  notes        String?
+  leadTimeDays Int      @default(3)
+  active       Boolean  @default(true)
+  sourceId     String?  @unique
+  createdAt    DateTime @default(now())
+
+  items          StockSupplierItem[]
+  purchaseOrders StockPurchaseOrder[]
+  preferredFor   StockItem[]          @relation("ItemPreferredSupplier")
+
+  @@map("stock_suppliers")
+}
+
+model StockItem {
+  id                  String         @id @default(cuid())
+  internalCode        String         @unique // LM-000001: etiqueta interna quando o produto não tem código de barras
+  name                String
+  searchText          String         @default("") // nome + apelidos sem acento e em minúsculas (busca)
+  aliases             String[]
+  type                StockItemType
+  unit                StockUnit
+  category            String?
+  costCents           Int? // custo por unidade de estoque (só gestor/admin vê)
+  minQty              Decimal?       @db.Decimal(18, 4)
+  targetQty           Decimal?       @db.Decimal(18, 4) // estoque-alvo para sugerir compra
+  safetyQty           Decimal?       @db.Decimal(18, 4) // margem de segurança do ponto de reposição
+  controlled          Boolean        @default(true) // false = não controla saldo (ex.: água)
+  trackLots           Boolean        @default(false) // lote/validade obrigatórios quando o gestor ativa
+  active              Boolean        @default(true)
+  sourceId            String?        @unique // id no sistema antigo (MarketUP): reimportar não duplica
+  variantOfId         String?
+  variantOf           StockItem?     @relation("ItemVariants", fields: [variantOfId], references: [id], onDelete: SetNull)
+  variants            StockItem[]    @relation("ItemVariants")
+  preferredSupplierId String?
+  preferredSupplier   StockSupplier? @relation("ItemPreferredSupplier", fields: [preferredSupplierId], references: [id], onDelete: SetNull)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  codes           StockItemCode[]
+  packagings      StockPackaging[]
+  supplierItems   StockSupplierItem[]
+  lots            StockLot[]
+  movements       StockMovement[]
+  reservations    StockReservation[]
+  photo           StockPhoto?
+  recipeAsProduct StockRecipe?
+  recipeLines     StockRecipeLine[]
+  productionLines StockProductionLine[]
+  purchaseLines   StockPurchaseLine[]
+  countLines      StockCountLine[]
+
+  @@index([type])
+  @@index([active])
+  @@map("stock_items")
+}
+
+// Todos os códigos do item (EAN/GTIN, interno, do fornecedor). Texto, pra não perder o zero à esquerda.
+model StockItemCode {
+  id     String    @id @default(cuid())
+  itemId String
+  item   StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  code   String    @unique
+  kind   String    @default("EAN") // EAN | INTERNO | FORNECEDOR | OUTRO
+
+  @@index([itemId])
+  @@map("stock_item_codes")
+}
+
+model StockPhoto {
+  id        String    @id @default(cuid())
+  itemId    String    @unique
+  item      StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  data      Bytes // reduzida (máx. 1000px)
+  thumb     Bytes // miniatura
+  mimeType  String
+  createdAt DateTime  @default(now())
+
+  @@map("stock_photos")
+}
+
+// Apresentações de compra: "saco 25 kg", "caixa com 12". quantity = quanto vale na unidade de estoque do item.
+model StockPackaging {
+  id       String    @id @default(cuid())
+  itemId   String
+  item     StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  name     String
+  quantity Decimal   @db.Decimal(18, 4)
+
+  purchaseLines StockPurchaseLine[]
+  supplierItems StockSupplierItem[]
+
+  @@unique([itemId, name])
+  @@map("stock_packagings")
+}
+
+model StockSupplierItem {
+  id           String          @id @default(cuid())
+  supplierId   String
+  supplier     StockSupplier   @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  itemId       String
+  item         StockItem       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  priceCents   Int? // preço por unidade de estoque
+  leadTimeDays Int?
+  packagingId  String?
+  packaging    StockPackaging? @relation(fields: [packagingId], references: [id], onDelete: SetNull)
+  minOrderQty  Decimal?        @db.Decimal(18, 4)
+  preferred    Boolean         @default(false)
+
+  @@unique([supplierId, itemId])
+  @@map("stock_supplier_items")
+}
+
+model StockLot {
+  id                String         @id @default(cuid())
+  itemId            String
+  item              StockItem      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  code              String
+  expiresAt         DateTime?      @db.Date
+  status            StockLotStatus @default(UTIL)
+  producedByOrderId String?
+  createdAt         DateTime       @default(now())
+
+  movements StockMovement[]
+
+  @@unique([itemId, code])
+  @@map("stock_lots")
+}
+
+model StockMovement {
+  id              String             @id @default(cuid())
+  itemId          String
+  item            StockItem          @relation(fields: [itemId], references: [id])
+  locationId      String
+  location        StockLocation      @relation(fields: [locationId], references: [id])
+  lotId           String?
+  lot             StockLot?          @relation(fields: [lotId], references: [id])
+  kind            StockMovementKind
+  quantity        Decimal            @db.Decimal(18, 4) // com sinal: + entra, − sai (na unidade do item)
+  reason          String? // uso avulso, venda manual, perda, avaria, vencimento, devolução ao fornecedor…
+  origin          String? // de onde veio (fornecedor, loja…)
+  note            String?
+  costCents       Int? // custo unitário informado na entrada
+  operationalDate DateTime           @db.Date
+  createdAt       DateTime           @default(now())
+  userId          String?
+  idempotencyKey  String?            @unique // o mesmo envio repetido não baixa duas vezes
+  reversesId      String?            @unique // estorno aponta pro original (um estorno por movimento)
+  reverses        StockMovement?     @relation("Reversal", fields: [reversesId], references: [id])
+  reversedBy      StockMovement?     @relation("Reversal")
+  groupId         String? // junta as linhas de uma mesma operação (transferência, entrada de várias linhas)
+  refType         String? // COMPRA | PRODUCAO | INVENTARIO | BAIXA_DIARIA | IMPORTACAO | TRANSFERENCIA
+  refId           String?
+  purchaseLineId  String?
+  purchaseLine    StockPurchaseLine? @relation(fields: [purchaseLineId], references: [id])
+
+  @@index([itemId, locationId])
+  @@index([operationalDate])
+  @@index([refType, refId])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+model StockReservation {
+  id         String                 @id @default(cuid())
+  itemId     String
+  item       StockItem              @relation(fields: [itemId], references: [id])
+  locationId String
+  location   StockLocation          @relation(fields: [locationId], references: [id])
+  quantity   Decimal                @db.Decimal(18, 4)
+  status     StockReservationStatus @default(ATIVA)
+  orderId    String
+  order      StockProductionOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  neededOn   DateTime?              @db.Date
+  createdAt  DateTime               @default(now())
+
+  @@index([itemId, status])
+  @@map("stock_reservations")
+}
+
+model StockRecipe {
+  id             String    @id @default(cuid())
+  productItemId  String    @unique
+  productItem    StockItem @relation(fields: [productItemId], references: [id])
+  name           String
+  active         Boolean   @default(true)
+  currentVersion Int       @default(1)
+  createdAt      DateTime  @default(now())
+
+  versions StockRecipeVersion[]
+
+  @@map("stock_recipes")
+}
+
+model StockRecipeVersion {
+  id          String      @id @default(cuid())
+  recipeId    String
+  recipe      StockRecipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  version     Int
+  yieldQty    Decimal     @db.Decimal(18, 4) // quanto 1 receita rende (na unidade do produto final)
+  createdAt   DateTime    @default(now())
+  createdById String?
+
+  lines  StockRecipeLine[]
+  orders StockProductionOrder[]
+
+  @@unique([recipeId, version])
+  @@map("stock_recipe_versions")
+}
+
+model StockRecipeLine {
+  id        String             @id @default(cuid())
+  versionId String
+  version   StockRecipeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      StockItem          @relation(fields: [itemId], references: [id])
+  quantity  Decimal            @db.Decimal(18, 4) // por receita, na unidade do insumo
+
+  @@map("stock_recipe_lines")
+}
+
+model StockProductionOrder {
+  id             String                @id @default(cuid())
+  number         Int                   @unique @default(autoincrement())
+  versionId      String
+  version        StockRecipeVersion    @relation(fields: [versionId], references: [id])
+  locationId     String
+  location       StockLocation         @relation(fields: [locationId], references: [id])
+  batches        Int
+  plannedYield   Decimal               @db.Decimal(18, 4)
+  plannedFor     DateTime              @db.Date
+  status         StockProductionStatus @default(PLANEJADA)
+  shortage       Json? // [{itemId, name, falta}] quando fica pendente
+  actualYield    Decimal?              @db.Decimal(18, 4)
+  varianceReason String?
+  producedLotId  String?
+  idempotencyKey String?               @unique
+  createdById    String?
+  createdAt      DateTime              @default(now())
+  concludedAt    DateTime?
+  concludedById  String?
+  note           String?
+
+  lines        StockProductionLine[]
+  reservations StockReservation[]
+
+  @@index([status])
+  @@map("stock_production_orders")
+}
+
+model StockProductionLine {
+  id         String               @id @default(cuid())
+  orderId    String
+  order      StockProductionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId     String
+  item       StockItem            @relation(fields: [itemId], references: [id])
+  plannedQty Decimal              @db.Decimal(18, 4)
+  actualQty  Decimal?             @db.Decimal(18, 4)
+
+  @@map("stock_production_lines")
+}
+
+model StockPurchaseOrder {
+  id          String              @id @default(cuid())
+  number      Int                 @unique @default(autoincrement())
+  supplierId  String
+  supplier    StockSupplier       @relation(fields: [supplierId], references: [id])
+  status      StockPurchaseStatus @default(RASCUNHO)
+  expectedAt  DateTime?           @db.Date
+  notes       String?
+  createdAt   DateTime            @default(now())
+  createdById String?
+  sentAt      DateTime?
+
+  lines StockPurchaseLine[]
+
+  @@index([status])
+  @@map("stock_purchase_orders")
+}
+
+model StockPurchaseLine {
+  id            String             @id @default(cuid())
+  orderId       String
+  order         StockPurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId        String
+  item          StockItem          @relation(fields: [itemId], references: [id])
+  orderedQty    Decimal            @db.Decimal(18, 4) // na unidade de estoque
+  packagingId   String?
+  packaging     StockPackaging?    @relation(fields: [packagingId], references: [id], onDelete: SetNull)
+  unitCostCents Int?
+  receivedQty   Decimal            @default(0) @db.Decimal(18, 4)
+
+  movements StockMovement[]
+
+  @@map("stock_purchase_lines")
+}
+
+model StockCount {
+  id          String           @id @default(cuid())
+  number      Int              @unique @default(autoincrement())
+  locationId  String
+  location    StockLocation    @relation(fields: [locationId], references: [id])
+  category    String?
+  status      StockCountStatus @default(ABERTA)
+  createdAt   DateTime         @default(now())
+  createdById String?
+  appliedAt   DateTime?
+  appliedById String?
+
+  lines StockCountLine[]
+
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id           String     @id @default(cuid())
+  countId      String
+  count        StockCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  itemId       String
+  item         StockItem  @relation(fields: [itemId], references: [id])
+  expectedQty  Decimal    @db.Decimal(18, 4) // saldo quando a contagem começou
+  countedQty   Decimal?   @db.Decimal(18, 4)
+  needsRecount Boolean    @default(false) // o saldo mudou durante a contagem
+  approved     Boolean    @default(false)
+
+  @@unique([countId, itemId])
+  @@map("stock_count_lines")
+}
+
+model StockImport {
+  id        String   @id @default(cuid())
+  kind      String // PRODUTOS | SALDOS | FORNECEDORES
+  fileName  String?
+  fileHash  String
+  userId    String?
+  summary   Json?
+  createdAt DateTime @default(now())
+
+  @@map("stock_imports")
 }

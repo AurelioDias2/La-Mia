@@ -1,0 +1,4 @@
+ID;Nome;Código de barras;Unidade;Categoria;Tipo;Estoque mínimo;Saldo;Custo;Fornecedor
+1001;Farinha de trigo (modelo);07891000100103;kg;Secos;Ingrediente;12;25;4,50;Moinho Exemplo
+1002;Fermento biológico (modelo);7891000200201;g;Secos;Ingrediente;200;500;0,02;Moinho Exemplo
+1003;Caixa de presente (modelo);;un;Embalagens;Embalagem;20;100;1,80;

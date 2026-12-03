@@ -18,7 +18,10 @@ export type Secao =
 /** Fotos já reduzidas (JPEG leve), por id de comprovante. Montadas por lib/exportacao-fotos.ts. */
 export type FotosPreparadas = Map<string, { jpeg: Buffer; largura: number; altura: number }>;
 
-export type Documento = { titulo: string; subtitulo?: string; secoes: Secao[]; nomeArquivo: string };
+export type Documento = { titulo: string; subtitulo?: string; secoes: Secao[]; nomeArquivo: string; /** Nome do módulo no cabeçalho (padrão: Delivery). */ modulo?: string };
+
+/** Célula que começa com = + - @ vira fórmula quando abre no Excel/Planilhas: coloca uma aspa na frente (números continuam números). */
+export const neutralizarFormula = (t: string) => (/^[=+@]/.test(t) || /^-(?!\d+([.,]\d+)?$)/.test(t) ? `'${t}` : t);
 
 const ehDinheiro = (v: Celula): v is Dinheiro => typeof v === "object" && v !== null && "c" in v;
 export const textoDaCelula = (v: Celula): string => (v === null || v === undefined ? "" : ehDinheiro(v) ? formatBRL(v.c) : String(v));
@@ -28,7 +31,7 @@ const limpar = (t: string) => t.replace(/ /g, " ");
 // MENSAGEM (WhatsApp: *negrito*)
 // ---------------------------------------------------------------------------
 export function paraTexto(doc: Documento, opcoes: { baseUrl?: string } = {}): string {
-  const out: string[] = [`*La Mia Dolce Vita — Delivery*`, `*${doc.titulo}*`];
+  const out: string[] = [`*La Mia Dolce Vita — ${doc.modulo ?? "Delivery"}*`, `*${doc.titulo}*`];
   if (doc.subtitulo) out.push(doc.subtitulo);
   for (const s of doc.secoes) {
     out.push("");
@@ -97,7 +100,7 @@ export async function paraPdf(doc: Documento, fotos: FotosPreparadas = new Map()
   const escrever = (t: string, x: number, tam: number, f: PDFFont, cor = rgb(0.1, 0.1, 0.1)) => page.drawText(t, { x, y, size: tam, font: f, color: cor });
 
   garantir(60);
-  escrever("La Mia Dolce Vita — Delivery", M, 9, normal, cinza); y -= 18;
+  escrever(`La Mia Dolce Vita — ${doc.modulo ?? "Delivery"}`, M, 9, normal, cinza); y -= 18;
   for (const l of quebrar(doc.titulo, negrito, 16, util)) { escrever(l, M, 16, negrito, vinho); y -= 20; }
   if (doc.subtitulo) for (const l of quebrar(doc.subtitulo, normal, 10, util)) { garantir(14); escrever(l, M, 10, normal, cinza); y -= 14; }
   y -= 6;
@@ -212,10 +215,10 @@ export async function paraExcel(doc: Documento, fotos: FotosPreparadas = new Map
   const negrito = { bold: true } as const;
   const preencher = (celula: ExcelJS.Cell, v: Celula) => {
     if (ehDinheiro(v)) { celula.value = v.c / 100; celula.numFmt = FORMATO_REAL; }
-    else celula.value = v as string | number | null;
+    else celula.value = typeof v === "string" ? neutralizarFormula(v) : (v as number | null);
   };
 
-  ws.addRow(["La Mia Dolce Vita — Delivery"]).font = { size: 9, color: { argb: "FF666666" } };
+  ws.addRow([`La Mia Dolce Vita — ${doc.modulo ?? "Delivery"}`]).font = { size: 9, color: { argb: "FF666666" } };
   ws.addRow([doc.titulo]).font = { bold: true, size: 15, color: { argb: "FF731F2E" } };
   if (doc.subtitulo) ws.addRow([doc.subtitulo]).font = { color: { argb: "FF666666" } };
 
@@ -265,3 +268,20 @@ export async function paraExcel(doc: Documento, fotos: FotosPreparadas = new Map
 
 export const slugArquivo = (t: string) =>
   t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "relatorio";
+
+/** CSV (separador ";", com BOM pro Excel em português abrir os acentos). Junta todas as tabelas do documento; códigos ficam como texto; fórmulas são neutralizadas. */
+export function paraCsv(doc: Documento): string {
+  const campo = (v: Celula) => {
+    const t = neutralizarFormula(v === null || v === undefined ? "" : ehDinheiro(v) ? (v.c / 100).toFixed(2).replace(".", ",") : String(v));
+    return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const linhas: string[] = [];
+  for (const s of doc.secoes) {
+    if (s.tipo !== "tabela") continue;
+    if (linhas.length && s.titulo) linhas.push("");
+    if (s.titulo && doc.secoes.filter((x) => x.tipo === "tabela").length > 1) linhas.push(campo(s.titulo));
+    linhas.push(s.colunas.map((c) => campo(c.titulo)).join(";"));
+    for (const l of s.linhas) linhas.push(s.colunas.map((_, i) => campo(l[i] ?? null)).join(";"));
+  }
+  return "\ufeff" + linhas.join("\r\n");
+}

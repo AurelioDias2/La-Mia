@@ -14,13 +14,16 @@ export default async function ModulosPage() {
   const folgasHref = admin ? "/admin" : "/funcionario";
 
   let temDelivery = admin;
+  let temEstoque = admin;
   if (!admin) {
-    const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { deliveryAccess: true, status: true } });
+    const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { deliveryAccess: true, stockAccess: true, status: true } });
     temDelivery = !!u && u.status === "ATIVO" && !!u.deliveryAccess;
+    temEstoque = !!u && u.status === "ATIVO" && !!u.stockAccess;
   }
-  if (!temDelivery) redirect(folgasHref);
-  // A Gestão de Folgas será refeita: por enquanto o foco é só o Delivery. Quem não é a Administração entra direto nele.
-  if (!admin) redirect("/delivery");
+  if (!temDelivery && !temEstoque) redirect(folgasHref);
+  // A Gestão de Folgas será refeita: por enquanto o foco é Delivery e Estoque. Quem tem um módulo só entra direto nele.
+  if (!admin && temDelivery && !temEstoque) redirect("/delivery");
+  if (!admin && temEstoque && !temDelivery) redirect("/estoque");
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-crosta-50 px-6 py-12">
@@ -31,10 +34,18 @@ export default async function ModulosPage() {
         </div>
 
         <div className="space-y-3">
-          <Link href="/delivery/operacao" className="card block transition hover:border-vinho-500">
-            <p className="font-display text-xl font-semibold text-vinho-500">Delivery</p>
-            <p className="text-sm text-carvao-500">Expediente, motoboys, caixa, entregas e pagamentos.</p>
-          </Link>
+          {temDelivery && (
+            <Link href={admin ? "/delivery/operacao" : "/delivery"} className="card block transition hover:border-vinho-500">
+              <p className="font-display text-xl font-semibold text-vinho-500">Delivery</p>
+              <p className="text-sm text-carvao-500">Expediente, motoboys, caixa, entregas e pagamentos.</p>
+            </Link>
+          )}
+          {temEstoque && (
+            <Link href="/estoque" className="card block transition hover:border-vinho-500">
+              <p className="font-display text-xl font-semibold text-vinho-500">Estoque</p>
+              <p className="text-sm text-carvao-500">Insumos, embalagens e mercadorias; produção, compras e inventário.</p>
+            </Link>
+          )}
         </div>
 
         {admin && (

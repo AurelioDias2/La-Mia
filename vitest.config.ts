@@ -3,6 +3,7 @@ import path from "path";
 
 export default defineConfig({
   // Mesmo alias "@/..." do tsconfig, pra libs que importam outras libs.
+  esbuild: { jsx: "automatic" }, // telas (.tsx) renderizadas no teste de fumaça
   resolve: { alias: { "@": path.resolve(__dirname) } },
   test: {
     environment: "node",

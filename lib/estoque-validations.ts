@@ -1,0 +1,77 @@
+import { z } from "zod";
+import { zDia, zQtd, zQtdOpc, zUnidade } from "@/lib/estoque-http";
+import { parseBRL } from "@/lib/money";
+
+const TIPOS = z.enum(["INGREDIENTE", "EMBALAGEM", "MERCADORIA", "PRODUTO_FABRICADO"]);
+export const centavos = z.union([z.string(), z.number(), z.null()]).optional().transform((v, ctx) => {
+  if (v === null || v === undefined || v === "") return null;
+  const c = typeof v === "number" ? Math.round(v * 100) : parseBRL(String(v));
+  if (c === null) { ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Valor em reais inválido." }); return z.NEVER; }
+  return c;
+});
+const emb = z.object({ name: z.string().trim().min(1), quantity: zQtd });
+
+export const itemSchema = z.object({
+  name: z.string().trim().min(2, "Informe o nome do item."),
+  type: TIPOS, unit: zUnidade,
+  category: z.string().trim().optional().nullable(),
+  aliases: z.array(z.string()).default([]),
+  codigos: z.array(z.object({ code: z.string().trim().min(1), kind: z.string().optional() })).default([]),
+  costCents: centavos, minQty: zQtdOpc, targetQty: zQtdOpc, safetyQty: zQtdOpc,
+  controlled: z.boolean().optional(), trackLots: z.boolean().optional(),
+  supplierId: z.string().optional().nullable(),
+  packagings: z.array(emb).default([]),
+  variantOfId: z.string().optional().nullable(),
+  saldoInicial: z.object({ quantity: zQtd, locationId: z.string().optional().nullable(), lotCode: z.string().optional().nullable(), expiresAt: zDia.optional().nullable() }).optional().nullable(),
+});
+export const itemEdicaoSchema = z.object({
+  name: z.string().trim().min(2).optional(), type: TIPOS.optional(), unit: zUnidade.optional(), category: z.string().trim().optional().nullable(),
+  aliases: z.array(z.string()).optional(), costCents: centavos.optional(), minQty: zQtdOpc, targetQty: zQtdOpc, safetyQty: zQtdOpc,
+  controlled: z.boolean().optional(), trackLots: z.boolean().optional(), active: z.boolean().optional(), supplierId: z.string().optional().nullable(), packagings: z.array(emb).optional(),
+});
+export const codigoSchema = z.object({ code: z.string().trim().min(1, "Digite ou leia o código."), kind: z.string().optional() });
+
+const linhaEntrada = z.object({ itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional(), costCents: centavos, lotCode: z.string().trim().optional().nullable(), expiresAt: zDia.optional().nullable(), loteStatus: z.enum(["UTIL", "QUARENTENA"]).optional(), note: z.string().optional().nullable() });
+export const entradaSchema = z.object({ chave: z.string().min(8, "Falta a chave do envio."), locationId: z.string().optional().nullable(), origin: z.string().trim().optional().nullable(), dia: zDia.optional().nullable(), linhas: z.array(linhaEntrada).min(1, "Informe pelo menos um item.") });
+const linhaSaida = z.object({ itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional(), lotId: z.string().optional().nullable(), note: z.string().optional().nullable() });
+export const saidaSchema = z.object({ chave: z.string().min(8), locationId: z.string().optional().nullable(), reason: z.string().min(1, "Escolha o motivo da saída."), note: z.string().optional().nullable(), dia: zDia.optional().nullable(), linhas: z.array(linhaSaida).min(1, "Informe pelo menos um item.") });
+export const devolucaoSchema = z.object({ chave: z.string().min(8), itemId: z.string().min(1), quantity: zQtd, note: z.string().optional().nullable(), locationId: z.string().optional().nullable() });
+export const transferenciaSchema = z.object({ chave: z.string().min(8), origemId: z.string().min(1), destinoId: z.string().min(1), itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional(), note: z.string().optional().nullable() });
+export const preverSchema = z.object({ linhas: z.array(z.object({ itemId: z.string(), quantity: zQtd, locationId: z.string().optional().nullable() })).min(1) });
+export const estornoSchema = z.object({ movementId: z.string().min(1), motivo: z.string().trim().min(3, "Explique o motivo do estorno.") });
+export const baixaSchema = z.object({ chave: z.string().min(8), dia: zDia.optional().nullable(), permitirRepetir: z.boolean().optional(), linhas: z.array(linhaSaida.omit({ lotId: true })).min(1, "Informe pelo menos um item.") });
+export const reabrirBaixaSchema = z.object({ dia: zDia, motivo: z.string().trim().min(3, "Explique o motivo.") });
+
+export const localSchema = z.object({ id: z.string().optional(), name: z.string().trim().min(2, "Informe o nome do local."), active: z.boolean().optional() });
+export const fornecedorSchema = z.object({ id: z.string().optional().nullable(), name: z.string().trim().min(2, "Informe o nome do fornecedor."), contact: z.string().optional().nullable(), phone: z.string().optional().nullable(), email: z.string().optional().nullable(), notes: z.string().optional().nullable(), leadTimeDays: z.number().int().min(0).max(120).optional(), active: z.boolean().optional() });
+export const vinculoSchema = z.object({ supplierId: z.string().min(1), itemId: z.string().min(1), priceCents: centavos, leadTimeDays: z.number().int().min(0).optional().nullable(), packagingId: z.string().optional().nullable(), minOrderQty: zQtdOpc, preferred: z.boolean().optional() });
+
+const linhaReceita = z.object({ itemId: z.string().min(1), quantity: zQtd });
+export const receitaSchema = z.object({ produtoId: z.string().min(1, "Escolha o produto final."), nome: z.string().trim().optional().nullable(), rendimento: zQtd, linhas: z.array(linhaReceita).min(1, "A receita precisa de insumos.") });
+export const receitaEdicaoSchema = z.object({ nome: z.string().trim().optional().nullable(), rendimento: zQtd, linhas: z.array(linhaReceita).min(1), ativa: z.boolean().optional() });
+export const simularSchema = z.object({ recipeId: z.string().min(1), batches: z.number().int().min(1, "Informe quantas receitas."), locationId: z.string().optional().nullable() });
+export const ordemSchema = z.object({ chave: z.string().min(8), recipeId: z.string().min(1), batches: z.number().int().min(1), locationId: z.string().optional().nullable(), plannedFor: zDia.optional().nullable(), note: z.string().optional().nullable() });
+export const ordemAcaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("aprovar") }),
+  z.object({ acao: z.literal("cancelar") }),
+  z.object({ acao: z.literal("estornar"), motivo: z.string().trim().min(3, "Explique o motivo do estorno.") }),
+  z.object({ acao: z.literal("concluir"), rendimentoReal: zQtd, consumos: z.array(z.object({ itemId: z.string(), quantity: zQtd, lotId: z.string().optional().nullable() })).optional(), motivoDiferenca: z.string().optional().nullable(), validade: zDia.optional().nullable(), loteCodigo: z.string().optional().nullable() }),
+]);
+
+const linhaPedido = z.object({ itemId: z.string().min(1), quantity: zQtdOpc, pacotes: zQtdOpc, packagingId: z.string().optional().nullable(), unitCostCents: centavos });
+export const pedidoSchema = z.object({ supplierId: z.string().min(1, "Escolha o fornecedor."), expectedAt: zDia.optional().nullable(), notes: z.string().optional().nullable(), linhas: z.array(linhaPedido).min(1, "Coloque pelo menos um item.") });
+export const pedidoAcaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("enviar") }),
+  z.object({ acao: z.literal("cancelar") }),
+  z.object({ acao: z.literal("receber"), chave: z.string().min(8), locationId: z.string().optional().nullable(), linhas: z.array(z.object({ lineId: z.string(), quantity: zQtdOpc, pacotes: zQtdOpc, costCents: centavos, lotCode: z.string().optional().nullable(), expiresAt: zDia.optional().nullable() })).min(1) }),
+]);
+
+export const contagemSchema = z.object({ locationId: z.string().optional().nullable(), category: z.string().trim().optional().nullable() });
+export const contagemAcaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("contar"), itemId: z.string(), quantity: zQtd }),
+  z.object({ acao: z.literal("aplicar"), aprovar: z.array(z.string()).min(1, "Marque as diferenças que você aprova."), encerrar: z.boolean().optional() }),
+  z.object({ acao: z.literal("encerrar") }),
+  z.object({ acao: z.literal("cancelar") }),
+]);
+export const acessoSchema = z.object({ nome: z.string().trim().max(40).optional().nullable(), usuario: z.string().trim().max(30).optional().nullable(), senha: z.string().max(72).optional().nullable(), level: z.enum(["OPERADOR", "PRODUCAO", "GESTOR"]).default("OPERADOR") });
+export const acessoEdicaoSchema = z.object({ userId: z.string().min(1), stockAccess: z.enum(["OPERADOR", "PRODUCAO", "GESTOR"]).nullable().optional(), status: z.enum(["ATIVO", "INATIVO"]).optional(), novaSenha: z.boolean().optional() });
