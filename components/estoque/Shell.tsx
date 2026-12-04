@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
 import {
-  ArrowDownToLine, ArrowUpFromLine, Bell, ChefHat, ChevronsLeft, ChevronsRight, ClipboardCheck, ClipboardList, FileText, History, House, LayoutDashboard, LogOut, Menu, Search, Settings, ShoppingCart, Tag, TrendingDown, Wrench, X, ChartColumn,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Bell, Scale, ChefHat, ChevronsLeft, ChevronsRight, ClipboardCheck, ClipboardList, FileText, History, House, LayoutDashboard, LogOut, Menu, Search, Settings, ShoppingCart, Tag, TrendingDown, Wrench, X, ChartColumn,
 } from "lucide-react";
 import { BuscaItem } from "@/components/estoque/BuscaItem";
 import { api } from "@/components/estoque/util";
@@ -34,6 +34,7 @@ const MENU: Grupo[] = [
       { href: "/estoque/itens", rotulo: "Consulta de estoque", icone: Search },
       { href: "/estoque/etiquetas", rotulo: "Etiquetas", icone: Tag },
       { href: "/estoque/inventario", rotulo: "Inventário", icone: ClipboardList },
+      { href: "/estoque/transferencias", rotulo: "Transferências", icone: ArrowLeftRight },
     ],
   },
   {
@@ -41,6 +42,7 @@ const MENU: Grupo[] = [
     itens: [
       { href: "/estoque/producao", rotulo: "Produção", icone: ChefHat },
       { href: "/estoque/compras", rotulo: "Compras", icone: ShoppingCart },
+      { href: "/estoque/cotacoes", rotulo: "Cotações", icone: Scale, minimo: "GESTOR" },
     ],
   },
   {

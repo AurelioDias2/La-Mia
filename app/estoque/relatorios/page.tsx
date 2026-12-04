@@ -8,12 +8,12 @@ import { api, hojeISO, TIPOS } from "@/components/estoque/util";
 import { useNivel } from "@/components/estoque/NivelContext";
 import type { Documento } from "@/lib/exportacao";
 
-const REL: [string, string][] = [["itens", "Itens cadastrados"], ["posicao", "Posição do estoque"], ["reposicao", "Baixo estoque e reposição"], ["kardex", "Kardex (movimentos do item)"], ["fechamento", "Fechamento diário"], ["producao", "Produção"], ["validade", "Validade e rastreabilidade"], ["compras", "Compras e inventário"], ["abc", "Curva ABC (o que mais consome valor)"], ["giro", "Giro de estoque"], ["cobertura", "Cobertura (quantos dias dura)"], ["acuracidade", "Acurácia do inventário"], ["capital", "Capital parado no estoque"], ["perdas", "Perdas por motivo e item"]];
+const REL: [string, string][] = [["itens", "Itens cadastrados"], ["posicao", "Posição do estoque"], ["reposicao", "Baixo estoque e reposição"], ["kardex", "Kardex (movimentos do item)"], ["fechamento", "Fechamento diário"], ["producao", "Produção"], ["validade", "Validade e rastreabilidade"], ["compras", "Compras e inventário"], ["abc", "Curva ABC (o que mais consome valor)"], ["giro", "Giro de estoque"], ["cobertura", "Cobertura (quantos dias dura)"], ["acuracidade", "Acurácia do inventário"], ["capital", "Capital parado no estoque"], ["perdas", "Perdas por motivo e item"], ["previsao", "Previsão de ruptura e compra"]];
 const SO_GESTOR = ["abc", "capital"]; // mostram valores em dinheiro
 const USA: Record<string, string[]> = {
   itens: ["categoria", "tipo", "fornecedor"], posicao: ["ate", "categoria", "tipo", "fornecedor", "local"], reposicao: [], kardex: ["periodo", "item", "local"], fechamento: ["ate", "local", "categoria", "tipo"],
   producao: ["periodo", "item"], validade: ["periodo", "dias", "categoria", "tipo"], compras: ["periodo", "fornecedor"],
-  abc: ["periodo", "categoria", "tipo"], giro: ["periodo", "categoria", "tipo", "local"], cobertura: ["categoria", "tipo", "local"], acuracidade: ["periodo", "local"], capital: ["categoria", "tipo", "local"], perdas: ["periodo", "item", "categoria"],
+  abc: ["periodo", "categoria", "tipo"], giro: ["periodo", "categoria", "tipo", "local"], cobertura: ["categoria", "tipo", "local"], acuracidade: ["periodo", "local"], capital: ["categoria", "tipo", "local"], perdas: ["periodo", "item", "categoria"], previsao: ["dias", "categoria", "tipo", "local"],
 };
 
 function Conteudo() {
@@ -41,7 +41,7 @@ function Conteudo() {
   const qs = useCallback((formato: string) => {
     const p = new URLSearchParams({ id, formato });
     if (f.de) p.set("de", f.de); if (f.ate) p.set("ate", f.ate); if (f.categoria) p.set("category", f.categoria); if (f.tipo) p.set("type", f.tipo);
-    if (f.supplierId) p.set("supplierId", f.supplierId); if (f.locationId) p.set("locationId", f.locationId); if (f.itemId) p.set("itemId", f.itemId); if (id === "validade") p.set("diasValidade", f.dias);
+    if (f.supplierId) p.set("supplierId", f.supplierId); if (f.locationId) p.set("locationId", f.locationId); if (f.itemId) p.set("itemId", f.itemId); if (id === "validade" || id === "previsao") p.set("diasValidade", f.dias);
     return p.toString();
   }, [id, f]);
 
@@ -64,7 +64,7 @@ function Conteudo() {
           {usa.includes("tipo") && <select className="field-input self-end" value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}><option value="">Todos os tipos</option>{Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
           {usa.includes("fornecedor") && <select className="field-input self-end" value={f.supplierId} onChange={(e) => setF({ ...f, supplierId: e.target.value })}><option value="">Todos os fornecedores</option>{forn.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
           {usa.includes("local") && locais.length > 1 && <select className="field-input self-end" value={f.locationId} onChange={(e) => setF({ ...f, locationId: e.target.value })}><option value="">Todos os locais</option>{locais.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}
-          {usa.includes("dias") && <label className="block"><span className="field-label">Vencendo em até (dias)</span><input className="field-input" inputMode="numeric" value={f.dias} onChange={(e) => setF({ ...f, dias: e.target.value })} /></label>}
+          {usa.includes("dias") && <label className="block"><span className="field-label">{id === "previsao" ? "Cobrir quantos dias" : "Vencendo em até (dias)"}</span><input className="field-input" inputMode="numeric" value={f.dias} onChange={(e) => setF({ ...f, dias: e.target.value })} /></label>}
         </div>
         {usa.includes("item") && (
           <div className="space-y-2">

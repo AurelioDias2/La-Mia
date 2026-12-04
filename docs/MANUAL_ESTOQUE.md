@@ -20,6 +20,7 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 - **Movimentar** — Entrada, Saída, Baixa do dia, Transferência. Toda movimentação guarda motivo, hora e usuário.
 - **Produção** — receitas com versões; planejar → aprovar (reserva os insumos) → concluir (consome insumos e gera o produto, com lote). Se faltar insumo, a ordem fica **pendente por falta**, sem reservar nada. Estorno desfaz a produção (não é possível se o produto já foi usado).
 - **Compras** — fornecedores, sugestão de compra (consumo médio × prazo de entrega + margem de segurança), pedidos com recebimento parcial.
+- **Transferências** e **Cotações** — ver abaixo.
 - **Inventário** — abrir contagem (geral, parcial ou rotativa; comum ou cega), contar, pedir recontagem, revisar diferenças, aplicar (gera ajustes com motivo).
 - **Relatórios** — itens, posição, reposição, kardex, fechamento, produção, validade, compras. Exporta CSV, Excel e PDF (fórmulas em células são neutralizadas).
 - **Ajustes** — importar planilha, locais, acessos, ambiente de treino.
@@ -46,6 +47,12 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 
 **Relatórios novos (P2/P3)**: *Curva ABC* (valor consumido; só Gestor/Admin), *Giro de estoque*, *Cobertura* (quantos dias o disponível dura no ritmo dos últimos 30 dias), *Acurácia do inventário*, *Capital parado* (valor por categoria e itens sem saída há 60+ dias; só Gestor/Admin) e *Perdas* por motivo e por item. O consumo considera venda, uso, baixa diária, degustação, consumo interno e produção; perdas e vencimentos não entram (são outro relatório). Itens sem custo cadastrado ficam fora das contas em dinheiro e são contados à parte.
 
+**Transferências entre locais (P3)** (`/estoque/transferencias`): o operador *pede*; o Gestor *aprova e envia* (pode reduzir a quantidade; a saída da origem segue o FEFO) ou recusa com motivo; quem está no destino *confere e recebe*. Enquanto está “a caminho” a quantidade não está em nenhum local. O que chegou entra no destino **nos mesmos lotes**; o que **não chegou volta para a origem** e a transferência fica marcada com diferença (explicação obrigatória), com aviso para o Gestor. Cancelar só antes do envio. Não dá pra receber mais do que foi enviado. Cada passo fica no histórico do item e na auditoria.
+
+**Cotação comparativa (P3)** (`/estoque/cotacoes`, só Gestor/Admin): você abre uma cotação (com os itens abaixo do mínimo ou escolhendo), **digita o preço que cada fornecedor passou** (telefone, WhatsApp, site — o sistema *não* consulta preço sozinho), compara item a item (o mais barato fica marcado; você pode escolher outro), vê o total, a economia em relação ao último preço pago e quanto custaria comprar tudo de um fornecedor só. “Gerar pedidos” cria **um pedido de compra por fornecedor, como rascunho**, com os preços da cotação; depois segue o fluxo normal de Compras. Só gera se todo item tem preço.
+
+**Previsão de ruptura e compra (P3)** (relatório): com o consumo dos últimos 30 dias, mostra quando cada item acaba, quanto comprar para cobrir N dias (já descontando o disponível e o que está a caminho), a variação do consumo contra os 30 dias anteriores e avisos (“acaba antes do pedido chegar”, “sem pedido a caminho”, “pedido atrasado”). É uma **estimativa**: não conhece sazonalidade, encomendas nem promoções.
+
 **Permissões**: exportar CSV/Excel/PDF só Gestor+; operador não vê custo; configurações só Administração; aprovar perdas/correções só Gestor+.
 
 ## Limitações e dependências (honesto)
@@ -53,12 +60,12 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 - Leitura de **foto/PDF por IA** só funciona com `LEITURA_IA_ATIVA=true` e `ANTHROPIC_API_KEY` na Vercel. Sem isso, a nota abre para digitação manual (o arquivo fica guardado). O **XML** não depende de IA.
 - Arquivos de nota: até 4 MB (limite da Vercel) e ficam no banco.
 - Unidades de nota que não convertem (CX, SC, PC…) não são comparadas automaticamente com o recebido; o operador digita o recebido na unidade do item.
-- **Ainda não implementado** (P2/P3 da especificação): cotação comparativa de fornecedores, fluxo de solicitações/transferências com aprovação, previsões. Dupla verificação (2FA) e backups dependem de configuração externa (conta/Neon), não do código.
+- Cotação: os preços são digitados por você; não há integração com sites ou WhatsApp de fornecedores. Previsões são projeções simples da média recente (sem sazonalidade, sem modelo estatístico). Transferência em trânsito não aparece no saldo de nenhum local até ser recebida. Dupla verificação (2FA) e backups dependem de configuração externa (conta/Neon), não do código.
 - As telas foram verificadas por build e testes automáticos; **não** foram inspecionadas visualmente em navegador (sem login local de teste).
 
 ## Plano de reversão
 
-As migrações `20261208000000_estoque_v2`, `20261208000001_estoque_inventario_cego` e `20261208000002_estoque_contagem_acuracia` são **aditivas** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
+As migrações `20261208000000_estoque_v2`, `20261208000001_estoque_inventario_cego` e `20261208000002_estoque_contagem_acuracia` e `20261208000003_estoque_transferencias_cotacoes` (só tabelas novas) são **aditivas** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
 
 ## Regras importantes
 

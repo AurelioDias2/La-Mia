@@ -28,6 +28,8 @@ const telas: [string, () => Promise<{ default: () => JSX.Element }>][] = [
   ["Baixa diária", () => import("../app/estoque/baixa-diaria/page")],
   ["Notificações", () => import("../app/estoque/notificacoes/page")],
   ["Etiquetas", () => import("../app/estoque/etiquetas/page")],
+  ["Transferências", () => import("../app/estoque/transferencias/page")],
+  ["Cotações", () => import("../app/estoque/cotacoes/page")],
   ["Painel", () => import("../app/estoque/painel/page")],
   ["Extrato do item", () => import("../app/estoque/itens/[id]/extrato/page")],
 ];

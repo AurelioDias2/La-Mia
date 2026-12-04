@@ -114,3 +114,26 @@ export const notaEdicaoSchema = z.object({
 });
 export const notaAcaoSchema = z.discriminatedUnion("acao", [z.object({ acao: z.literal("efetivar") }), z.object({ acao: z.literal("cancelar"), motivo: z.string().trim().min(3, "Explique o motivo de cancelar.") })]);
 export const etiquetaSchema = z.object({ itemId: z.string().min(1), lotId: z.string().optional().nullable() });
+
+// --- Estoque P2/P3: transferências e cotações ---
+export const pedidoTransferenciaSchema = z.object({
+  fromLocationId: z.string().min(1, "Escolha a origem."), toLocationId: z.string().min(1, "Escolha o destino."), note: z.string().trim().optional().nullable(),
+  linhas: z.array(z.object({ itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional().nullable() })).min(1, "Escolha pelo menos um item.").max(100),
+});
+export const transferenciaAcaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("enviar"), ajustes: z.array(z.object({ lineId: z.string(), quantity: zQtd })).optional() }),
+  z.object({ acao: z.literal("receber"), recebidos: z.array(z.object({ lineId: z.string(), quantity: zQtd })).min(1), note: z.string().trim().optional().nullable() }),
+  z.object({ acao: z.literal("recusar"), motivo: z.string().trim().min(3, "Diga o motivo da recusa.") }),
+  z.object({ acao: z.literal("cancelar") }),
+]);
+export const cotacaoSchema = z.object({
+  title: z.string().trim().max(80).optional().nullable(), note: z.string().trim().optional().nullable(),
+  itens: z.array(z.object({ itemId: z.string().min(1), quantity: zQtd })).min(1, "Escolha pelo menos um item.").max(100),
+});
+export const cotacaoAcaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("oferta"), itemId: z.string().min(1), supplierId: z.string().min(1, "Escolha o fornecedor."), preco: centavos, leadTimeDays: z.number().int().min(0).max(365).optional().nullable(), note: z.string().trim().optional().nullable() }),
+  z.object({ acao: z.literal("remover-oferta"), itemId: z.string().min(1), supplierId: z.string().min(1) }),
+  z.object({ acao: z.literal("escolher"), itemId: z.string().min(1), supplierId: z.string().nullable() }),
+  z.object({ acao: z.literal("gerar-pedidos") }),
+  z.object({ acao: z.literal("cancelar") }),
+]);

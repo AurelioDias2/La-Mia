@@ -1,7 +1,7 @@
 import { Prisma, StockItemType } from "@prisma/client";
 import type { Celula, Documento, Secao } from "@/lib/exportacao";
 import { dataOperacional, isoDia, saldosDosItens, saldoVazio, ROTULO_MOTIVO, type Tx } from "@/lib/estoque-core";
-import { listarAlertas, sugerirCompras } from "@/lib/estoque-compras";
+import { chegadasPendentes, listarAlertas, sugerirCompras } from "@/lib/estoque-compras";
 import { acuracia } from "@/lib/estoque-inventario";
 import { ROTULO_PERDA } from "@/lib/estoque-perdas";
 import { ZERO, ROTULO_UNIDADE, fmtQtd, type Unidade } from "@/lib/estoque-unidades";
@@ -21,6 +21,7 @@ export const RELATORIOS = [
   { id: "acuracidade", nome: "Acurácia do inventário", custo: false },
   { id: "capital", nome: "Capital parado no estoque", custo: true },
   { id: "perdas", nome: "Perdas por motivo e item", custo: false },
+  { id: "previsao", nome: "Previsão de ruptura e compra", custo: false },
 ] as const;
 export type IdRelatorio = (typeof RELATORIOS)[number]["id"];
 
@@ -342,6 +343,44 @@ export async function gerarRelatorio(tx: Tx, id: IdRelatorio, f: FiltrosRelatori
         { tipo: "tabela", titulo: "Por motivo", colunas: [{ titulo: "Motivo", peso: 2 }, { titulo: "Ocorrências" }, ...(verCustos ? [{ titulo: "Valor", dinheiro: true }] : [])], linhas: [...porMotivo.entries()].sort((a, b) => b[1].n - a[1].n).map(([k, v]) => [ROTULO_PERDA[k] ?? k, v.n, ...(verCustos ? [{ c: v.valor }] : [])] as Celula[]) },
         { tipo: "tabela", titulo: "Por item", colunas: [{ titulo: "Item", peso: 3 }, { titulo: "Quantidade" }, { titulo: "Ocorrências" }, ...(verCustos ? [{ titulo: "Valor", dinheiro: true }] : [])], linhas: [...porItem.values()].sort((a, b) => b.valor - a.valor || b.n - a.n).map((g) => [g.nome, q(g.qtd, g.un), g.n, ...(verCustos ? [{ c: g.valor }] : [])] as Celula[]) },
       ],
+    };
+  }
+
+  if (id === "previsao") {
+    // Projeta o consumo dos últimos 30 dias pra frente. Não conhece sazonalidade, encomendas nem promoções: é uma estimativa, não uma garantia.
+    const cobrir = Math.min(Math.max(f.diasValidade ?? 30, 1), 365);
+    const janela = 30;
+    const itens = await tx.stockItem.findMany({ where: { ...whereItens(f), controlled: true, active: true }, orderBy: { name: "asc" } });
+    const ids = itens.map((i) => i.id);
+    const dd = (n: number) => new Date(hoje.getTime() - n * 86400000);
+    const [saldos, atual, anterior, chegadas] = await Promise.all([
+      saldosDosItens(tx, ids, f.locationId ?? undefined), consumoNoPeriodo(tx, ids, dd(janela - 1), hoje), consumoNoPeriodo(tx, ids, dd(2 * janela - 1), dd(janela)), chegadasPendentes(tx, ids),
+    ]);
+    const linhas: { quando: number; linha: Celula[] }[] = [];
+    for (const i of itens) {
+      const consumo = atual.get(i.id) ?? ZERO;
+      if (consumo.isZero()) continue;
+      const porDia = consumo.div(janela);
+      const disp = (saldos.get(i.id) ?? saldoVazio()).disponivel;
+      const diasAteAcabar = Number(disp.div(porDia));
+      const acaba = new Date(hoje.getTime() + Math.floor(Math.max(0, diasAteAcabar)) * 86400000);
+      const ch = chegadas.get(i.id) ?? [];
+      const aCaminho = ch.reduce((a, c) => a.add(c.pendente), ZERO);
+      const primeira = ch.map((c) => c.previsto).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+      const comprar = porDia.mul(cobrir).sub(disp).sub(aCaminho);
+      const ant = anterior.get(i.id) ?? ZERO;
+      const variacao = ant.gt(0) ? ((Number(consumo) - Number(ant)) / Number(ant)) * 100 : null;
+      let aviso = "";
+      if (aCaminho.gt(0) && primeira && primeira > acaba) aviso = "Acaba antes do pedido chegar";
+      else if (aCaminho.isZero() && diasAteAcabar < cobrir) aviso = "Sem pedido a caminho";
+      else if (aCaminho.gt(0) && ch.some((c) => c.atrasado)) aviso = "Pedido atrasado";
+      linhas.push({ quando: diasAteAcabar, linha: [i.name, q(disp, i.unit), q(porDia, i.unit), num1(diasAteAcabar), dia(acaba), aCaminho.gt(0) ? `${q(aCaminho, i.unit)}${primeira ? ` até ${dia(primeira)}` : ""}` : "", comprar.gt(0) ? q(comprar, i.unit) : "", variacao === null ? "sem base" : `${variacao > 0 ? "+" : ""}${num1(variacao)}%`, aviso] });
+    }
+    linhas.sort((a, b) => a.quando - b.quando);
+    return {
+      ...base, titulo: "Previsão de ruptura e compra", nomeArquivo: nomeArq("previsao"),
+      subtitulo: `Se o consumo dos últimos ${janela} dias continuar, quando cada item acaba e quanto comprar para cobrir ${cobrir} dias (já descontando o disponível e o que está a caminho). Estimativa: não considera sazonalidade nem encomendas`,
+      secoes: [{ tipo: "tabela", colunas: [{ titulo: "Item", peso: 3 }, { titulo: "Disponível" }, { titulo: "Consumo por dia" }, { titulo: "Dias que dura" }, { titulo: "Acaba em" }, { titulo: "A caminho", peso: 2 }, { titulo: "Comprar" }, { titulo: "Consumo vs. 30 dias antes" }, { titulo: "Aviso", peso: 2 }], linhas: linhas.map((l) => l.linha) }],
     };
   }
 

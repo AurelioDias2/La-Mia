@@ -197,7 +197,7 @@ export type LinhaMovimento = {
 export const SAIDAS_COMUNS = ["USO_AVULSO", "VENDA_MANUAL", "DEGUSTACAO", "CONSUMO_INTERNO", "PERDA", "AVARIA", "VENCIMENTO", "DEVOLUCAO_FORNECEDOR"] as const;
 export const ROTULO_MOTIVO: Record<string, string> = {
   USO_AVULSO: "Uso avulso", DEGUSTACAO: "Degustação", CONSUMO_INTERNO: "Consumo interno", ABERTURA_EMBALAGEM: "Embalagem aberta", CORRECAO: "Correção", VENDA_MANUAL: "Venda manual", PERDA: "Perda", AVARIA: "Avaria", VENCIMENTO: "Vencimento", DEVOLUCAO_FORNECEDOR: "Devolução ao fornecedor",
-  DEVOLUCAO_CLIENTE: "Devolução de cliente", USO_DIARIO: "Baixa diária", COMPRA: "Compra", INVENTARIO: "Inventário", PRODUCAO: "Produção", TRANSFERENCIA: "Transferência", IMPORTACAO: "Saldo inicial (importação)", ESTORNO: "Estorno", SALDO_INICIAL: "Saldo inicial",
+  DEVOLUCAO_CLIENTE: "Devolução de cliente", USO_DIARIO: "Baixa diária", COMPRA: "Compra", INVENTARIO: "Inventário", PRODUCAO: "Produção", TRANSFERENCIA: "Transferência", TRANSFERENCIA_ENVIO: "Transferência enviada", TRANSFERENCIA_DIVERGENCIA: "Transferência: voltou à origem", IMPORTACAO: "Saldo inicial (importação)", ESTORNO: "Estorno", SALDO_INICIAL: "Saldo inicial",
 };
 
 export type DadosLote = { manufacturedAt?: Date | null; supplierName?: string | null; invoiceId?: string | null; unitCostCents?: number | null; receivedAt?: Date | null };

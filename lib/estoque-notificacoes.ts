@@ -54,6 +54,18 @@ export async function listarNotificacoes(tx: Tx, p: { userId: string; gestor: bo
     if (n.duplicateOfId && p.gestor) out.push({ key: `NOTADUP:${n.id}`, tipo: "NOTA", grupo: "Notas fiscais", severidade: "ALTA", titulo: `Nota ${n.number ?? ""} pode ser duplicada`, texto: "Já existe uma nota parecida. Confira antes de dar entrada.", href: `/estoque/notas/${n.id}` });
   }
 
+  // Transferências entre locais: o Gestor aprova; quem está no destino confere o que chegou; divergência vai pro Gestor
+  const trfs = await tx.stockTransfer.findMany({ where: { OR: [{ status: { in: ["SOLICITADA", "EM_TRANSITO"] } }, { status: "RECEBIDA", hasDivergence: true, receivedAt: { gte: new Date(hoje.getTime() - 7 * 86400000) } }] }, select: { id: true, number: true, status: true, fromLocationId: true, toLocationId: true, requestedById: true } });
+  if (trfs.length) {
+    const nomes = new Map((await tx.stockLocation.findMany({ select: { id: true, name: true } })).map((l) => [l.id, l.name]));
+    for (const t of trfs) {
+      const rota = `${nomes.get(t.fromLocationId) ?? "?"} → ${nomes.get(t.toLocationId) ?? "?"}`;
+      if (t.status === "SOLICITADA" && p.gestor) out.push({ key: `TRF:${t.id}:SOL`, tipo: "TRANSFERENCIA", grupo: "Transferências", severidade: "ALTA", titulo: `Transferência #${t.number} aguardando aprovação`, texto: rota, href: "/estoque/transferencias" });
+      if (t.status === "EM_TRANSITO") out.push({ key: `TRF:${t.id}:TRANSITO`, tipo: "TRANSFERENCIA", grupo: "Transferências", severidade: "MEDIA", titulo: `Transferência #${t.number} a caminho: confirme o recebimento`, texto: rota, href: "/estoque/transferencias" });
+      if (t.status === "RECEBIDA" && p.gestor) out.push({ key: `TRF:${t.id}:DIV`, tipo: "TRANSFERENCIA", grupo: "Transferências", severidade: "ALTA", titulo: `Transferência #${t.number} chegou com diferença`, texto: `${rota}. O que faltou voltou para a origem.`, href: "/estoque/transferencias" });
+    }
+  }
+
   // Pedidos de correção do operador: ele vê o resultado; a Administração vê o que pedir
   if (p.gestor) {
     for (const c of await tx.stockCorrection.findMany({ where: { status: "PENDENTE" }, select: { id: true, reason: true } })) out.push({ key: `CORR:${c.id}`, tipo: "CORRECAO", grupo: "Correções", severidade: "ALTA", titulo: "Correção de lançamento aguardando aprovação", texto: c.reason, href: "/estoque/correcoes" });

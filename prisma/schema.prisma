@@ -1886,3 +1886,89 @@ model StockSetting {
 
   @@map("stock_settings")
 }
+
+// ---------------------------------------------------------------------------
+// ESTOQUE P2/P3 — transferências entre locais (com aprovação e recebimento) e cotação comparativa de fornecedores
+// ---------------------------------------------------------------------------
+
+// O operador pede; o Gestor aprova e envia (sai da origem); quem recebe confere (entra no destino). Enquanto está EM_TRANSITO o saldo não está em nenhum local.
+model StockTransfer {
+  id             String   @id @default(cuid())
+  number         Int      @unique @default(autoincrement())
+  fromLocationId String
+  toLocationId   String
+  status         String   @default("SOLICITADA") // SOLICITADA | EM_TRANSITO | RECEBIDA | RECUSADA | CANCELADA
+  note           String?
+  requestedById  String
+  createdAt      DateTime @default(now())
+  sentById       String?
+  sentAt         DateTime?
+  receivedById   String?
+  receivedAt     DateTime?
+  resolutionNote String? // motivo da recusa ou explicação da diferença no recebimento
+  hasDivergence  Boolean  @default(false)
+
+  lines StockTransferLine[]
+
+  @@index([status, createdAt])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id           String        @id @default(cuid())
+  transferId   String
+  transfer     StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  itemId       String
+  requestedQty Decimal       @db.Decimal(18, 4)
+  sentQty      Decimal?      @db.Decimal(18, 4)
+  receivedQty  Decimal?      @db.Decimal(18, 4)
+  parts        Json? // lotes que saíram: [{ lotId, quantity }] — o recebimento entra nos mesmos lotes
+
+  @@map("stock_transfer_lines")
+}
+
+// Cotação: o Gestor anota o preço que cada fornecedor passou (telefone, WhatsApp, site) e o sistema compara. Nada é consultado automaticamente.
+model StockQuote {
+  id          String   @id @default(cuid())
+  number      Int      @unique @default(autoincrement())
+  title       String?
+  status      String   @default("ABERTA") // ABERTA | FECHADA | CANCELADA
+  note        String?
+  createdById String
+  createdAt   DateTime @default(now())
+  closedAt    DateTime?
+  orderIds    String[] // pedidos de compra gerados a partir da cotação
+
+  items  StockQuoteItem[]
+  offers StockQuoteOffer[]
+
+  @@map("stock_quotes")
+}
+
+model StockQuoteItem {
+  id               String     @id @default(cuid())
+  quoteId          String
+  quote            StockQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  itemId           String
+  quantity         Decimal    @db.Decimal(18, 4)
+  chosenSupplierId String?
+
+  @@unique([quoteId, itemId])
+  @@map("stock_quote_items")
+}
+
+model StockQuoteOffer {
+  id             String     @id @default(cuid())
+  quoteId        String
+  quote          StockQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  itemId         String
+  supplierId     String
+  unitPriceCents Int // preço por unidade do item (kg, L, un…)
+  leadTimeDays   Int?
+  note           String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([quoteId, itemId, supplierId])
+  @@map("stock_quote_offers")
+}
