@@ -156,6 +156,7 @@ export function Shell({ nome, nivel, children }: { nome: string; nivel: Nivel; c
               <div role="menu" className="absolute right-0 mt-1 w-52 rounded-xl border border-[#E4E4E7] bg-white p-1 shadow-lg">
                 <p className="px-3 py-2 text-xs text-[#71717A]">{nome} · {ROTULO[nivel]}</p>
                 <Link href="/modulos" role="menuitem" className="block rounded-lg px-3 py-2 text-sm hover:bg-[#F1F1F4]">Trocar módulo</Link>
+                {nivel !== "ADMIN" && <Link href="/trocar-senha" role="menuitem" className="block rounded-lg px-3 py-2 text-sm hover:bg-[#F1F1F4]">Trocar minha senha</Link>}
                 <button role="menuitem" onClick={() => signOut({ callbackUrl: "/" })} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[#F1F1F4]"><LogOut className="h-4 w-4" />Sair</button>
               </div>
             )}

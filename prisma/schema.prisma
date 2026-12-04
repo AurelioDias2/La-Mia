@@ -107,6 +107,9 @@ model User {
   // Acesso ao módulo Estoque (nulo = sem acesso). O Diretor/Admin sempre tem tudo.
   stockAccess StockAccessLevel?
 
+  // Senha temporária (criada pela Administração): enquanto for true, o Estoque só deixa trocar a senha.
+  mustChangePassword Boolean @default(false)
+
   employee Employee?
 
   @@map("users")

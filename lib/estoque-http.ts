@@ -51,8 +51,9 @@ export const zDia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.");
  */
 export function rota<S extends ZodTypeAny | null = null>(minimo: NivelEstoque, schema: S, fn: (c: Ctx<S>) => Promise<unknown>) {
   return async (req: Request, ctx: { params: Record<string, string> } = { params: {} }) => {
-    const { session, nivel, error } = await requireEstoque();
+    const { session, nivel, error, ...resto } = await requireEstoque();
     if (error || !session || !nivel) return NextResponse.json({ error: "ACESSO_NAO_AUTORIZADO" }, { status: 401 });
+    if ((resto as { trocarSenha?: boolean }).trocarSenha) return NextResponse.json({ error: "TROCAR_SENHA", message: "Troque a senha temporária para continuar." }, { status: 403 });
     if (ORDEM[nivel] < ORDEM[minimo]) {
       return NextResponse.json({ error: "SEM_PERMISSAO", message: minimo === "ADMIN" ? "Só a Administração faz isso." : minimo === "GESTOR" ? "Só o Gestor ou a Administração faz isso." : "Seu acesso não permite essa ação." }, { status: 403 });
     }

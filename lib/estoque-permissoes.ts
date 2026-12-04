@@ -19,7 +19,8 @@ export async function requireEstoque() {
   const session = await getServerSession(authOptions);
   if (!session) return { session: null, nivel: null, error: "ACESSO_NAO_AUTORIZADO" as const };
   if (session.user.role === "DIRETOR_ADMIN") return { session, nivel: "ADMIN" as NivelEstoque, error: null };
-  const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, stockAccess: true } });
+  const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, stockAccess: true, mustChangePassword: true } });
   if (!u || u.status !== "ATIVO" || !u.stockAccess) return { session: null, nivel: null, error: "ACESSO_NAO_AUTORIZADO" as const };
-  return { session, nivel: u.stockAccess as NivelEstoque, error: null };
+  // Senha temporária: o servidor só deixa trocar a senha até ela ser trocada (a tela leva a pessoa pra lá).
+  return { session, nivel: u.stockAccess as NivelEstoque, error: null, trocarSenha: u.mustChangePassword };
 }

@@ -28,7 +28,7 @@ export async function criarAcessoEstoque(tx: Tx, p: { adminId: string; nome?: st
     }
   }
   const senha = p.senha || gerarSenha();
-  const u = await tx.user.create({ data: { username, passwordHash: await hashPassword(senha), role: "FUNCIONARIO", status: "ATIVO", stockAccess: p.level } });
+  const u = await tx.user.create({ data: { username, passwordHash: await hashPassword(senha), role: "FUNCIONARIO", status: "ATIVO", stockAccess: p.level, mustChangePassword: true } });
   await logAudit(tx, { actorId: p.adminId, action: "ESTOQUE_LOGIN_CRIADO", targetType: "User", targetId: u.id, metadata: { username, level: p.level } });
   return { id: u.id, username, senha, level: p.level };
 }
@@ -41,7 +41,7 @@ export async function alterarAcessoEstoque(tx: Tx, p: { adminId: string; userId:
   // Só mexe no status de quem não tem outro módulo ativo (não derruba o acesso do Delivery sem querer).
   if (p.status && !u.deliveryAccess) data.status = p.status;
   let senha: string | undefined;
-  if (p.novaSenha) { senha = gerarSenha(); data.passwordHash = await hashPassword(senha); }
+  if (p.novaSenha) { senha = gerarSenha(); data.passwordHash = await hashPassword(senha); data.mustChangePassword = true; }
   await tx.user.update({ where: { id: u.id }, data });
   await logAudit(tx, { actorId: p.adminId, action: "ESTOQUE_LOGIN_ALTERADO", targetType: "User", targetId: u.id, metadata: { stockAccess: p.stockAccess, status: p.status, novaSenha: !!p.novaSenha } });
   return { username: u.username, senha };

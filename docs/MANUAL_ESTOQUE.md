@@ -53,6 +53,8 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 
 **Previsão de ruptura e compra (P3)** (relatório): com o consumo dos últimos 30 dias, mostra quando cada item acaba, quanto comprar para cobrir N dias (já descontando o disponível e o que está a caminho), a variação do consumo contra os 30 dias anteriores e avisos (“acaba antes do pedido chegar”, “sem pedido a caminho”, “pedido atrasado”). É uma **estimativa**: não conhece sazonalidade, encomendas nem promoções.
 
+**Logins e senha temporária**: em **Ajustes → Quem acessa o Estoque** a Administração cria o login (usuário, senha temporária e nível). A senha criada ou gerada por ali é **temporária**: no primeiro acesso a pessoa é levada a **/trocar-senha** e o Estoque fica **bloqueado no servidor** até ela trocar (mínimo 8 caracteres, diferente da atual, sem senhas óbvias como 12345678). Depois pode trocar quando quiser em *perfil → Trocar minha senha*. A senha da Direção não é trocada por essa tela. Nova senha gerada pela Administração volta a ser temporária.
+
 **Permissões**: exportar CSV/Excel/PDF só Gestor+; operador não vê custo; configurações só Administração; aprovar perdas/correções só Gestor+.
 
 ## Limitações e dependências (honesto)
@@ -65,7 +67,7 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 
 ## Plano de reversão
 
-As migrações `20261208000000_estoque_v2`, `20261208000001_estoque_inventario_cego` e `20261208000002_estoque_contagem_acuracia` e `20261208000003_estoque_transferencias_cotacoes` (só tabelas novas) são **aditivas** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
+As migrações `20261208000000_estoque_v2`, `20261208000001_estoque_inventario_cego` e `20261208000002_estoque_contagem_acuracia` `20261208000003_estoque_transferencias_cotacoes` (só tabelas novas) e `20261208000004_usuario_trocar_senha` (uma coluna) são **aditivas** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
 
 ## Regras importantes
 

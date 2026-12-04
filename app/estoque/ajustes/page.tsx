@@ -110,14 +110,16 @@ function Acessos() {
   const [lista, setLista] = useState<Acesso[]>([]);
   const [nome, setNome] = useState("");
   const [nivel, setNivel] = useState("OPERADOR");
+  const [usuario, setUsuario] = useState("");
+  const [senha, setSenha] = useState("");
   const [novo, setNovo] = useState<{ username: string; senha: string } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const carregar = useCallback(async () => { const r = await api<{ acessos: Acesso[] }>("acessos"); if (r.ok) setLista(r.data.acessos); }, []);
   useEffect(() => { void carregar(); }, [carregar]);
   async function criar() {
-    const r = await api<{ username: string; senha: string }>("acessos", { corpo: { nome: nome || null, level: nivel } });
+    const r = await api<{ username: string; senha: string }>("acessos", { corpo: { nome: nome || null, level: nivel, usuario: usuario.trim() || null, senha: senha || null } });
     if (!r.ok) { setMsg(r.message); return; }
-    setMsg(null); setNome(""); setNovo({ username: r.data.username, senha: r.data.senha }); await carregar();
+    setMsg(null); setNome(""); setUsuario(""); setSenha(""); setNovo({ username: r.data.username, senha: r.data.senha }); await carregar();
   }
   async function mudar(corpo: object) {
     const r = await api<{ username: string; senha?: string }>("acessos", { method: "PATCH", corpo });
@@ -142,6 +144,9 @@ function Acessos() {
       <div className="space-y-2 rounded-xl bg-crosta-50 p-3">
         <p className="field-label">Criar um login novo para o Estoque</p>
         <input className="field-input" placeholder="Nome da pessoa (opcional)" value={nome} onChange={(e) => setNome(e.target.value)} />
+        <input className="field-input" placeholder="Usuário para entrar (opcional — se vazio o sistema cria)" autoCapitalize="none" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
+        <input className="field-input" placeholder="Senha temporária (opcional — se vazio o sistema gera)" value={senha} onChange={(e) => setSenha(e.target.value)} />
+        <p className="text-xs text-carvao-500">A senha é temporária: no primeiro acesso a pessoa é obrigada a trocar por uma só dela.</p>
         <select className="field-input" value={nivel} onChange={(e) => setNivel(e.target.value)}>{NIVEIS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
         {msg && <p className="text-sm text-red-700">{msg}</p>}
         <button className="btn-primary" onClick={() => void criar()}>Criar login</button>
