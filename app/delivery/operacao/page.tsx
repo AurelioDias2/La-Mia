@@ -14,6 +14,7 @@ type Reenvio = {
   motivos: string[]; ajuste: string | null; evidenceId: string;
 };
 type Motoboy = {
+  ajusteAdmCents?: number; ajusteAdmMotivo?: string | null;
   motoboyId: string; nome: string; fechado: boolean; consumerQtd: number; consumerCents: number; ifoodCents: number; ifoodQtd: number; reenviosCents: number; retornosCents: number; extrasCents: number; ajudaCombustivelCents: number; totalCents: number;
   informadoCents: number | null; divergenciaCents: number | null; motivo: string | null; cartaoCents: number; dinheiroEntregueCents: number; fotoConsumer: string | null; fotoExtrato: string | null; fotoDinheiro: string | null;
 };
@@ -178,6 +179,7 @@ export default function OperacaoPage() {
                 <p className="flex justify-between"><span>Reenvios</span><span>{formatBRL(m.reenviosCents)}</span></p>
                 {(m.retornosCents > 0 || m.extrasCents > 0) && <p className="flex justify-between"><span>Retornos e taxas extras</span><span>{formatBRL(m.retornosCents + m.extrasCents)}</span></p>}
                 {m.ajudaCombustivelCents > 0 && <p className="flex justify-between"><span>Ajuda de combustível</span><span>{formatBRL(m.ajudaCombustivelCents)}</span></p>}
+                {!!m.ajusteAdmCents && <p className="flex justify-between text-xs text-vinho-500"><span>Ajuste da Administração{m.ajusteAdmMotivo ? ` (${m.ajusteAdmMotivo})` : ""}</span><span>{m.ajusteAdmCents > 0 ? "+" : "−"}{formatBRL(Math.abs(m.ajusteAdmCents))}</span></p>}
                 <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold"><span>Total calculado</span><span>{formatBRL(m.totalCents)}</span></p>
                 {m.fechado && <p className="flex justify-between"><span>Motoboy informou</span><span>{formatBRL(m.informadoCents ?? 0)}</span></p>}
               </div>

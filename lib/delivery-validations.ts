@@ -228,3 +228,15 @@ export const pendenciaSchema = z.object({
 export const pendenciaReceberSchema = z.object({ amount: z.string().min(1, "Informe quanto o motoboy entregou."), evidenceId: z.string().min(1, "Tire a foto do dinheiro.") });
 export const pendenciaResolverSchema = z.object({ note: z.string().trim().optional().nullable() });
 export const pendenciaBaixaSchema = z.object({ reason: z.string().trim().min(5, "Explique o motivo da baixa (ex.: descontado do pagamento).") });
+
+export const ajusteTotalDiaSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dia inválido."),
+  total: z.string().min(1, "Digite o novo total do dia."),
+  motivo: z.string().min(3, "Explique o motivo da mudança do valor."),
+});
+export const ajusteTotalDiaRemoverSchema = z.object({
+  motoboyId: z.string().min(1, "Escolha o motoboy."),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dia inválido."),
+  motivo: z.string().default(""),
+});

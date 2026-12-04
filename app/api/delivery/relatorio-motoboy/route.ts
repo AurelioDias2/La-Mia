@@ -23,8 +23,9 @@ export async function GET(req: Request) {
   try {
     const comPagamentos = level === "ADMIN" || level === "RESPONSAVEL";
     // "todos" = o relatório de cada motoboy, separado, de uma vez só.
-    if (motoboyId === "todos") return NextResponse.json({ todos: true, ...(await relatorioTodosMotoboys(prisma, { de, ate, comPagamentos })) });
-    return NextResponse.json(await relatorioMotoboy(prisma, { motoboyId, de, ate, comPagamentos }));
+    const podeAjustar = level === "ADMIN";
+    if (motoboyId === "todos") return NextResponse.json({ todos: true, podeAjustar, ...(await relatorioTodosMotoboys(prisma, { de, ate, comPagamentos })) });
+    return NextResponse.json({ podeAjustar, ...(await relatorioMotoboy(prisma, { motoboyId, de, ate, comPagamentos })) });
   } catch (e) {
     return tratarErroDelivery(e);
   }

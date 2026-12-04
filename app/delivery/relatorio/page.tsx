@@ -10,7 +10,7 @@ import { GraficoBarras } from "@/components/GraficoBarras";
 type Motoboy = { id: string; fullName: string; nickname: string | null; active: boolean };
 type Pedido = { id: string; hora: string; origem: "IFOOD" | "MANUAL"; numero: string | null; cliente: string | null; bairro: string | null; ifoodCents: number | null; lojaCents: number | null; provisoria: boolean; jaNoSite: boolean; status: "ATIVO" | "CANCELADO"; conferencia: string; motivos: string[]; evidenceId: string };
 type Dia = {
-  data: string; expediente: string; semFechamento: boolean; totalDiaCents: number;
+  data: string; expediente: string; semFechamento: boolean; totalDiaCents: number; totalBaseCents: number; ajusteAdm: { deltaCents: number; finalCents: number; motivo: string; em: string } | null;
   rotas: { id: string; numero: number; saiu: string; voltou: string | null; pedidos: Pedido[] }[]; soltos: Pedido[];
   reentregas: { id: string; numero: string | null; cliente: string | null; papel: string; taxaCents: number; evidenceId: string }[];
   retornos: { id: string; numero: string | null; motivo: string; valorCents: number; evidenceId: string }[];
@@ -20,7 +20,7 @@ type Dia = {
 };
 type Rel = {
   motoboy: { id: string; nome: string }; de: string; ate: string; dias: Dia[];
-  totais: { divergenciaCents: number; diasComDivergencia: number; entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; diasTrabalhados: number; cartaoCents: number; totalCents: number };
+  totais: { divergenciaCents: number; diasComDivergencia: number; entregas: number; ifoodCents: number; manualCents: number; siteQtd: number; siteCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; diasTrabalhados: number; cartaoCents: number; ajusteAdmCents: number; totalCents: number };
   ocorrencias: Ocorrencia[]; entregasNoPeriodo: number;
   pagamentos: { id: string; tipo: string; forma: string; valorCents: number; de: string; ate: string; status: string; evidenceId: string }[] | null; pagoCents: number | null;
 };
@@ -56,6 +56,70 @@ function linha(p: Pedido) {
   );
 }
 
+/** Só a Administração: muda o TOTAL do motoboy naquele dia (fica registrado quem mudou, quando e por quê). */
+function AjusteDoDia({ dia, motoboyId, onMudou }: { dia: Dia; motoboyId: string; onMudou: () => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [total, setTotal] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function salvar() {
+    setSalvando(true); setMsg(null);
+    const res = await fetch("/api/delivery/ajuste-total", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motoboyId, data: dia.data, total, motivo }) });
+    setSalvando(false);
+    const d = await res.json().catch(() => null);
+    if (!res.ok) { setMsg(d?.message ?? "Não foi possível salvar."); return; }
+    setAberto(false); setTotal(""); setMotivo(""); onMudou();
+  }
+  async function voltar() {
+    if (!window.confirm("Voltar o total desse dia para o valor que o sistema calculou?")) return;
+    setSalvando(true); setMsg(null);
+    const res = await fetch("/api/delivery/ajuste-total", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motoboyId, data: dia.data, motivo: "Voltou ao valor calculado" }) });
+    setSalvando(false);
+    const d = await res.json().catch(() => null);
+    if (!res.ok) { setMsg(d?.message ?? "Não foi possível voltar."); return; }
+    onMudou();
+  }
+
+  return (
+    <div className="border-t border-carvao-100 pt-2 text-sm">
+      {dia.ajusteAdm && (
+        <div className="mb-2 rounded-card bg-crosta-50 p-2 text-xs">
+          <p className="font-semibold text-vinho-500">Valor ajustado pela Administração</p>
+          <p className="flex justify-between"><span>O sistema calculou</span><span>{formatBRL(dia.totalBaseCents)}</span></p>
+          <p className="flex justify-between"><span>Ajuste</span><span>{dia.ajusteAdm.deltaCents > 0 ? "+" : "−"}{formatBRL(Math.abs(dia.ajusteAdm.deltaCents))}</span></p>
+          <p className="flex justify-between font-semibold"><span>Total do dia</span><span>{formatBRL(dia.totalDiaCents)}</span></p>
+          <p className="text-carvao-500">Motivo: {dia.ajusteAdm.motivo}</p>
+        </div>
+      )}
+      {!aberto ? (
+        <div className="flex flex-wrap gap-3 text-xs font-semibold">
+          <button type="button" onClick={() => { setAberto(true); setTotal((dia.totalDiaCents / 100).toFixed(2).replace(".", ",")); }} className="text-vinho-500 hover:underline">Mudar o total do dia</button>
+          {dia.ajusteAdm && <button type="button" onClick={voltar} disabled={salvando} className="text-carvao-700 hover:underline">Voltar ao valor calculado</button>}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-carvao-500">Digite o total que esse motoboy deve receber neste dia. O que o sistema calculou continua guardado e aparece no relatório.</p>
+          <div>
+            <label className="field-label">Novo total do dia (R$)</label>
+            <input className="field-input" inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label">Motivo (obrigatório)</label>
+            <input className="field-input" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex.: combinado com o motoboy" />
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={salvar} disabled={salvando || !total.trim() || motivo.trim().length < 3} className="btn-primary flex-1 text-sm">{salvando ? "Salvando…" : "Salvar total"}</button>
+            <button type="button" onClick={() => { setAberto(false); setMsg(null); }} className="btn-secondary text-sm">Cancelar</button>
+          </div>
+        </div>
+      )}
+      {msg && <p className="mt-1 text-xs text-vinho-500">{msg}</p>}
+    </div>
+  );
+}
+
 export default function RelatorioMotoboyPage() {
   const [motoboys, setMotoboys] = useState<Motoboy[]>([]);
   const [motoboyId, setMotoboyId] = useState("");
@@ -63,6 +127,7 @@ export default function RelatorioMotoboyPage() {
   const [ate, setAte] = useState(hojeISO());
   const [rel, setRel] = useState<Rel | null>(null);
   const [todos, setTodos] = useState<Todos | null>(null);
+  const [podeAjustar, setPodeAjustar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
@@ -86,6 +151,7 @@ export default function RelatorioMotoboyPage() {
     setCarregando(false);
     const d = await res.json();
     if (!res.ok) { setRel(null); setTodos(null); setErro(d?.message ?? "Não foi possível carregar."); return; }
+    setPodeAjustar(!!d.podeAjustar);
     if (d.todos) { setRel(null); setTodos(d); } else { setTodos(null); setRel(d); }
   }
 
@@ -115,7 +181,7 @@ export default function RelatorioMotoboyPage() {
         {erro && <p className="text-sm text-vinho-500">{erro}</p>}
       </div>
 
-      {rel && <DetalheMotoboy rel={rel} exportar />}
+      {rel && <DetalheMotoboy rel={rel} exportar podeAjustar={podeAjustar} onMudou={() => carregar()} />}
 
       {todos && (
         <>
@@ -142,7 +208,7 @@ export default function RelatorioMotoboyPage() {
                   <summary className="flex cursor-pointer items-center justify-between gap-2 p-3 font-display text-lg font-semibold text-vinho-500">
                     <span>{r.motoboy.nome}</span><span className="text-carvao-900">{formatBRL(r.totais.totalCents)}</span>
                   </summary>
-                  <div className="space-y-4 p-3 pt-0"><DetalheMotoboy rel={r} /></div>
+                  <div className="space-y-4 p-3 pt-0"><DetalheMotoboy rel={r} podeAjustar={podeAjustar} onMudou={() => carregar()} /></div>
                 </details>
               ))}
             </>
@@ -154,7 +220,7 @@ export default function RelatorioMotoboyPage() {
 }
 
 /** Relatório completo de UM motoboy (usado sozinho e dentro de “Todos os motoboys”). */
-function DetalheMotoboy({ rel, exportar = false }: { rel: Rel; exportar?: boolean }) {
+function DetalheMotoboy({ rel, exportar = false, podeAjustar = false, onMudou = () => {} }: { rel: Rel; exportar?: boolean; podeAjustar?: boolean; onMudou?: () => void }) {
   return (
     <>
           <div className="card space-y-1 text-sm">
@@ -166,6 +232,7 @@ function DetalheMotoboy({ rel, exportar = false }: { rel: Rel; exportar?: boolea
             <p className="flex justify-between"><span>Reentregas + retornos</span><span>{formatBRL(rel.totais.reentregaCents + rel.totais.retornoCents)}</span></p>
             <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(rel.totais.extrasCents)}</span></p>
             <p className="flex justify-between"><span>Ajuda de combustível ({rel.totais.diasTrabalhados} dia{rel.totais.diasTrabalhados === 1 ? "" : "s"} x R$ 20,00)</span><span>{formatBRL(rel.totais.ajudaCombustivelCents)}</span></p>
+            {rel.totais.ajusteAdmCents !== 0 && <p className="flex justify-between text-vinho-500"><span>Ajuste da Administração nos totais dos dias</span><span>{rel.totais.ajusteAdmCents > 0 ? "+" : "−"}{formatBRL(Math.abs(rel.totais.ajusteAdmCents))}</span></p>}
             <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold text-vinho-500"><span>Total que o motoboy fez</span><span>{formatBRL(rel.totais.totalCents)}</span></p>
             {rel.totais.diasComDivergencia > 0 && (
               <p className="rounded-card bg-crosta-50 p-2 text-xs font-semibold text-vinho-500">
@@ -190,6 +257,7 @@ function DetalheMotoboy({ rel, exportar = false }: { rel: Rel; exportar?: boolea
                 <p className="font-display text-lg font-semibold text-vinho-500">{br(d.data)}</p>
                 <p className="font-semibold text-carvao-900">{formatBRL(d.totalDiaCents)}</p>
               </div>
+              {d.ajusteAdm && <p className="text-xs font-semibold text-vinho-500">✎ Total ajustado pela Administração (o sistema calculou {formatBRL(d.totalBaseCents)})</p>}
               {d.semFechamento && <p className="text-xs text-crosta-600">Esse dia ainda não tem o fechamento do motoboy (site próprio e extrato da maquininha não entraram na conta).</p>}
               {d.rotas.map((r) => (
                 <div key={r.id} className="rounded-card bg-crosta-50 p-2">
@@ -212,7 +280,7 @@ function DetalheMotoboy({ rel, exportar = false }: { rel: Rel; exportar?: boolea
                   <p className="flex justify-between"><span>Site próprio ({d.fechamento.siteCount})</span><span>{formatBRL(d.fechamento.siteCents)}</span></p>
                   {d.fechamento.cartaoCents > 0 && <p className="flex justify-between text-xs text-carvao-500"><span>Extrato da maquininha</span><span>{formatBRL(d.fechamento.cartaoCents)}</span></p>}
                   {d.calculo.ajudaCombustivelCents > 0 && <p className="flex justify-between text-xs text-carvao-500"><span>Ajuda de combustível</span><span>{formatBRL(d.calculo.ajudaCombustivelCents)}</span></p>}
-                  <p className="flex justify-between"><span>O sistema calculou</span><span>{formatBRL(d.totalDiaCents)}</span></p>
+                  <p className="flex justify-between"><span>{d.ajusteAdm ? "Total do dia (com o ajuste)" : "O sistema calculou"}</span><span>{formatBRL(d.totalDiaCents)}</span></p>
                   <p className="flex justify-between"><span>Motoboy informou</span><span>{formatBRL(d.fechamento.informadoCents)}</span></p>
                   {d.fechamento.divergenciaCents !== 0 && (
                     <p className="text-xs font-semibold text-vinho-500">⚠ Divergência no valor informado: {formatBRL(Math.abs(d.fechamento.divergenciaCents))} {d.fechamento.divergenciaCents > 0 ? "a mais" : "a menos"} do que o sistema calculou{d.fechamento.motivo ? ` — ${d.fechamento.motivo}` : ""}</p>
@@ -223,6 +291,8 @@ function DetalheMotoboy({ rel, exportar = false }: { rel: Rel; exportar?: boolea
                   </div>
                 </div>
               )}
+              {podeAjustar && <AjusteDoDia dia={d} motoboyId={rel.motoboy.id} onMudou={onMudou} />}
+              {!podeAjustar && d.ajusteAdm && <p className="border-t border-carvao-100 pt-2 text-xs text-carvao-500">Valor ajustado pela Administração: {formatBRL(d.totalDiaCents)} (o sistema calculou {formatBRL(d.totalBaseCents)}). Motivo: {d.ajusteAdm.motivo}</p>}
             </div>
           ))}
           <div className="card space-y-2">

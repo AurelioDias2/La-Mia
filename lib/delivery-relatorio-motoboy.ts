@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { calcularMotoboyDoExpediente, totalCalculado } from "@/lib/delivery-fechamento";
 import { analisarErros } from "@/lib/delivery-analises";
+import { ajustesDoExpediente } from "@/lib/delivery-ajuste-total";
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -23,7 +24,7 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
 
   const shifts = await tx.deliveryShift.findMany({ where: { businessDate: { gte: p.de, lte: p.ate } }, orderBy: { businessDate: "asc" }, select: { id: true, businessDate: true, status: true } });
   const dias = [];
-  const tot = { divergenciaCents: 0, diasComDivergencia: 0, entregas: 0, ifoodCents: 0, manualCents: 0, siteQtd: 0, siteCents: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, ajudaCombustivelCents: 0, diasTrabalhados: 0, cartaoCents: 0, totalCents: 0 };
+  const tot = { divergenciaCents: 0, diasComDivergencia: 0, entregas: 0, ifoodCents: 0, manualCents: 0, siteQtd: 0, siteCents: 0, reentregaCents: 0, retornoCents: 0, extrasCents: 0, ajudaCombustivelCents: 0, ajusteAdmCents: 0, diasTrabalhados: 0, cartaoCents: 0, totalCents: 0 };
 
   for (const sh of shifts) {
     const [rotas, pedidos, incidentes, retornos, extras, fechamento, calc] = await Promise.all([
@@ -35,7 +36,8 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
       tx.motoboyClosing.findFirst({ where: { shiftId: sh.id, motoboyId: p.motoboyId, status: "ATIVO" } }),
       calcularMotoboyDoExpediente(tx, sh.id, p.motoboyId),
     ]);
-    const temAtividade = rotas.length + pedidos.length + incidentes.length + retornos.length + extras.length > 0 || !!fechamento;
+    const ajusteAdm = (await ajustesDoExpediente(tx, sh.id)).get(p.motoboyId) ?? null;
+    const temAtividade = rotas.length + pedidos.length + incidentes.length + retornos.length + extras.length > 0 || !!fechamento || !!ajusteAdm;
     if (!temAtividade) continue;
 
     const linha = (o: (typeof pedidos)[number]): PedidoLinha => ({
@@ -49,7 +51,9 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
     const site = fechamento?.siteFeesCents ?? 0;
     // Dia fechado usa a ajuda de combustível congelada no fechamento; dia em aberto usa a da atividade lançada.
     const ajuda = fechamento ? fechamento.fuelAidCents : calc.ajudaCombustivelCents;
-    const totalDia = totalCalculado(calc, site, ajuda);
+    const totalBaseDia = totalCalculado(calc, site, ajuda);
+    const deltaAdm = ajusteAdm?.deltaCents ?? 0;
+    const totalDia = totalBaseDia + deltaAdm;
     const ativos = pedidos.filter((o) => o.status === "ATIVO" && !o.alreadyInOwnSite);
     tot.entregas += ativos.length;
     tot.ifoodCents += calc.ifoodFeesCents;
@@ -62,7 +66,10 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
     tot.ajudaCombustivelCents += ajuda;
     if (ajuda > 0) tot.diasTrabalhados++;
     tot.cartaoCents += fechamento?.cardTotalCents ?? 0;
-    if (fechamento && fechamento.divergenceCents !== 0) { tot.divergenciaCents += fechamento.divergenceCents; tot.diasComDivergencia++; }
+    tot.ajusteAdmCents += deltaAdm;
+    // A divergência do que o motoboy informou considera o ajuste da Administração (total maior = divergência menor).
+    const divergenciaDia = fechamento ? fechamento.divergenceCents - deltaAdm : 0;
+    if (fechamento && divergenciaDia !== 0) { tot.divergenciaCents += divergenciaDia; tot.diasComDivergencia++; }
     tot.totalCents += totalDia;
 
     dias.push({
@@ -75,11 +82,13 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
       extras: extras.map((e) => ({ id: e.id, hora: e.createdAt, pedido: e.orderRef, motivo: e.description, valorCents: e.registeredCents, evidenceId: e.evidenceId })),
       fechamento: fechamento && {
         siteCount: fechamento.siteCount, siteCents: fechamento.siteFeesCents, cartaoCents: fechamento.cardTotalCents, informadoCents: fechamento.reportedCents,
-        divergenciaCents: fechamento.divergenceCents, motivo: fechamento.divergenceReason, dinheiroEntregueCents: fechamento.cashHandedCents,
+        divergenciaCents: divergenciaDia, motivo: fechamento.divergenceReason, dinheiroEntregueCents: fechamento.cashHandedCents,
         siteEvidenceId: fechamento.siteReportEvidenceId, cartaoEvidenceId: fechamento.cardReportEvidenceId,
       },
       calculo: { ifoodCents: calc.ifoodFeesCents, manualCents: calc.manualFeesCents, reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents, ajudaCombustivelCents: ajuda },
       semFechamento: !fechamento,
+      totalBaseCents: totalBaseDia,
+      ajusteAdm: ajusteAdm && { deltaCents: ajusteAdm.deltaCents, finalCents: ajusteAdm.finalCents, motivo: ajusteAdm.reason, em: ajusteAdm.updatedAt },
       totalDiaCents: totalDia,
     });
   }
@@ -119,7 +128,7 @@ export async function relatorioTodosMotoboys(tx: Tx, p: { de: Date; ate: Date; c
       entregas: soma((r) => r.totais.entregas), ifoodCents: soma((r) => r.totais.ifoodCents), manualCents: soma((r) => r.totais.manualCents),
       siteQtd: soma((r) => r.totais.siteQtd), siteCents: soma((r) => r.totais.siteCents),
       reentregaCents: soma((r) => r.totais.reentregaCents), retornoCents: soma((r) => r.totais.retornoCents), extrasCents: soma((r) => r.totais.extrasCents),
-      ajudaCombustivelCents: soma((r) => r.totais.ajudaCombustivelCents), cartaoCents: soma((r) => r.totais.cartaoCents), totalCents: soma((r) => r.totais.totalCents),
+      ajudaCombustivelCents: soma((r) => r.totais.ajudaCombustivelCents), ajusteAdmCents: soma((r) => r.totais.ajusteAdmCents), cartaoCents: soma((r) => r.totais.cartaoCents), totalCents: soma((r) => r.totais.totalCents),
       pagoCents: p.comPagamentos ? soma((r) => r.pagoCents ?? 0) : null,
     },
   };

@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { calcularMotoboyDoExpediente, totalCalculado, valoresParaAnalisar } from "@/lib/delivery-fechamento";
+import { ajustesDoExpediente } from "@/lib/delivery-ajuste-total";
 import { saldoDoCaixa, fechamentoAtivo } from "@/lib/delivery-caixa";
 import { checklistDoDia } from "@/lib/delivery-checklist";
 import { rotuloMotivo } from "@/lib/comanda-campos";
@@ -57,6 +58,7 @@ export async function operacaoDeHoje(tx: Tx, hoje: Date = dataDoExpediente()) {
   const cashMovs = await tx.cashMovement.findMany({ where: { id: { in: closings.map((c) => c.cashMovementId).filter((x): x is string => !!x) } }, select: { id: true, evidenceId: true } });
   const evDinheiro = new Map(cashMovs.map((m) => [m.id, m.evidenceId]));
   const motoboys = [];
+  const ajustesAdm = await ajustesDoExpediente(tx, shift.id);
   for (const sm of shift.motoboys) {
     const c = porMotoboy.get(sm.motoboyId) ?? null;
     const calc = await calcularMotoboyDoExpediente(tx, shift.id, sm.motoboyId);
@@ -64,8 +66,9 @@ export async function operacaoDeHoje(tx: Tx, hoje: Date = dataDoExpediente()) {
     motoboys.push({
       motoboyId: sm.motoboyId, nome: nome.get(sm.motoboyId)!, fechado: !!c,
       consumerQtd: c?.siteCount ?? 0, consumerCents: site, ifoodCents: calc.ifoodFeesCents + calc.manualFeesCents, ifoodQtd: calc.ifoodCount + calc.manualCount,
-      reenviosCents: calc.reentregaCents, retornosCents: calc.retornoCents, extrasCents: calc.extrasCents, ajudaCombustivelCents: c ? c.fuelAidCents : calc.ajudaCombustivelCents, totalCents: totalCalculado(calc, site, c ? c.fuelAidCents : calc.ajudaCombustivelCents),
-      informadoCents: c?.reportedCents ?? null, divergenciaCents: c?.divergenceCents ?? null, motivo: c?.divergenceReason ?? null,
+      reenviosCents: calc.reentregaCents, retornosCents: calc.retornoCents, extrasCents: calc.extrasCents, ajudaCombustivelCents: c ? c.fuelAidCents : calc.ajudaCombustivelCents, totalBaseCents: totalCalculado(calc, site, c ? c.fuelAidCents : calc.ajudaCombustivelCents), ajusteAdmCents: ajustesAdm.get(sm.motoboyId)?.deltaCents ?? 0, ajusteAdmMotivo: ajustesAdm.get(sm.motoboyId)?.reason ?? null,
+      totalCents: totalCalculado(calc, site, c ? c.fuelAidCents : calc.ajudaCombustivelCents) + (ajustesAdm.get(sm.motoboyId)?.deltaCents ?? 0),
+      informadoCents: c?.reportedCents ?? null, divergenciaCents: c ? c.divergenceCents - (ajustesAdm.get(sm.motoboyId)?.deltaCents ?? 0) : null, motivo: c?.divergenceReason ?? null,
       cartaoCents: c?.cardTotalCents ?? 0, dinheiroEntregueCents: c?.cashHandedCents ?? 0,
       fotoConsumer: c?.siteReportEvidenceId ?? null, fotoExtrato: c?.cardReportEvidenceId ?? null, fotoDinheiro: c?.cashMovementId ? evDinheiro.get(c.cashMovementId) ?? null : null,
     });

@@ -10,7 +10,7 @@ import { GraficoBarras } from "@/components/GraficoBarras";
 
 type Linha = {
   motoboyId: string; nome: string; dias: number; ifood: number; manuais: number; sitePropriaCents: number; sitePropriaQtd: number; cartaoCents: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number;
-  reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; totalCents: number; diferencaIfoodCents: number;
+  reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; ajusteAdmCents?: number; totalCents: number; diferencaIfoodCents: number;
 };
 type Manual = {
   id: string; data: string; motoboyNome: string; origem: "IFOOD" | "MANUAL"; numero: string | null; bairro: string | null; valorCents: number | null; ifoodCents: number | null;
@@ -30,7 +30,7 @@ type Dados = {
   erros: Erros;
   porDia: { data: string; totalCents: number }[];
   de: string; ate: string; expedientes: number; motoboys: Linha[]; taxasManuais: Manual[];
-  totais: { sitePropriaCents: number; cartaoCents: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; totalCents: number; diferencaIfoodCents: number };
+  totais: { sitePropriaCents: number; cartaoCents: number; taxasInternasCents: number; taxasManuaisCents: number; taxasManuaisQtd: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; ajusteAdmCents?: number; totalCents: number; diferencaIfoodCents: number };
 };
 
 const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -128,6 +128,7 @@ export default function AnalisesPage() {
               <p className="flex justify-between"><span>Retornos</span><span>{formatBRL(dados.totais.retornoCents)}</span></p>
               <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(dados.totais.extrasCents)}</span></p>
               <p className="flex justify-between"><span>Ajuda de combustível (dias fechados)</span><span>{formatBRL(dados.totais.ajudaCombustivelCents)}</span></p>
+              {!!dados.totais.ajusteAdmCents && <p className="flex justify-between text-vinho-500"><span>Ajustes da Administração nos totais</span><span>{formatBRL(dados.totais.ajusteAdmCents)}</span></p>}
               <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold text-vinho-500"><span>Total pros motoboys (site + iFood + ocorrências)</span><span>{formatBRL(dados.totais.totalCents)}</span></p>
               <p className="flex justify-between text-xs text-carvao-500"><span>Passado no cartão (extratos das maquininhas)</span><span>{formatBRL(dados.totais.cartaoCents)}</span></p>
             </div>
@@ -163,6 +164,7 @@ export default function AnalisesPage() {
                   <p className="flex justify-between"><span>Reentregas + retornos</span><span>{formatBRL(m.reentregaCents + m.retornoCents)}</span></p>
                   <p className="flex justify-between"><span>Taxas extras</span><span>{formatBRL(m.extrasCents)}</span></p>
                   <p className="flex justify-between"><span>Ajuda de combustível</span><span>{formatBRL(m.ajudaCombustivelCents)}</span></p>
+                  {!!m.ajusteAdmCents && <p className="flex justify-between text-vinho-500"><span>Ajuste da Administração</span><span>{formatBRL(m.ajusteAdmCents)}</span></p>}
                 </div>
               </div>
             ))}

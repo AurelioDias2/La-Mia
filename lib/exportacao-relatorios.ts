@@ -120,6 +120,7 @@ export function docRelatorioMotoboy(r: Rel): Documento {
       { rotulo: "Reentregas + retornos", valor: { c: t.reentregaCents + t.retornoCents } },
       { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
       { rotulo: `Ajuda de combustível (${t.diasTrabalhados} dia(s) trabalhado(s) x R$ 20,00)`, valor: { c: t.ajudaCombustivelCents } },
+      ...(t.ajusteAdmCents !== 0 ? [{ rotulo: "Ajuste da Administração no total do dia", valor: { c: t.ajusteAdmCents } }] : []),
       { rotulo: "TOTAL que o motoboy fez", valor: { c: t.totalCents }, destaque: true },
       { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
     ],
@@ -173,6 +174,14 @@ export function docRelatorioMotoboy(r: Rel): Documento {
   if (errados.length > 0 && r.ocorrencias.length === 0) secoes.push({ tipo: "fotos", titulo: "Fotos dos retornos", itens: errados });
   secoes.push(...secoesOcorrencias(r.ocorrencias, { entregas: r.entregasNoPeriodo, quem: r.motoboy.nome }));
 
+  const ajustados = r.dias.filter((d) => d.ajusteAdm);
+  if (ajustados.length > 0) {
+    secoes.push({
+      tipo: "tabela", titulo: "Dias com valor ajustado pela Administração",
+      colunas: [{ titulo: "Dia", peso: 1 }, { titulo: "Sistema calculou", peso: 1.3, dinheiro: true }, { titulo: "Ajuste", peso: 1.1, dinheiro: true }, { titulo: "Total do dia", peso: 1.2, dinheiro: true }, { titulo: "Motivo", peso: 3 }],
+      linhas: ajustados.map((d) => [br(d.data), { c: d.totalBaseCents }, { c: d.ajusteAdm!.deltaCents }, { c: d.totalDiaCents }, d.ajusteAdm!.motivo]),
+    });
+  }
   const semFech = r.dias.filter((d) => d.semFechamento).map((d) => br(d.data));
   if (semFech.length > 0) secoes.push({ tipo: "texto", titulo: "Atenção", paragrafos: [`Dias sem o fechamento do motoboy (site próprio e extrato ainda não entraram na conta): ${semFech.join(", ")}.`] });
 
@@ -227,6 +236,7 @@ export function docAnalisePeriodo(a: Analise, e: Erros, reclamacoes: (Reclamacao
         { rotulo: "Retornos", valor: { c: t.retornoCents } },
         { rotulo: "Taxas extras", valor: { c: t.extrasCents } },
         { rotulo: "Ajuda de combustível (dias trabalhados)", valor: { c: t.ajudaCombustivelCents } },
+        ...(t.ajusteAdmCents !== 0 ? [{ rotulo: "Ajustes da Administração nos totais dos dias", valor: { c: t.ajusteAdmCents } }] : []),
         { rotulo: "TOTAL pros motoboys", valor: { c: t.totalCents }, destaque: true },
         { rotulo: "Passado no cartão (extratos)", valor: { c: t.cartaoCents } },
         { rotulo: `Taxas digitadas na mão (${t.taxasManuaisQtd})`, valor: { c: t.taxasManuaisCents } },

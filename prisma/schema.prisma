@@ -410,6 +410,7 @@ model Motoboy {
   extraFees   ExtraFee[]
 
   closings   MotoboyClosing[]
+  diaAjustes MotoboyDayAdjustment[]
   payments   MotoboyPayment[]
   pendencies MotoboyPendency[]
 
@@ -520,6 +521,7 @@ model DeliveryShift {
   extraFees   ExtraFee[]
 
   motoboyClosings MotoboyClosing[]
+  diaAjustes      MotoboyDayAdjustment[]
   complaints      Complaint[]
   pendencies      MotoboyPendency[]
 
@@ -1974,4 +1976,24 @@ model StockQuoteOffer {
 
   @@unique([quoteId, itemId, supplierId])
   @@map("stock_quote_offers")
+}
+
+// Ajuste do total de um motoboy num dia, feito só pela Administração. Guarda a DIFERENÇA em relação ao que o sistema calculou
+// (pode ser negativa); o relatório, as análises e os pagamentos somam essa diferença. Nada do cálculo original é apagado.
+model MotoboyDayAdjustment {
+  id         String        @id @default(cuid())
+  shiftId    String
+  shift      DeliveryShift @relation(fields: [shiftId], references: [id])
+  motoboyId  String
+  motoboy    Motoboy       @relation(fields: [motoboyId], references: [id])
+  deltaCents Int
+  finalCents Int
+  baseCents  Int
+  reason     String
+  createdById String
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([shiftId, motoboyId])
+  @@map("motoboy_day_adjustments")
 }
