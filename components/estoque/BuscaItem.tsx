@@ -10,7 +10,7 @@ export type ItemBusca = { id: string; internalCode: string; name: string; unit: 
  * Caixa de busca (nome, apelido, código interno ou de barras — sem acento) + botão Escanear.
  * Leitor USB: digita o código e dá Enter. Código que não existe → `onCodigoNovo` (a tela abre o cadastro).
  */
-export function BuscaItem({ onEscolher, onCodigoNovo, placeholder = "Buscar item ou ler código", autoFoco = false, tipos }: { onEscolher: (i: ItemBusca) => void; onCodigoNovo?: (codigo: string) => void; placeholder?: string; autoFoco?: boolean; tipos?: string[] }) {
+export function BuscaItem({ onEscolher, onCodigoNovo, placeholder = "Buscar item ou ler código", autoFoco = false, tipos, compacta = false }: { compacta?: boolean; onEscolher: (i: ItemBusca) => void; onCodigoNovo?: (codigo: string) => void; placeholder?: string; autoFoco?: boolean; tipos?: string[] }) {
   const [q, setQ] = useState("");
   const [lista, setLista] = useState<ItemBusca[]>([]);
   const [scan, setScan] = useState(false);
@@ -40,10 +40,10 @@ export function BuscaItem({ onEscolher, onCodigoNovo, placeholder = "Buscar item
   }, [onEscolher, onCodigoNovo]);
 
   return (
-    <div className="space-y-2">
+    <div className={compacta ? "relative" : "space-y-2"}>
       <div className="flex gap-2">
         <input
-          ref={ref} value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} className="field-input flex-1 text-base" autoComplete="off" enterKeyHint="search"
+          ref={ref} value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} className={`field-input flex-1 ${compacta ? "py-2 text-sm" : "text-base"}`} autoComplete="off" enterKeyHint="search"
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
             e.preventDefault();
@@ -54,11 +54,11 @@ export function BuscaItem({ onEscolher, onCodigoNovo, placeholder = "Buscar item
             else if (lista.length === 1) { onEscolher(lista[0]); setQ(""); setLista([]); }
           }}
         />
-        <button type="button" onClick={() => setScan(true)} className="btn-primary whitespace-nowrap px-4">📷 Escanear</button>
+        <button type="button" onClick={() => setScan(true)} className={`btn-primary whitespace-nowrap ${compacta ? "px-3 py-2" : "px-4"}`} aria-label="Escanear código">📷{compacta ? "" : " Escanear"}</button>
       </div>
-      {aviso && <p className="text-sm text-vinho-700">{aviso}</p>}
+      {aviso && <p className={`text-sm text-vinho-700 ${compacta ? "absolute left-0 top-full mt-1 rounded bg-white p-2 shadow" : ""}`}>{aviso}</p>}
       {lista.length > 0 && (
-        <ul className="divide-y divide-carvao-100 overflow-hidden rounded-xl border border-carvao-100 bg-white">
+        <ul className={`divide-y divide-carvao-100 overflow-hidden rounded-xl border border-carvao-100 bg-white ${compacta ? "absolute left-0 right-0 top-full z-50 mt-1 max-h-96 overflow-y-auto shadow-lg" : ""}`}>
           {lista.map((i) => (
             <li key={i.id}>
               <button type="button" onClick={() => { onEscolher(i); setQ(""); setLista([]); }} className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left hover:bg-crosta-100">
@@ -73,7 +73,7 @@ export function BuscaItem({ onEscolher, onCodigoNovo, placeholder = "Buscar item
         </ul>
       )}
       {q.trim() && lista.length === 0 && onCodigoNovo && (
-        <button type="button" onClick={() => onCodigoNovo(q.trim())} className="btn-secondary w-full text-sm">Nada encontrado — cadastrar “{q.trim()}” como item novo</button>
+        <button type="button" onClick={() => onCodigoNovo(q.trim())} className={`btn-secondary w-full text-sm ${compacta ? "absolute left-0 right-0 top-full z-50 mt-1" : ""}`}>Nada encontrado — cadastrar “{q.trim()}” como item novo</button>
       )}
       {scan && <Escaner onCodigo={aoCodigo} onFechar={() => setScan(false)} />}
     </div>

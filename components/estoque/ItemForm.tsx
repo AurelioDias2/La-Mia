@@ -9,6 +9,7 @@ import { useNivel } from "@/components/estoque/NivelContext";
 export type ItemInicial = {
   id?: string; name: string; type: string; unit: string; category: string; aliases: string; codigos: string[]; cost: string; min: string; target: string; safety: string;
   controlled: boolean; trackLots: boolean; active: boolean; supplierId: string; packagings: { name: string; quantity: string }[];
+  subcategory?: string; brand?: string; description?: string; notes?: string; storageCondition?: string; shelfLife?: string; max?: string; critical?: string; leadTime?: string;
 };
 /** Texto da busca que parece nome (tem letras) vira o NOME do item; só número/código de barras vira código. */
 export const itemVazio = (codigo?: string): ItemInicial => {
@@ -29,24 +30,30 @@ export function ItemForm({ inicial, fornecedores, unidadeTravada = false, onSalv
   const [msg, setMsg] = useState<string | null>(null);
   const [existente, setExistente] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [parecido, setParecido] = useState(false);
   const up = (p: Partial<ItemInicial>) => setF((x) => ({ ...x, ...p }));
 
-  async function salvar() {
-    setMsg(null); setExistente(null); setSalvando(true);
+  async function salvar(permitirNomeIgual = false) {
+    setMsg(null); setExistente(null); setParecido(false); setSalvando(true);
     const base = {
       name: f.name, type: f.type, unit: f.unit, category: f.category || null,
       aliases: f.aliases.split(",").map((a) => a.trim()).filter(Boolean),
       packagings: f.packagings.filter((p) => p.name.trim() && p.quantity.trim()),
-      ...(gestor ? { costCents: f.cost || null, minQty: f.min || null, targetQty: f.target || null, safetyQty: f.safety || null, trackLots: f.trackLots, controlled: f.controlled, supplierId: f.supplierId || null } : {}),
+      subcategory: f.subcategory || null, brand: f.brand || null, description: f.description || null, notes: f.notes || null, storageCondition: f.storageCondition || null,
+      ...(gestor ? {
+        costCents: f.cost || null, minQty: f.min || null, targetQty: f.target || null, safetyQty: f.safety || null, trackLots: f.trackLots, controlled: f.controlled, supplierId: f.supplierId || null,
+        maxQty: f.max || null, criticalQty: f.critical || null, leadTimeDays: f.leadTime ? Number(f.leadTime) : null, shelfLifeAfterOpeningDays: f.shelfLife ? Number(f.shelfLife) : null,
+      } : {}),
     };
     const r = editando
       ? await api(`itens/${f.id}`, { method: "PATCH", corpo: { ...base, unit: unidadeTravada ? undefined : f.unit, active: f.active } })
-      : await api<{ id: string }>("itens", { corpo: { ...base, codigos: f.codigos.map((c) => ({ code: c })), saldoInicial: sIni.qtd.trim() ? { quantity: sIni.qtd, lotCode: sIni.lote || null, expiresAt: sIni.validade || null } : null } });
+      : await api<{ id: string }>("itens", { corpo: { ...base, codigos: f.codigos.map((c) => ({ code: c })), permitirNomeIgual, saldoInicial: sIni.qtd.trim() ? { quantity: sIni.qtd, lotCode: sIni.lote || null, expiresAt: sIni.validade || null } : null } });
     if (!r.ok) {
       setSalvando(false);
       setMsg(r.message);
-      const d = r.data as { itemId?: string } | null;
+      const d = r.data as { itemId?: string; error?: string } | null;
       if (d?.itemId) setExistente(d.itemId);
+      if (d?.error === "ITEM_PARECIDO") setParecido(true);
       return;
     }
     const id = editando ? f.id! : (r.data as { id: string }).id;
@@ -102,6 +109,13 @@ export function ItemForm({ inicial, fornecedores, unidadeTravada = false, onSalv
         <div className="mt-3 space-y-4">
           {campoCodigos}
           <label className="block"><span className="field-label">Categoria (opcional)</span><input className="field-input" value={f.category} onChange={(e) => up({ category: e.target.value })} placeholder="Ex.: Secos, Laticínios, Embalagens" /></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block"><span className="field-label">Subcategoria</span><input className="field-input" value={f.subcategory ?? ""} onChange={(e) => up({ subcategory: e.target.value })} /></label>
+            <label className="block"><span className="field-label">Marca</span><input className="field-input" value={f.brand ?? ""} onChange={(e) => up({ brand: e.target.value })} /></label>
+          </div>
+          <label className="block"><span className="field-label">Descrição</span><input className="field-input" value={f.description ?? ""} onChange={(e) => up({ description: e.target.value })} /></label>
+          <label className="block"><span className="field-label">Condição de armazenamento</span><input className="field-input" value={f.storageCondition ?? ""} onChange={(e) => up({ storageCondition: e.target.value })} placeholder="Ex.: refrigerado de 2 a 8 °C; lugar seco" /></label>
+          <label className="block"><span className="field-label">Observações</span><input className="field-input" value={f.notes ?? ""} onChange={(e) => up({ notes: e.target.value })} /></label>
           <label className="block"><span className="field-label">Outros nomes / apelidos (separe por vírgula)</span><input className="field-input" value={f.aliases} onChange={(e) => up({ aliases: e.target.value })} placeholder="Ex.: trigo, farinha branca" /></label>
           <label className="block"><span className="field-label">Foto do item (opcional)</span>
             <input type="file" accept="image/*" capture="environment" className="block w-full text-sm" onChange={(e) => setFoto(e.target.files?.[0] ?? null)} /></label>
@@ -128,6 +142,12 @@ export function ItemForm({ inicial, fornecedores, unidadeTravada = false, onSalv
                 <label className="block"><span className="field-label">Estoque-alvo ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.target} onChange={(e) => up({ target: e.target.value })} /></label>
                 <label className="block"><span className="field-label">Margem de segurança ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.safety} onChange={(e) => up({ safety: e.target.value })} /></label>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block"><span className="field-label">Estoque máximo ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.max ?? ""} onChange={(e) => up({ max: e.target.value })} /></label>
+                <label className="block"><span className="field-label">Estoque crítico ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.critical ?? ""} onChange={(e) => up({ critical: e.target.value })} /></label>
+                <label className="block"><span className="field-label">Prazo de entrega (dias)</span><input className="field-input" inputMode="numeric" value={f.leadTime ?? ""} onChange={(e) => up({ leadTime: e.target.value })} /></label>
+                <label className="block"><span className="field-label">Validade depois de aberto (dias)</span><input className="field-input" inputMode="numeric" value={f.shelfLife ?? ""} onChange={(e) => up({ shelfLife: e.target.value })} /></label>
+              </div>
               <label className="block"><span className="field-label">Fornecedor preferido</span>
                 <select className="field-input" value={f.supplierId} onChange={(e) => up({ supplierId: e.target.value })}><option value="">—</option>{fornecedores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trackLots} onChange={(e) => up({ trackLots: e.target.checked })} /> Controlar lote e validade (obrigatórios na entrada)</label>
@@ -141,9 +161,10 @@ export function ItemForm({ inicial, fornecedores, unidadeTravada = false, onSalv
       {msg && (
         <div className="card border-red-200 bg-red-50 text-sm text-red-800">
           {msg} {existente && <Link href={`/estoque/itens/${existente}`} className="font-semibold underline">Abrir a ficha desse item</Link>}
+          {parecido && <button type="button" className="mt-2 block font-semibold underline" onClick={() => void salvar(true)}>É outro produto — cadastrar assim mesmo</button>}
         </div>
       )}
-      <button type="button" disabled={salvando} onClick={salvar} className="btn-primary w-full py-3 text-base">{salvando ? "Salvando…" : editando ? "Salvar alterações" : "Cadastrar item"}</button>
+      <button type="button" disabled={salvando} onClick={() => void salvar()} className="btn-primary w-full py-3 text-base">{salvando ? "Salvando…" : editando ? "Salvar alterações" : "Cadastrar item"}</button>
       {scan && <Escaner onFechar={() => setScan(false)} onCodigo={(c) => { setScan(false); if (!f.codigos.includes(c)) up({ codigos: [...f.codigos, c] }); }} />}
     </div>
   );

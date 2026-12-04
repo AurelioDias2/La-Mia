@@ -44,6 +44,7 @@ function Conteudo() {
   // Troca de aba: limpa a lista (cada operação tem suas regras), mas mantém o item que veio da ficha.
   const irPara = (a: string) => { setLinhas([]); setMsg(null); setPrev([]); setChave(novaChave()); router.replace(`/estoque/movimentar?aba=${a}`); };
 
+  useEffect(() => { if (aba === "baixa") router.replace("/estoque/baixa-diaria"); }, [aba, router]);
   const saidas = aba === "saida" || aba === "baixa" || aba === "transferencia";
   const quantidades = useMemo(() => linhas.map((l) => ({ itemId: l.item.id, quantity: l.qtd.replace(",", ".") })), [linhas]);
   useEffect(() => {

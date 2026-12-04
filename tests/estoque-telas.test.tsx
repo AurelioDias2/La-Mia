@@ -20,6 +20,16 @@ const telas: [string, () => Promise<{ default: () => JSX.Element }>][] = [
   ["Inventário", () => import("../app/estoque/inventario/page")],
   ["Relatórios", () => import("../app/estoque/relatorios/page")],
   ["Ajustes", () => import("../app/estoque/ajustes/page")],
+  ["Notas fiscais", () => import("../app/estoque/notas/page")],
+  ["Conferência da nota", () => import("../app/estoque/notas/[id]/page")],
+  ["Perdas", () => import("../app/estoque/perdas/page")],
+  ["Correções", () => import("../app/estoque/correcoes/page")],
+  ["Minhas movimentações", () => import("../app/estoque/movimentacoes/page")],
+  ["Baixa diária", () => import("../app/estoque/baixa-diaria/page")],
+  ["Notificações", () => import("../app/estoque/notificacoes/page")],
+  ["Etiquetas", () => import("../app/estoque/etiquetas/page")],
+  ["Painel", () => import("../app/estoque/painel/page")],
+  ["Extrato do item", () => import("../app/estoque/itens/[id]/extrato/page")],
 ];
 
 describe("estoque — telas renderizam", () => {

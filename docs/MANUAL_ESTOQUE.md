@@ -24,6 +24,38 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 - **Relatórios** — itens, posição, reposição, kardex, fechamento, produção, validade, compras. Exporta CSV, Excel e PDF (fórmulas em células são neutralizadas).
 - **Ajustes** — importar planilha, locais, acessos, ambiente de treino.
 
+## Novidades da versão 2 (reformulação)
+
+**Nota fiscal** (`/estoque/notas`): envie o XML (lido sem IA, com lote e validade quando a nota traz), o PDF/foto (leitura por IA, *só se ligada*) ou digite à mão. O sistema avisa nota **duplicada** (mesma chave, mesmo fornecedor+número+série+data+valor, ou mesmo arquivo). Você confere item por item: liga ao item do estoque (o sistema **aprende** o vínculo por EAN, código do fornecedor ou nome, e nunca cria item sozinho), informa o recebido, lotes e validade, e escreve o motivo de qualquer diferença. Só dá entrada quando tudo estiver conferido — tudo ou nada, e nunca duplica. Dá pra salvar o rascunho e voltar. Só o Gestor vê/altera preços.
+
+**Baixa diária por setor** (`/estoque/baixa-diaria`): cada setor (local marcado como “setor” em Ajustes) fecha o dia. “Sem consumo hoje” é um fechamento de verdade (sem baixa fictícia). Rascunho salvo sozinho (continua em outro aparelho). Reabrir (Gestor) estorna e, ao fechar de novo, fica **Corrigida**. Horário-limite e dias exigidos em Ajustes → Regras.
+
+**Perdas** (`/estoque/perdas`): motivo, lote, foto e observação. Acima do limite (padrão R$ 100, configurável) o operador deixa **pendente** e o saldo só baixa quando o Gestor aprova. Degustação e consumo interno são saídas próprias.
+
+**Correções** (`/estoque/movimentacoes` → “Pedir correção”; aprovação em `/estoque/correcoes`): o operador não apaga nada; pede. Aprovado, o lançamento errado é estornado (fica no histórico) e o certo é lançado.
+
+**Lotes e validade**: validade efetiva = a menor entre a do fabricante e “abertura + validade depois de aberto”. “Abrir embalagem” cria um sublote sem mexer nas fechadas. FEFO usa a validade efetiva. Etiquetas com QR e código de barras (`/estoque/etiquetas`).
+
+**Situação do estoque**: Sem estoque › Crítico › Baixo › Excessivo › Normal; “Mínimo não definido” é pendência de cadastro (o sistema não inventa parâmetro). Itens antigos sem lote/validade continuam valendo, só ficam sinalizados.
+
+**Notificações** (sino): estoque, validade (30/15/7/3/1/0 dias, configurável), baixa pendente, notas, correções, perdas, inventário, preço subiu. Calculadas na hora; ler marca como lida.
+
+**Painel da Administração** (`/estoque/painel`): indicadores com filtro por período, setor, categoria e fornecedor; cada cartão abre a lista que o explica. **Extrato** do item com saldo anterior/posterior.
+
+**Permissões**: exportar CSV/Excel/PDF só Gestor+; operador não vê custo; configurações só Administração; aprovar perdas/correções só Gestor+.
+
+## Limitações e dependências (honesto)
+
+- Leitura de **foto/PDF por IA** só funciona com `LEITURA_IA_ATIVA=true` e `ANTHROPIC_API_KEY` na Vercel. Sem isso, a nota abre para digitação manual (o arquivo fica guardado). O **XML** não depende de IA.
+- Arquivos de nota: até 4 MB (limite da Vercel) e ficam no banco.
+- Unidades de nota que não convertem (CX, SC, PC…) não são comparadas automaticamente com o recebido; o operador digita o recebido na unidade do item.
+- **Ainda não implementado** (P2/P3 da especificação): cotação comparativa de fornecedores, fluxo de solicitações/transferências com aprovação, inventário cego/rotativo, relatórios ABC/giro/cobertura/acuracidade, previsões. Dupla verificação (2FA) e backups dependem de configuração externa (conta/Neon), não do código.
+- As telas foram verificadas por build e testes automáticos; **não** foram inspecionadas visualmente em navegador (sem login local de teste).
+
+## Plano de reversão
+
+A migração `20261208000000_estoque_v2` é **aditiva** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
+
 ## Regras importantes
 
 - O saldo **nunca** é digitado: é a soma das movimentações. Nada fica negativo.
@@ -48,7 +80,7 @@ Em **Ajustes → Ambiente de treino** o Administrador carrega dados fictícios (
 ## Como rodar os testes de aceitação
 
 ```bash
-npx vitest run tests/estoque-base.test.ts tests/estoque-producao-compras.test.ts tests/estoque-api-permissoes.test.ts tests/estoque-telas.test.tsx
+npx vitest run tests/estoque-base.test.ts tests/estoque-producao-compras.test.ts tests/estoque-api-permissoes.test.ts tests/estoque-telas.test.tsx tests/estoque-v2.test.ts tests/estoque-v2-api.test.ts
 ```
 
 Cobrem: saco de 25 kg − 3 lotes de 2 kg = 19 kg; alerta ao passar de 13 para 12 com mínimo 12; recebimento parcial; falta de insumo deixa a ordem pendente; confirmações simultâneas; estorno; baixa diária sem duplicar; importação repetida; operador sem acesso a mínimos/custos/histórico.

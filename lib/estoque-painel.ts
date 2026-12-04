@@ -60,7 +60,7 @@ export async function painelAdmin(tx: Tx, f: FiltroPainel) {
       perdasPendentes: { valor: perdasPend, href: "/estoque/perdas?status=PENDENTE" },
       correcoesPendentes: { valor: correcoesPend, href: "/estoque/correcoes" },
       contagensEmRevisao: { valor: contagens, href: "/estoque/inventario" },
-      movimentacoes: { valor: movs.length, entradas, saidas: saidas.length, href: "/estoque/movimentacoes" },
+      movimentacoes: { valor: movs.length, entradas, saidas: saidas.length, href: "/estoque/relatorios?id=kardex" },
       perdasNoPeriodoCents: { valor: perdas.reduce((a, p) => a + (p.costCents ?? 0), 0), quantidade: perdas.length, href: "/estoque/perdas" },
     },
     situacao: Object.entries(porSituacao).map(([k, v]) => ({ situacao: k, rotulo: ROTULO_SITUACAO[k as Situacao], quantidade: v })),

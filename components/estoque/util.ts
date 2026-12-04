@@ -21,7 +21,7 @@ export const novaChave = () => (typeof crypto !== "undefined" && "randomUUID" in
 
 export const UNIDADES: Record<string, string> = { KG: "kg", G: "g", L: "L", ML: "mL", UN: "un" };
 export const TIPOS: Record<string, string> = { INGREDIENTE: "Ingrediente", EMBALAGEM: "Embalagem", MERCADORIA: "Mercadoria", PRODUTO_FABRICADO: "Produto fabricado" };
-export const MOTIVOS_SAIDA: [string, string][] = [["USO_AVULSO", "Uso avulso"], ["VENDA_MANUAL", "Venda manual"], ["PERDA", "Perda"], ["AVARIA", "Avaria"], ["VENCIMENTO", "Vencimento"], ["DEVOLUCAO_FORNECEDOR", "Devolução ao fornecedor"]];
+export const MOTIVOS_SAIDA: [string, string][] = [["USO_AVULSO", "Uso avulso"], ["VENDA_MANUAL", "Venda manual"], ["DEGUSTACAO", "Degustação"], ["CONSUMO_INTERNO", "Consumo interno"], ["PERDA", "Perda"], ["AVARIA", "Avaria"], ["VENCIMENTO", "Vencimento"], ["DEVOLUCAO_FORNECEDOR", "Devolução ao fornecedor"]];
 export const ROTULO_MOV: Record<string, string> = { ENTRADA: "Entrada", SAIDA: "Saída", TRANSFERENCIA: "Transferência", AJUSTE_INVENTARIO: "Ajuste de inventário", PRODUCAO_CONSUMO: "Consumo na produção", PRODUCAO_ENTRADA: "Produto da produção", ESTORNO: "Estorno" };
 
 /** 19 → "19", 2.5 → "2,5" (sem zeros sobrando). Recebe o texto vindo do servidor. */

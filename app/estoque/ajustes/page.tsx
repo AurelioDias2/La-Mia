@@ -14,6 +14,7 @@ export default function Ajustes() {
   return (
     <div className="space-y-6">
       <h1 className="font-display text-2xl font-semibold text-vinho-500">Ajustes</h1>
+      {admin && <Configuracoes />}
       <Locais />
       <Importar />
       {admin && <Acessos />}
@@ -27,7 +28,7 @@ export default function Ajustes() {
 }
 
 function Locais() {
-  const [locais, setLocais] = useState<{ id: string; name: string; active: boolean; isDefault: boolean }[]>([]);
+  const [locais, setLocais] = useState<{ id: string; name: string; active: boolean; isDefault: boolean; isSector: boolean; parentId: string | null }[]>([]);
   const [nome, setNome] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const carregar = useCallback(async () => { const r = await api<{ locais: typeof locais }>("locais"); if (r.ok) setLocais(r.data.locais); }, []);
@@ -37,9 +38,16 @@ function Locais() {
     <section className="card space-y-3">
       <h2 className="font-display text-lg font-semibold text-vinho-500">Locais de estoque</h2>
       <p className="text-xs text-carvao-500">Ex.: Estoque principal, Freezer, Loja. O saldo de cada item é separado por local; transferir não muda o total.</p>
+      <p className="text-xs text-carvao-500">Marque como <b>setor</b> os locais que precisam fechar a baixa diária (ex.: Cozinha, Balcão). Um local pode ficar dentro de outro (Estoque central › Prateleira A).</p>
       {locais.map((l) => (
-        <p key={l.id} className="flex items-center justify-between gap-3 text-sm"><span>{l.name}{l.isDefault && " (padrão)"}{!l.active && " (inativo)"}</span>
-          {!l.isDefault && <button className="text-xs font-semibold text-vinho-500" onClick={() => void salvar({ id: l.id, name: l.name, active: !l.active })}>{l.active ? "desativar" : "ativar"}</button>}</p>
+        <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>{l.name}{l.isDefault && " (padrão)"}{!l.active && " (inativo)"}</span>
+          <span className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={l.isSector} onChange={(e) => void salvar({ id: l.id, name: l.name, isSector: e.target.checked })} />setor</label>
+            <select className="field-input w-auto py-1 text-xs" aria-label={`Dentro de (${l.name})`} value={l.parentId ?? ""} onChange={(e) => void salvar({ id: l.id, name: l.name, parentId: e.target.value || null })}><option value="">Nível principal</option>{locais.filter((o) => o.id !== l.id).map((o) => <option key={o.id} value={o.id}>dentro de {o.name}</option>)}</select>
+            {!l.isDefault && <button className="text-xs font-semibold text-vinho-500" onClick={() => void salvar({ id: l.id, name: l.name, active: !l.active })}>{l.active ? "desativar" : "ativar"}</button>}
+          </span>
+        </div>
       ))}
       <div className="flex gap-2"><input className="field-input flex-1" placeholder="Novo local" value={nome} onChange={(e) => setNome(e.target.value)} /><button className="btn-primary" disabled={nome.trim().length < 2} onClick={() => void salvar({ name: nome })}>Criar</button></div>
       {msg && <p className="text-sm text-red-700">{msg}</p>}
@@ -155,6 +163,38 @@ function Demo() {
       <p className="text-xs text-carvao-500">Carrega itens, saldos, fornecedores e uma receita de mentira para a equipe treinar sem medo. Tudo marcado como “exemplo” e removível de uma vez.</p>
       <div className="flex gap-2"><button className="btn-secondary text-sm" onClick={() => void carregar()}>Carregar dados de exemplo</button><button className="btn-secondary text-sm text-red-700" onClick={() => void remover()}>Remover dados de exemplo</button></div>
       {msg && <p className="text-sm font-semibold">{msg}</p>}
+    </section>
+  );
+}
+
+function Configuracoes() {
+  const [c, setC] = useState<{ diasAlertaValidade: string; fechamentoHora: string; fechamentoDias: number[]; limitePerda: string; aumentoPrecoPct: string } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    void api<{ diasAlertaValidade: number[]; fechamentoHora: string; fechamentoDias: number[]; limitePerdaCents: number; aumentoPrecoPct: number }>("config").then((r) => r.ok && setC({ diasAlertaValidade: r.data.diasAlertaValidade.join(", "), fechamentoHora: r.data.fechamentoHora, fechamentoDias: r.data.fechamentoDias, limitePerda: (r.data.limitePerdaCents / 100).toFixed(2).replace(".", ","), aumentoPrecoPct: String(r.data.aumentoPrecoPct) }));
+  }, []);
+  if (!c) return null;
+  const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  async function salvar() {
+    setMsg(null); setErro(null);
+    const dias = c!.diasAlertaValidade.split(/[\s,;]+/).filter(Boolean).map(Number);
+    const r = await api("config", { method: "PUT", corpo: { diasAlertaValidade: dias, fechamentoHora: c!.fechamentoHora, fechamentoDias: c!.fechamentoDias, limitePerdaCents: c!.limitePerda, aumentoPrecoPct: Number(c!.aumentoPrecoPct.replace(",", ".")) } });
+    if (!r.ok) setErro(r.message); else setMsg("Configurações salvas.");
+  }
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-display text-lg font-semibold text-vinho-500">Regras do Estoque</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block"><span className="field-label">Avisar validade com quantos dias (separe por vírgula)</span><input className="field-input" value={c.diasAlertaValidade} onChange={(e) => setC({ ...c, diasAlertaValidade: e.target.value })} /></label>
+        <label className="block"><span className="field-label">Horário-limite da baixa diária</span><input type="time" className="field-input" value={c.fechamentoHora} onChange={(e) => setC({ ...c, fechamentoHora: e.target.value })} /></label>
+        <label className="block"><span className="field-label">Perda acima de (R$) espera aprovação</span><input className="field-input" inputMode="decimal" value={c.limitePerda} onChange={(e) => setC({ ...c, limitePerda: e.target.value })} /></label>
+        <label className="block"><span className="field-label">Avisar quando o preço subir mais de (%)</span><input className="field-input" inputMode="decimal" value={c.aumentoPrecoPct} onChange={(e) => setC({ ...c, aumentoPrecoPct: e.target.value })} /></label>
+      </div>
+      <div><span className="field-label">Dias em que a baixa diária é exigida</span>
+        <div className="mt-1 flex flex-wrap gap-2">{DIAS.map((d, i) => <label key={d} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={c.fechamentoDias.includes(i)} onChange={(e) => setC({ ...c, fechamentoDias: e.target.checked ? [...c.fechamentoDias, i] : c.fechamentoDias.filter((x) => x !== i) })} />{d}</label>)}</div></div>
+      {erro && <p className="text-sm text-red-700">{erro}</p>}{msg && <p className="text-sm font-semibold text-green-800">{msg}</p>}
+      <button className="btn-primary" onClick={() => void salvar()}>Salvar regras</button>
     </section>
   );
 }

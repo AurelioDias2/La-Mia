@@ -242,7 +242,9 @@ export async function buscarItens(tx: Tx, f: FiltrosItens, verCustos: boolean): 
   let exatos: string[] = [];
   if (termo) {
     const porCodigo = await tx.stockItemCode.findMany({ where: { code: { in: variacoesDeCodigo(limparCodigo(termo)) } }, select: { itemId: true } });
-    exatos = porCodigo.map((c) => c.itemId);
+    // também acha pelo código do lote (“L77”): quem lê a etiqueta cai no item certo
+    const porLote = termo.length >= 2 ? await tx.stockLot.findMany({ where: { code: { equals: termo, mode: "insensitive" } }, select: { itemId: true } }) : [];
+    exatos = [...porCodigo.map((c) => c.itemId), ...porLote.map((l) => l.itemId)];
     const palavras = normalizarBusca(termo).split(" ").filter(Boolean);
     const porTexto: Prisma.StockItemWhereInput = { AND: palavras.map((w) => ({ searchText: { contains: w } })) };
     where.AND = [{ OR: [{ id: { in: exatos } }, porTexto] }];

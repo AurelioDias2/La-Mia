@@ -52,7 +52,7 @@ export const reabrirBaixaSchema = z.object({ dia: zDia, motivo: z.string().trim(
 export const semConsumoSchema = z.object({ dia: zDia.optional().nullable(), locationId: z.string().optional().nullable(), nota: z.string().trim().optional().nullable() });
 export const rascunhoSchema = z.object({ kind: z.enum(["BAIXA_DIARIA"]), scope: z.string().min(1).max(120), payload: z.unknown() });
 
-export const localSchema = z.object({ id: z.string().optional(), name: z.string().trim().min(2, "Informe o nome do local."), active: z.boolean().optional() });
+export const localSchema = z.object({ id: z.string().optional(), name: z.string().trim().min(2, "Informe o nome do local."), active: z.boolean().optional(), parentId: z.string().optional().nullable(), isSector: z.boolean().optional() });
 export const fornecedorSchema = z.object({ id: z.string().optional().nullable(), name: z.string().trim().min(2, "Informe o nome do fornecedor."), contact: z.string().optional().nullable(), phone: z.string().optional().nullable(), email: z.string().optional().nullable(), notes: z.string().optional().nullable(), leadTimeDays: z.number().int().min(0).max(120).optional(), active: z.boolean().optional() });
 export const vinculoSchema = z.object({ supplierId: z.string().min(1), itemId: z.string().min(1), priceCents: centavos, leadTimeDays: z.number().int().min(0).optional().nullable(), packagingId: z.string().optional().nullable(), minOrderQty: zQtdOpc, preferred: z.boolean().optional() });
 
