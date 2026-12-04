@@ -1326,6 +1326,12 @@ model StockLocation {
   active    Boolean  @default(true)
   isDefault Boolean  @default(false)
   createdAt DateTime @default(now())
+  // Hierarquia (estoque central > prateleira A > nível 02) e se o local é um setor (cobrado na baixa diária).
+  parentId  String?
+  parent    StockLocation?  @relation("LocalHierarquia", fields: [parentId], references: [id], onDelete: SetNull)
+  children  StockLocation[] @relation("LocalHierarquia")
+  isSector  Boolean         @default(false)
+  dailyClosings StockDailyClosing[]
 
   movements    StockMovement[]
   reservations StockReservation[]
@@ -1367,6 +1373,18 @@ model StockItem {
   minQty              Decimal?       @db.Decimal(18, 4)
   targetQty           Decimal?       @db.Decimal(18, 4) // estoque-alvo para sugerir compra
   safetyQty           Decimal?       @db.Decimal(18, 4) // margem de segurança do ponto de reposição
+  subcategory         String?
+  brand               String?
+  description         String?
+  notes               String?
+  storageCondition    String? // ambiente, refrigerado, congelado…
+  shelfLifeAfterOpeningDays Int? // validade depois de aberto (menor prazo vale)
+  maxQty              Decimal?       @db.Decimal(18, 4)
+  criticalQty         Decimal?       @db.Decimal(18, 4) // até aqui o item é "crítico"
+  leadTimeDays        Int? // prazo de reposição do item (se não tiver, usa o do fornecedor)
+  lastCostCents       Int? // último custo pago por unidade de estoque
+  avgCostCents        Int? // custo médio ponderado das entradas
+  defaultLocationId   String?
   controlled          Boolean        @default(true) // false = não controla saldo (ex.: água)
   trackLots           Boolean        @default(false) // lote/validade obrigatórios quando o gestor ativa
   active              Boolean        @default(true)
@@ -1462,6 +1480,16 @@ model StockLot {
   status            StockLotStatus @default(UTIL)
   producedByOrderId String?
   createdAt         DateTime       @default(now())
+  manufacturedAt    DateTime?      @db.Date
+  receivedAt        DateTime?      @db.Date
+  openedAt          DateTime?      @db.Date // embalagem aberta (sublote)
+  effectiveExpiresAt DateTime?     @db.Date // menor prazo entre o vencimento e a validade depois de aberto
+  parentLotId       String? // sublote: a embalagem aberta sai do lote original sem mexer nas fechadas
+  parentLot         StockLot?      @relation("Sublotes", fields: [parentLotId], references: [id], onDelete: SetNull)
+  sublots           StockLot[]     @relation("Sublotes")
+  supplierName      String?
+  invoiceId         String?
+  unitCostCents     Int?
 
   movements StockMovement[]
 
@@ -1679,4 +1707,175 @@ model StockImport {
   createdAt DateTime @default(now())
 
   @@map("stock_imports")
+}
+
+// ---------------------------------------------------------------------------
+// ESTOQUE v2 — notas fiscais com conferência, correções, perdas, fechamento diário, notificações e configurações
+// ---------------------------------------------------------------------------
+
+// Nota fiscal / cupom / recibo enviado (XML, PDF, foto ou digitado). Só vira entrada de estoque depois da conferência humana.
+model StockInvoice {
+  id             String    @id @default(cuid())
+  kind           String // XML | PDF | FOTO | MANUAL
+  status         String    @default("RASCUNHO") // RASCUNHO | EM_CONFERENCIA | EFETIVADA | CANCELADA
+  readStatus     String    @default("MANUAL") // LIDO | PARCIAL | FALHOU | MANUAL
+  supplierName   String?
+  supplierCnpj   String?
+  number         String?
+  series         String?
+  accessKey      String?   @unique // chave de 44 dígitos (NF-e)
+  issuedAt       DateTime? @db.Date
+  totalCents     Int?
+  freightCents   Int?
+  discountCents  Int?
+  note           String?
+  fileName       String?
+  fileMime       String?
+  fileData       Bytes?
+  fileHash       String? // mesmo arquivo enviado duas vezes
+  lowConfidence  String[]  @default([]) // campos do cabeçalho que a leitura não tinha certeza
+  divergence     String? // divergência registrada (vai pro gestor)
+  duplicateOfId  String?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  effectedById   String?
+  effectedAt     DateTime?
+  locationId     String?
+
+  lines StockInvoiceLine[]
+
+  @@index([status])
+  @@index([supplierCnpj, number, series])
+  @@index([fileHash])
+  @@map("stock_invoices")
+}
+
+model StockInvoiceLine {
+  id             String       @id @default(cuid())
+  invoiceId      String
+  invoice        StockInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  position       Int
+  description    String
+  supplierCode   String?
+  ean            String?
+  quantity       Decimal      @db.Decimal(18, 4) // o que a nota diz
+  unit           String? // como veio (KG, UN, CX…)
+  unitPriceCents Int? // por unidade como veio
+  totalCents     Int?
+  itemId         String? // vínculo com o cadastro
+  receivedQty    Decimal?     @db.Decimal(18, 4) // o que de fato chegou (na unidade do item)
+  checked        Boolean      @default(false)
+  lots           Json? // [{ code, expiresAt, quantity }]
+  lowConfidence  String[]     @default([])
+  divergenceNote String?
+
+  @@index([invoiceId])
+  @@map("stock_invoice_lines")
+}
+
+// "Associações aprendidas": quando alguém confirma que o texto X da nota é o item Y, na próxima vez já vem ligado.
+model StockInvoiceLink {
+  id           String   @id @default(cuid())
+  supplierCnpj String   @default("")
+  key          String // código do fornecedor, EAN ou descrição normalizada
+  itemId       String
+  createdAt    DateTime @default(now())
+
+  @@unique([supplierCnpj, key])
+  @@map("stock_invoice_links")
+}
+
+// Pedido de correção de um lançamento: quem registra pede, a Administração aprova (estorno + lançamento certo) ou recusa.
+model StockCorrection {
+  id            String    @id @default(cuid())
+  movementId    String
+  requestedById String
+  correctQty    Decimal?  @db.Decimal(18, 4) // quantidade certa (na unidade do item), se for erro de quantidade
+  correctNote   String? // a informação certa, em palavras
+  reason        String
+  observation   String?
+  status        String    @default("PENDENTE") // PENDENTE | APROVADA | RECUSADA
+  resolvedById  String?
+  resolvedAt    DateTime?
+  resolutionNote String?
+  resultMovementIds String[] @default([])
+  createdAt     DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@map("stock_corrections")
+}
+
+// Perda de verdade (vencimento, queda, avaria…). Acima do limite configurado, espera a aprovação antes de baixar o saldo.
+model StockLoss {
+  id           String    @id @default(cuid())
+  itemId       String
+  lotId        String?
+  locationId   String
+  quantity     Decimal   @db.Decimal(18, 4) // positiva, na unidade do item
+  reason       String // VENCIMENTO | QUEIMADO | ERRO_PRODUCAO | CONTAMINACAO | QUEDA | QUEBRA | AVARIA | QUALIDADE | DESCONGELAMENTO | EXCESSO | DESCARTE
+  note         String?
+  costCents    Int? // custo da perda
+  status       String    @default("EFETIVADA") // PENDENTE | EFETIVADA | RECUSADA
+  photo        Bytes?
+  photoMime    String?
+  sectorId     String?
+  createdById  String
+  createdAt    DateTime  @default(now())
+  resolvedById String?
+  resolvedAt   DateTime?
+  resolutionNote String?
+  operationalDate DateTime @db.Date
+
+  @@index([status, createdAt])
+  @@index([operationalDate])
+  @@map("stock_losses")
+}
+
+// Fechamento da baixa diária por dia e setor. “Sem consumo” é um fechamento de verdade (não cria baixa fictícia).
+model StockDailyClosing {
+  id           String        @id @default(cuid())
+  day          DateTime      @db.Date
+  locationId   String
+  location     StockLocation @relation(fields: [locationId], references: [id])
+  status       String        @default("CONCLUIDA") // EM_PREENCHIMENTO | CONCLUIDA | AGUARDANDO_CONFERENCIA | CORRIGIDA | SEM_MOVIMENTACAO
+  itemsCount   Int           @default(0)
+  note         String?
+  closedById   String
+  closedAt     DateTime      @default(now())
+
+  @@unique([day, locationId])
+  @@map("stock_daily_closings")
+}
+
+// Rascunhos (baixa diária, nota em preenchimento): continuam de onde pararam, mesmo em outro aparelho.
+model StockDraft {
+  id         String   @id @default(cuid())
+  kind       String // BAIXA_DIARIA
+  userId     String
+  scope      String // ex.: dia|setor
+  payload    Json
+  updatedAt  DateTime @updatedAt
+
+  @@unique([kind, userId, scope])
+  @@map("stock_drafts")
+}
+
+// Notificações são calculadas na hora; aqui só fica quem já leu o quê.
+model StockNotificationRead {
+  id      String   @id @default(cuid())
+  userId  String
+  key     String // ex.: BAIXO:itemId
+  readAt  DateTime @default(now())
+
+  @@unique([userId, key])
+  @@map("stock_notification_reads")
+}
+
+model StockSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+  updatedById String?
+
+  @@map("stock_settings")
 }

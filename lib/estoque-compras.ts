@@ -66,7 +66,7 @@ export function pontoDeReposicao(porDia: Prisma.Decimal, prazoDias: number, marg
 
 type Chegada = { pedidoNumero: number; fornecedor: string; pendente: Prisma.Decimal; previsto: Date | null; atrasado: boolean };
 
-async function chegadasPendentes(tx: Tx, itemIds: string[]) {
+export async function chegadasPendentes(tx: Tx, itemIds: string[]) {
   const hoje = dataOperacional();
   const linhas = await tx.stockPurchaseLine.findMany({ where: { itemId: { in: itemIds }, order: { status: { in: ["PEDIDO", "PARCIAL"] } } }, include: { order: { include: { supplier: true } } } });
   const mapa = new Map<string, Chegada[]>();

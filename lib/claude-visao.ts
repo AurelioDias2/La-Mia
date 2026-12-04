@@ -29,3 +29,23 @@ export async function chamarClaudeComImagem(p: { schema: object; prompt: string;
 }
 
 export const textoOuNulo = { anyOf: [{ type: "string" }, { type: "null" }] } as const;
+
+export type ArquivoParaIA = { base64: string; mimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf" };
+/** Igual à de imagem, mas aceita PDF (documento). Usada na leitura de nota fiscal. */
+export async function chamarClaudeComArquivo(p: { schema: object; prompt: string; arquivo: ArquivoParaIA }): Promise<unknown> {
+  const client = new Anthropic();
+  const bloco = p.arquivo.mimeType === "application/pdf"
+    ? ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: p.arquivo.base64 } } as const)
+    : ({ type: "image", source: { type: "base64", media_type: p.arquivo.mimeType, data: p.arquivo.base64 } } as const);
+  const resp = await client.messages.create({
+    model: "claude-opus-5-5",
+    max_tokens: 8000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: p.schema as any } },
+    messages: [{ role: "user", content: [bloco, { type: "text", text: p.prompt }] }],
+  });
+  if (resp.stop_reason === "refusal") throw new Error("recusado");
+  if (resp.stop_reason === "max_tokens") throw new Error("resposta cortada");
+  const texto = resp.content.find((b) => b.type === "text");
+  if (!texto || texto.type !== "text") throw new Error("sem resposta");
+  return JSON.parse(texto.text);
+}

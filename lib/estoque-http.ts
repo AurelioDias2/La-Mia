@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { z, type ZodTypeAny } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireEstoque, type NivelEstoque } from "@/lib/estoque-permissoes";
-import { CodigoExistenteError } from "@/lib/estoque-itens";
+import { CodigoExistenteError, ItemParecidoError } from "@/lib/estoque-itens";
+import { NotaDuplicadaError } from "@/lib/estoque-notas";
 import { UnidadeIncompativelError, lerQuantidade } from "@/lib/estoque-unidades";
 import { tratarErroDelivery } from "@/lib/delivery-http";
 
 const CAMPOS: Record<string, string> = {
   minQty: "Estoque mínimo", targetQty: "Estoque-alvo", safetyQty: "Margem de segurança", costCents: "Custo", saldoInicial: "Quanto tem agora", packagings: "Apresentação de compra",
-  quantity: "Quantidade", expiresAt: "Validade", name: "Nome",
+  quantity: "Quantidade", expiresAt: "Validade", name: "Nome", maxQty: "Estoque máximo", criticalQty: "Estoque crítico", correctQty: "Quantidade certa", receivedQty: "Quantidade recebida",
 };
 /** Diz QUAL campo está errado (“Estoque mínimo: Quantidade inválida.”), pra quem preenche saber onde corrigir. */
 function mensagemDoErro(i: z.ZodIssue | undefined) {
@@ -67,6 +68,8 @@ export function rota<S extends ZodTypeAny | null = null>(minimo: NivelEstoque, s
       return NextResponse.json(out ?? { ok: true });
     } catch (e) {
       if (e instanceof CodigoExistenteError) return NextResponse.json({ error: e.codigo, message: e.message, itemId: e.itemId }, { status: 409 });
+      if (e instanceof ItemParecidoError) return NextResponse.json({ error: e.codigo, message: e.message, itemId: e.itemId }, { status: 409 });
+      if (e instanceof NotaDuplicadaError) return NextResponse.json({ error: e.codigo, message: e.message, notaId: e.notaId, statusNota: e.statusNota }, { status: 409 });
       if (e instanceof UnidadeIncompativelError) return NextResponse.json({ error: "UNIDADE_INCOMPATIVEL", message: e.message }, { status: 409 });
       return tratarErroDelivery(e);
     }

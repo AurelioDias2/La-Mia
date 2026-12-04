@@ -5,6 +5,14 @@ export const prisma = new PrismaClient();
 
 /** Limpa todas as tabelas entre testes, respeitando as FKs. */
 export async function resetDb() {
+  await prisma.stockDailyClosing.deleteMany();
+  await prisma.stockInvoice.deleteMany();
+  await prisma.stockInvoiceLink.deleteMany();
+  await prisma.stockCorrection.deleteMany();
+  await prisma.stockLoss.deleteMany();
+  await prisma.stockDraft.deleteMany();
+  await prisma.stockNotificationRead.deleteMany();
+  await prisma.stockSetting.deleteMany();
   await prisma.stockImport.deleteMany();
   await prisma.stockCount.deleteMany(); // linhas caem junto (cascade)
   await prisma.stockMovement.deleteMany();

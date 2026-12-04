@@ -1,16 +1,37 @@
 import { Prisma, StockItemType, StockUnit } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
+import { classificar, resumoDosLotes, pendenciasDosItens } from "@/lib/estoque-situacao";
 import {
-  atualizarBusca, dataOperacional, erro, escolherLocal, localPadrao, proximoCodigoInterno, saldosDosItens, saldoVazio, variacoesDeCodigo, aplicarMovimentos, type Saldo, type Tx,
+  atualizarBusca, dataOperacional, validadeEfetiva, erro, escolherLocal, localPadrao, proximoCodigoInterno, saldosDosItens, saldoVazio, variacoesDeCodigo, aplicarMovimentos, type Saldo, type Tx,
 } from "@/lib/estoque-core";
 import { D, ZERO, normalizarBusca } from "@/lib/estoque-unidades";
+import { chegadasPendentes } from "@/lib/estoque-compras";
 
 /** O código já existe em outro item: a tela abre a ficha desse item em vez de cadastrar de novo. */
 export class CodigoExistenteError extends RegraDeliveryError {
   constructor(public itemId: string, public itemNome: string, codigo: string) {
     super("CODIGO_EXISTENTE", `O código ${codigo} já está cadastrado em “${itemNome}”.`);
   }
+}
+
+/** Já existe item com esse nome (ou parecido): a tela mostra o existente em vez de cadastrar de novo. */
+export class ItemParecidoError extends RegraDeliveryError {
+  constructor(public itemId: string, public itemNome: string) {
+    super("ITEM_PARECIDO", `Já existe um item chamado “${itemNome}”. Se é o mesmo produto, use ele; se é outro, confirme que quer cadastrar assim mesmo.`);
+  }
+}
+
+/** Itens com nome igual ou parecido (sem acento, qualquer ordem de palavras): evita o mesmo produto cadastrado duas vezes. */
+export async function itensParecidos(tx: Tx, nome: string, ignorarId?: string) {
+  const norm = normalizarBusca(nome);
+  const palavras = norm.split(" ").filter((w) => w.length >= 3);
+  if (!norm) return [];
+  const cand = await tx.stockItem.findMany({ where: { ...(ignorarId ? { id: { not: ignorarId } } : {}), OR: [{ searchText: { contains: norm } }, ...palavras.slice(0, 3).map((w) => ({ searchText: { contains: w } }))] }, select: { id: true, name: true, internalCode: true, active: true, unit: true }, take: 40 });
+  return cand
+    .map((c) => ({ ...c, igual: normalizarBusca(c.name) === norm, pontos: palavras.filter((w) => normalizarBusca(c.name).includes(w)).length }))
+    .filter((c) => c.igual || c.pontos >= Math.min(2, palavras.length))
+    .sort((a, b) => Number(b.igual) - Number(a.igual) || b.pontos - a.pontos).slice(0, 5);
 }
 
 const limparCodigo = (c: string) => c.trim().replace(/\s+/g, "");
@@ -33,6 +54,18 @@ export type NovoItem = {
   packagings?: { name: string; quantity: Prisma.Decimal }[];
   variantOfId?: string | null;
   sourceId?: string | null;
+  subcategory?: string | null;
+  brand?: string | null;
+  description?: string | null;
+  notes?: string | null;
+  storageCondition?: string | null;
+  shelfLifeAfterOpeningDays?: number | null;
+  maxQty?: Prisma.Decimal | null;
+  criticalQty?: Prisma.Decimal | null;
+  leadTimeDays?: number | null;
+  defaultLocationId?: string | null;
+  /** Já existe item com esse nome: só cria de novo se a pessoa confirmar que é outro produto. */
+  permitirNomeIgual?: boolean;
   saldoInicial?: { quantity: Prisma.Decimal; locationId?: string | null; lotCode?: string | null; expiresAt?: Date | null } | null;
 };
 
@@ -54,9 +87,17 @@ export async function criarItem(tx: Tx, p: NovoItem) {
     const ja = await tx.stockItem.findUnique({ where: { sourceId: p.sourceId } });
     if (ja) throw new CodigoExistenteError(ja.id, ja.name, p.sourceId);
   }
+  if (!p.permitirNomeIgual) {
+    const parecidos = await itensParecidos(tx, nome);
+    const igual = parecidos.find((x) => x.igual);
+    if (igual) throw new ItemParecidoError(igual.id, igual.name);
+  }
   const interno = await proximoCodigoInterno(tx);
   const item = await tx.stockItem.create({
     data: {
+      subcategory: p.subcategory?.trim() || null, brand: p.brand?.trim() || null, description: p.description?.trim() || null, notes: p.notes?.trim() || null,
+      storageCondition: p.storageCondition?.trim() || null, shelfLifeAfterOpeningDays: p.shelfLifeAfterOpeningDays ?? null, maxQty: p.maxQty ?? null, criticalQty: p.criticalQty ?? null,
+      leadTimeDays: p.leadTimeDays ?? null, defaultLocationId: p.defaultLocationId ?? null,
       internalCode: interno, name: nome, type: p.type, unit: p.unit, category: p.category?.trim() || null,
       aliases: (p.aliases ?? []).map((a) => a.trim()).filter(Boolean), costCents: p.costCents ?? null,
       minQty: p.minQty ?? null, targetQty: p.targetQty ?? null, safetyQty: p.safetyQty ?? null,
@@ -79,14 +120,21 @@ export async function criarItem(tx: Tx, p: NovoItem) {
   return item;
 }
 
-export type EdicaoItem = Partial<Omit<NovoItem, "userId" | "saldoInicial" | "sourceId" | "codigos">> & { active?: boolean };
+export type EdicaoItem = Partial<Omit<NovoItem, "userId" | "saldoInicial" | "sourceId" | "codigos" | "permitirNomeIgual">> & { active?: boolean };
 
 export async function editarItem(tx: Tx, itemId: string, userId: string, nivelGestor: boolean, p: EdicaoItem) {
   const atual = await tx.stockItem.findUnique({ where: { id: itemId } });
   if (!atual) throw erro("NAO_ENCONTRADO", "Item não encontrado.");
   // Mínimo, custo e configurações de lote/compra são do Gestor: o servidor recusa mesmo que a tela mande.
-  const mexeEmGestao = [p.costCents, p.minQty, p.targetQty, p.safetyQty, p.trackLots, p.controlled, p.supplierId].some((v) => v !== undefined);
-  if (mexeEmGestao && !nivelGestor) throw erro("SO_GESTOR", "Só o Gestor muda mínimo, custo, estoque-alvo e controle de lote.");
+  const mexeEmGestao = [p.costCents, p.minQty, p.targetQty, p.safetyQty, p.trackLots, p.controlled, p.supplierId, p.maxQty, p.criticalQty, p.leadTimeDays, p.shelfLifeAfterOpeningDays].some((v) => v !== undefined);
+  if (mexeEmGestao && !nivelGestor) throw erro("SO_GESTOR", "Só o Gestor muda mínimo, máximo, custo, estoque-alvo, prazo de entrega e controle de lote.");
+  // Item já movimentado é “consolidado”: o histórico aponta pra ele, então nome/tipo/unidade/categoria só o Gestor muda.
+  if (!nivelGestor && (p.name !== undefined || p.type !== undefined || p.unit !== undefined || p.category !== undefined)) {
+    const mov = await tx.stockMovement.count({ where: { itemId } });
+    if (mov > 0 && ((p.name !== undefined && p.name.trim() !== atual.name) || (p.type !== undefined && p.type !== atual.type) || (p.unit !== undefined && p.unit !== atual.unit) || (p.category !== undefined && (p.category?.trim() || null) !== atual.category))) {
+      throw erro("SO_GESTOR", "Esse item já tem movimentações: só o Gestor muda nome, tipo, unidade ou categoria (peça a ele).");
+    }
+  }
   const data: Prisma.StockItemUpdateInput = {};
   if (p.name !== undefined) data.name = p.name.trim();
   if (p.type) data.type = p.type;
@@ -104,6 +152,16 @@ export async function editarItem(tx: Tx, itemId: string, userId: string, nivelGe
   if (p.controlled !== undefined) data.controlled = p.controlled;
   if (p.trackLots !== undefined) data.trackLots = p.trackLots;
   if (p.active !== undefined) data.active = p.active;
+  if (p.subcategory !== undefined) data.subcategory = p.subcategory?.trim() || null;
+  if (p.brand !== undefined) data.brand = p.brand?.trim() || null;
+  if (p.description !== undefined) data.description = p.description?.trim() || null;
+  if (p.notes !== undefined) data.notes = p.notes?.trim() || null;
+  if (p.storageCondition !== undefined) data.storageCondition = p.storageCondition?.trim() || null;
+  if (p.shelfLifeAfterOpeningDays !== undefined) data.shelfLifeAfterOpeningDays = p.shelfLifeAfterOpeningDays;
+  if (p.maxQty !== undefined) data.maxQty = p.maxQty;
+  if (p.criticalQty !== undefined) data.criticalQty = p.criticalQty;
+  if (p.leadTimeDays !== undefined) data.leadTimeDays = p.leadTimeDays;
+  if (p.defaultLocationId !== undefined) data.defaultLocationId = p.defaultLocationId;
   if (p.supplierId !== undefined) data.preferredSupplier = p.supplierId ? { connect: { id: p.supplierId } } : { disconnect: true };
   await tx.stockItem.update({ where: { id: itemId }, data });
   if (p.packagings) {
@@ -212,7 +270,25 @@ export async function fichaDoItem(tx: Tx, itemId: string, verCustos: boolean, li
   const hist = await tx.stockMovement.findMany({ where: { itemId }, orderBy: { createdAt: "desc" }, take: limiteHistorico, include: { location: true, lot: true, reverses: { select: { id: true } }, reversedBy: { select: { id: true } } } });
   const users = new Map((await tx.user.findMany({ where: { id: { in: [...new Set(hist.map((h) => h.userId).filter((x): x is string => !!x))] } }, select: { id: true, username: true } })).map((u) => [u.id, u.username]));
   const hoje = dataOperacional();
+  const [ultEntrada, ultSaida, bloqueadoSaldo, transito, resumo] = await Promise.all([
+    tx.stockMovement.findFirst({ where: { itemId, kind: "ENTRADA", reversedBy: null }, orderBy: { createdAt: "desc" }, select: { createdAt: true, quantity: true } }),
+    tx.stockMovement.findFirst({ where: { itemId, kind: { in: ["SAIDA", "PRODUCAO_CONSUMO"] }, reversedBy: null }, orderBy: { createdAt: "desc" }, select: { createdAt: true, quantity: true } }),
+    Promise.resolve(s.indisponivel),
+    chegadasPendentes(tx, [itemId]),
+    resumoDosLotes(tx, [itemId]),
+  ]);
+  const emTransito = (transito.get(itemId) ?? []).reduce((a, c) => a.add(c.pendente), ZERO);
+  const situacao = it.controlled ? classificar({ disponivel: s.disponivel, min: it.minQty, max: it.maxQty, critico: it.criticalQty }) : null;
+  const pend = (await pendenciasDosItens(tx, [it], new Map(), resumo)).get(itemId) ?? [];
+  const custoRef = it.avgCostCents ?? it.costCents;
   return {
+    detalhes: {
+      subcategory: it.subcategory, brand: it.brand, description: it.description, notes: it.notes, storageCondition: it.storageCondition, shelfLifeAfterOpeningDays: it.shelfLifeAfterOpeningDays,
+      maxQty: it.maxQty?.toString() ?? null, criticalQty: it.criticalQty?.toString() ?? null, leadTimeDays: it.leadTimeDays, defaultLocationId: it.defaultLocationId, defaultLocation: it.defaultLocationId ? (await tx.stockLocation.findUnique({ where: { id: it.defaultLocationId }, select: { name: true } }))?.name ?? null : null,
+      situacao, pendencias: pend, bloqueado: bloqueadoSaldo.toString(), emTransito: emTransito.toString(), proximaValidade: resumo.get(itemId)?.proximaValidade ?? null,
+      ultimaEntrada: ultEntrada ? { quando: ultEntrada.createdAt.toISOString(), quantidade: ultEntrada.quantity.toString() } : null, ultimaSaida: ultSaida ? { quando: ultSaida.createdAt.toISOString(), quantidade: ultSaida.quantity.abs().toString() } : null,
+      custoMedioCents: verCustos ? it.avgCostCents : null, ultimoCustoCents: verCustos ? it.lastCostCents : null, valorEmEstoqueCents: verCustos && custoRef != null ? s.utilizavel.mul(custoRef).round().toNumber() : null,
+    },
     item: { ...itemParaLinha({ ...it, photo: it.photo }, s, verCustos), aliases: it.aliases, targetQty: it.targetQty?.toString() ?? null, safetyQty: it.safetyQty?.toString() ?? null, preferredSupplierId: it.preferredSupplierId, receitaId: it.recipeAsProduct?.id ?? null,
       codes: it.codes.map((c) => ({ id: c.id, code: c.code, kind: c.kind })) },
     embalagens: it.packagings.map((p) => ({ id: p.id, name: p.name, quantity: p.quantity.toString() })),
@@ -220,8 +296,9 @@ export async function fichaDoItem(tx: Tx, itemId: string, verCustos: boolean, li
     locais: locais.map((l) => ({ id: l.id, name: l.name, fisico: (s.porLocal.find((p) => p.locationId === l.id)?.fisico ?? ZERO).toString(), utilizavel: (s.porLocal.find((p) => p.locationId === l.id)?.utilizavel ?? ZERO).toString() })),
     lotes: it.lots.map((l) => {
       const saldo = porLote.filter((g) => g.lotId === l.id).reduce((a, g) => a.add(g._sum.quantity ?? ZERO), ZERO);
-      const vencido = !!l.expiresAt && l.expiresAt < hoje;
-      return { id: l.id, code: l.code, expiresAt: l.expiresAt ? l.expiresAt.toISOString().slice(0, 10) : null, status: l.status, vencido, saldo: saldo.toString() };
+      const v = validadeEfetiva(l);
+      const vencido = !!v && v < hoje;
+      return { id: l.id, code: l.code, expiresAt: l.expiresAt ? l.expiresAt.toISOString().slice(0, 10) : null, validadeEfetiva: v ? v.toISOString().slice(0, 10) : null, aberta: !!l.openedAt, abertaEm: l.openedAt ? l.openedAt.toISOString().slice(0, 10) : null, sublote: !!l.parentLotId, fornecedor: l.supplierName, status: l.status, vencido, saldo: saldo.toString() };
     }).filter((l) => !D(l.saldo).isZero()),
     historico: hist.map((h) => ({
       id: h.id, kind: h.kind, quantity: h.quantity.toString(), reason: h.reason, note: h.note, origin: h.origin, local: h.location.name, lote: h.lot?.code ?? null,

@@ -76,9 +76,19 @@ export type SaldoLocal = { locationId: string; fisico: Prisma.Decimal; utilizave
 export type Saldo = { fisico: Prisma.Decimal; utilizavel: Prisma.Decimal; reservado: Prisma.Decimal; disponivel: Prisma.Decimal; indisponivel: Prisma.Decimal; porLocal: SaldoLocal[] };
 export const saldoVazio = (): Saldo => ({ fisico: ZERO, utilizavel: ZERO, reservado: ZERO, disponivel: ZERO, indisponivel: ZERO, porLocal: [] });
 
-type LoteInfo = { status: string; expiresAt: Date | null };
-/** Lote que ainda pode ser usado: em uso (não em quarentena/descartado) e dentro da validade. */
-export const loteUtil = (l: LoteInfo | undefined, hoje: Date) => !l || (l.status === "UTIL" && (!l.expiresAt || l.expiresAt >= hoje));
+type LoteInfo = { status: string; expiresAt: Date | null; effectiveExpiresAt?: Date | null };
+/** Validade que vale: a efetiva (depois de aberto) quando existe, senão a do fabricante. O menor prazo sempre vence. */
+export const validadeEfetiva = (l: { expiresAt: Date | null; effectiveExpiresAt?: Date | null } | undefined | null): Date | null => {
+  if (!l) return null;
+  if (l.effectiveExpiresAt && l.expiresAt) return l.effectiveExpiresAt < l.expiresAt ? l.effectiveExpiresAt : l.expiresAt;
+  return l.effectiveExpiresAt ?? l.expiresAt ?? null;
+};
+/** Lote que ainda pode ser usado: em uso (não em quarentena/descartado) e dentro da validade efetiva. */
+export const loteUtil = (l: LoteInfo | undefined, hoje: Date) => {
+  if (!l) return true;
+  const v = validadeEfetiva(l);
+  return l.status === "UTIL" && (!v || v >= hoje);
+};
 
 /**
  * Saldos por item. físico = soma de tudo; utilizável = físico menos lotes vencidos/em quarentena/descartados;
@@ -92,7 +102,7 @@ export async function saldosDosItens(tx: Tx, itemIds?: string[], locationId?: st
   if (locationId) where.locationId = locationId;
   const grupos = await tx.stockMovement.groupBy({ by: ["itemId", "locationId", "lotId"], where, _sum: { quantity: true } });
   const lotIds = [...new Set(grupos.map((g) => g.lotId).filter((x): x is string => !!x))];
-  const lotes = new Map((lotIds.length ? await tx.stockLot.findMany({ where: { id: { in: lotIds } }, select: { id: true, status: true, expiresAt: true } }) : []).map((l) => [l.id, l]));
+  const lotes = new Map((lotIds.length ? await tx.stockLot.findMany({ where: { id: { in: lotIds } }, select: { id: true, status: true, expiresAt: true, effectiveExpiresAt: true } }) : []).map((l) => [l.id, l]));
 
   const mapa = new Map<string, Saldo>();
   const pegar = (id: string) => { let s = mapa.get(id); if (!s) { s = saldoVazio(); mapa.set(id, s); } return s; };
@@ -139,7 +149,7 @@ export async function alocarSaida(tx: Tx, itemId: string, locationId: string, qt
     .filter((g) => g.lotId)
     .map((g) => ({ lotId: g.lotId as string, saldo: g._sum.quantity ?? ZERO, lote: lotes.get(g.lotId as string)! }))
     .filter((c) => c.saldo.gt(0) && (opts.somenteIndisponiveis ? !loteUtil(c.lote, hoje) : loteUtil(c.lote, hoje)))
-    .sort((a, b) => (a.lote.expiresAt?.getTime() ?? Infinity) - (b.lote.expiresAt?.getTime() ?? Infinity) || a.lote.createdAt.getTime() - b.lote.createdAt.getTime());
+    .sort((a, b) => (validadeEfetiva(a.lote)?.getTime() ?? Infinity) - (validadeEfetiva(b.lote)?.getTime() ?? Infinity) || a.lote.createdAt.getTime() - b.lote.createdAt.getTime());
   const semLote = opts.somenteIndisponiveis ? ZERO : (porLote.find((g) => !g.lotId)?._sum.quantity ?? ZERO);
 
   const saida: Alocacao[] = [];
@@ -179,17 +189,19 @@ export type LinhaMovimento = {
   lotCode?: string | null;
   expiresAt?: Date | null;
   loteStatus?: "UTIL" | "QUARENTENA";
+  lotExtra?: DadosLote;
   /** Só o estorno e o ajuste de inventário passam disso: a conta já foi conferida por quem chama. */
   permitirNegativo?: boolean;
 };
 
-export const SAIDAS_COMUNS = ["USO_AVULSO", "VENDA_MANUAL", "PERDA", "AVARIA", "VENCIMENTO", "DEVOLUCAO_FORNECEDOR"] as const;
+export const SAIDAS_COMUNS = ["USO_AVULSO", "VENDA_MANUAL", "DEGUSTACAO", "CONSUMO_INTERNO", "PERDA", "AVARIA", "VENCIMENTO", "DEVOLUCAO_FORNECEDOR"] as const;
 export const ROTULO_MOTIVO: Record<string, string> = {
-  USO_AVULSO: "Uso avulso", VENDA_MANUAL: "Venda manual", PERDA: "Perda", AVARIA: "Avaria", VENCIMENTO: "Vencimento", DEVOLUCAO_FORNECEDOR: "Devolução ao fornecedor",
+  USO_AVULSO: "Uso avulso", DEGUSTACAO: "Degustação", CONSUMO_INTERNO: "Consumo interno", ABERTURA_EMBALAGEM: "Embalagem aberta", CORRECAO: "Correção", VENDA_MANUAL: "Venda manual", PERDA: "Perda", AVARIA: "Avaria", VENCIMENTO: "Vencimento", DEVOLUCAO_FORNECEDOR: "Devolução ao fornecedor",
   DEVOLUCAO_CLIENTE: "Devolução de cliente", USO_DIARIO: "Baixa diária", COMPRA: "Compra", INVENTARIO: "Inventário", PRODUCAO: "Produção", TRANSFERENCIA: "Transferência", IMPORTACAO: "Saldo inicial (importação)", ESTORNO: "Estorno", SALDO_INICIAL: "Saldo inicial",
 };
 
-async function garantirLote(tx: Tx, itemId: string, codigo: string, validade: Date | null | undefined, status: "UTIL" | "QUARENTENA") {
+export type DadosLote = { manufacturedAt?: Date | null; supplierName?: string | null; invoiceId?: string | null; unitCostCents?: number | null; receivedAt?: Date | null };
+async function garantirLote(tx: Tx, itemId: string, codigo: string, validade: Date | null | undefined, status: "UTIL" | "QUARENTENA", extra: DadosLote = {}) {
   const existente = await tx.stockLot.findUnique({ where: { itemId_code: { itemId, code: codigo } } });
   if (existente) {
     if (validade && existente.expiresAt && existente.expiresAt.getTime() !== validade.getTime()) {
@@ -197,7 +209,15 @@ async function garantirLote(tx: Tx, itemId: string, codigo: string, validade: Da
     }
     return existente;
   }
-  return tx.stockLot.create({ data: { itemId, code: codigo, expiresAt: validade ?? null, status } });
+  return tx.stockLot.create({ data: { itemId, code: codigo, expiresAt: validade ?? null, status, manufacturedAt: extra.manufacturedAt ?? null, supplierName: extra.supplierName ?? null, invoiceId: extra.invoiceId ?? null, unitCostCents: extra.unitCostCents ?? null, receivedAt: extra.receivedAt ?? dataOperacional() } });
+}
+
+/** Último custo pago e custo médio ponderado (saldo físico antes × custo médio antigo + entrada × custo novo). Os custos históricos dos movimentos não mudam. */
+async function atualizarCustos(tx: Tx, itemId: string, qtd: Prisma.Decimal, costCents: number) {
+  const it = await tx.stockItem.findUnique({ where: { id: itemId }, select: { avgCostCents: true } });
+  const antes = (await tx.stockMovement.aggregate({ where: { itemId }, _sum: { quantity: true } }))._sum.quantity ?? ZERO;
+  const media = it?.avgCostCents != null && antes.gt(0) ? antes.mul(it.avgCostCents).add(qtd.mul(costCents)).div(antes.add(qtd)).round().toNumber() : costCents;
+  await tx.stockItem.update({ where: { id: itemId }, data: { lastCostCents: costCents, avgCostCents: media } });
 }
 
 /**
@@ -229,7 +249,7 @@ export async function aplicarMovimentos(tx: Tx, entrada: LinhaMovimento[]) {
       const exigeLote = it.trackLots && ["ENTRADA", "PRODUCAO_ENTRADA"].includes(l.kind) && !l.lotId;
       if (exigeLote && (!l.lotCode || !l.expiresAt)) throw erro("LOTE_OBRIGATORIO", `${it.name}: informe o lote e a validade (este item controla lote).`);
       let lotId = l.lotId ?? null;
-      if (!lotId && l.lotCode) lotId = (await garantirLote(tx, l.itemId, l.lotCode.trim(), l.expiresAt, l.loteStatus ?? "UTIL")).id;
+      if (!lotId && l.lotCode) lotId = (await garantirLote(tx, l.itemId, l.lotCode.trim(), l.expiresAt, l.loteStatus ?? "UTIL", { unitCostCents: l.costCents ?? null, ...(l.lotExtra ?? {}) })).id;
       finais.push({ ...l, lotId });
     } else if (l.lotId || l.permitirNegativo) {
       finais.push(l);
@@ -248,6 +268,7 @@ export async function aplicarMovimentos(tx: Tx, entrada: LinhaMovimento[]) {
           throw erro("SALDO_INSUFICIENTE", `Saldo insuficiente de ${it.name}: tem ${fmtQtd(disp, it.unit as Unidade)} e a saída pede ${fmtQtd(l.quantity.abs(), it.unit as Unidade)}. Se o saldo do sistema está errado, faça uma contagem (Inventário).`);
         }
       }
+      if (f.kind === "ENTRADA" && f.quantity.gt(0) && f.costCents != null && f.costCents > 0) await atualizarCustos(tx, f.itemId, f.quantity, f.costCents);
       criados.push(
         await tx.stockMovement.create({
           data: {
@@ -348,7 +369,7 @@ export async function estornarVarios(tx: Tx, ids: string[], userId: string, moti
 // Operações do dia a dia
 // ---------------------------------------------------------------------------
 
-export type LinhaEntrada = { itemId: string; quantity: Prisma.Decimal; unit?: Unidade; costCents?: number | null; lotCode?: string | null; expiresAt?: Date | null; loteStatus?: "UTIL" | "QUARENTENA"; note?: string | null };
+export type LinhaEntrada = { itemId: string; quantity: Prisma.Decimal; unit?: Unidade; costCents?: number | null; lotCode?: string | null; expiresAt?: Date | null; lotExtra?: DadosLote; loteStatus?: "UTIL" | "QUARENTENA"; note?: string | null };
 
 import { converter } from "@/lib/estoque-unidades";
 
@@ -363,7 +384,7 @@ export async function quantidadeNaUnidadeDoItem(tx: Tx, itemId: string, qtd: Pri
   }
 }
 
-export async function registrarEntrada(tx: Tx, p: { userId: string; locationId?: string | null; origin?: string | null; operationalDate?: string | null; chave?: string | null; linhas: LinhaEntrada[]; purchaseLineId?: string | null; reason?: string | null }) {
+export async function registrarEntrada(tx: Tx, p: { userId: string; locationId?: string | null; origin?: string | null; operationalDate?: string | null; chave?: string | null; linhas: LinhaEntrada[]; purchaseLineId?: string | null; reason?: string | null; refType?: string | null; refId?: string | null }) {
   const loc = await escolherLocal(tx, p.locationId);
   const grupo = `ent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const linhas: LinhaMovimento[] = [];
@@ -373,7 +394,7 @@ export async function registrarEntrada(tx: Tx, p: { userId: string; locationId?:
       itemId: l.itemId, locationId: loc.id, quantity: await quantidadeNaUnidadeDoItem(tx, l.itemId, l.quantity, l.unit), kind: "ENTRADA",
       reason: p.reason ?? "COMPRA", origin: p.origin ?? null, note: l.note ?? null, costCents: l.costCents ?? null,
       operationalDate: dataOperacional(p.operationalDate), userId: p.userId, idempotencyKey: p.chave ? `${p.chave}:${i}` : null,
-      groupId: grupo, lotCode: l.lotCode, expiresAt: l.expiresAt, loteStatus: l.loteStatus, purchaseLineId: p.purchaseLineId ?? null,
+      groupId: grupo, lotCode: l.lotCode, expiresAt: l.expiresAt, loteStatus: l.loteStatus, lotExtra: l.lotExtra, purchaseLineId: p.purchaseLineId ?? null, refType: p.refType ?? null, refId: p.refId ?? null,
     });
   }
   return aplicarMovimentos(tx, linhas);
