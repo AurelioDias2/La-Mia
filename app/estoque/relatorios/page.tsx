@@ -5,16 +5,21 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { BuscaItem } from "@/components/estoque/BuscaItem";
 import { DocumentoView } from "@/components/DocumentoView";
 import { api, hojeISO, TIPOS } from "@/components/estoque/util";
+import { useNivel } from "@/components/estoque/NivelContext";
 import type { Documento } from "@/lib/exportacao";
 
-const REL: [string, string][] = [["itens", "Itens cadastrados"], ["posicao", "Posição do estoque"], ["reposicao", "Baixo estoque e reposição"], ["kardex", "Kardex (movimentos do item)"], ["fechamento", "Fechamento diário"], ["producao", "Produção"], ["validade", "Validade e rastreabilidade"], ["compras", "Compras e inventário"]];
+const REL: [string, string][] = [["itens", "Itens cadastrados"], ["posicao", "Posição do estoque"], ["reposicao", "Baixo estoque e reposição"], ["kardex", "Kardex (movimentos do item)"], ["fechamento", "Fechamento diário"], ["producao", "Produção"], ["validade", "Validade e rastreabilidade"], ["compras", "Compras e inventário"], ["abc", "Curva ABC (o que mais consome valor)"], ["giro", "Giro de estoque"], ["cobertura", "Cobertura (quantos dias dura)"], ["acuracidade", "Acurácia do inventário"], ["capital", "Capital parado no estoque"], ["perdas", "Perdas por motivo e item"]];
+const SO_GESTOR = ["abc", "capital"]; // mostram valores em dinheiro
 const USA: Record<string, string[]> = {
   itens: ["categoria", "tipo", "fornecedor"], posicao: ["ate", "categoria", "tipo", "fornecedor", "local"], reposicao: [], kardex: ["periodo", "item", "local"], fechamento: ["ate", "local", "categoria", "tipo"],
   producao: ["periodo", "item"], validade: ["periodo", "dias", "categoria", "tipo"], compras: ["periodo", "fornecedor"],
+  abc: ["periodo", "categoria", "tipo"], giro: ["periodo", "categoria", "tipo", "local"], cobertura: ["categoria", "tipo", "local"], acuracidade: ["periodo", "local"], capital: ["categoria", "tipo", "local"], perdas: ["periodo", "item", "categoria"],
 };
 
 function Conteudo() {
   const sp = useSearchParams();
+  const { gestor } = useNivel();
+  const lista = REL.filter(([v]) => gestor || !SO_GESTOR.includes(v));
   const [id, setId] = useState(sp.get("id") && REL.some((r) => r[0] === sp.get("id")) ? sp.get("id")! : "posicao");
   const [f, setF] = useState({ de: "", ate: "", categoria: "", tipo: "", supplierId: "", locationId: "", dias: "30", itemId: sp.get("itemId") ?? "", itemNome: "" });
   const [doc, setDoc] = useState<Documento | null>(null);
@@ -51,7 +56,7 @@ function Conteudo() {
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold text-vinho-500">Relatórios</h1>
       <div className="card space-y-3">
-        <select className="field-input" value={id} onChange={(e) => setId(e.target.value)}>{REL.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+        <select className="field-input" value={id} onChange={(e) => setId(e.target.value)}>{lista.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
         <div className="grid grid-cols-2 gap-2">
           {usa.includes("periodo") && <><label className="block"><span className="field-label">De</span><input type="date" className="field-input" value={f.de} max={hojeISO()} onChange={(e) => setF({ ...f, de: e.target.value })} /></label><label className="block"><span className="field-label">Até</span><input type="date" className="field-input" value={f.ate} max={hojeISO()} onChange={(e) => setF({ ...f, ate: e.target.value })} /></label></>}
           {usa.includes("ate") && <label className="block"><span className="field-label">{id === "posicao" ? "Data de referência" : "Dia"}</span><input type="date" className="field-input" value={f.ate} max={hojeISO()} onChange={(e) => setF({ ...f, ate: e.target.value })} /></label>}

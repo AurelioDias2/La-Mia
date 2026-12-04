@@ -25,5 +25,5 @@ export const GET = rota("OPERADOR", null, async ({ url, nivel }) => {
   if (formato === "xlsx") return new NextResponse(new Uint8Array(await paraExcel(doc)), { headers: { ...cab, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.xlsx"` } });
   if (formato === "pdf") return new NextResponse(Buffer.from(await paraPdf(doc)), { headers: { ...cab, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${doc.nomeArquivo}.pdf"` } });
   if (formato === "texto") return { texto: paraTexto(doc), titulo: doc.titulo };
-  return { documento: doc, relatorios: RELATORIOS.map((r) => ({ id: r.id, nome: r.nome })) };
+  return { documento: doc, relatorios: RELATORIOS.filter((r) => !r.custo || veCustos(nivel)).map((r) => ({ id: r.id, nome: r.nome })) };
 });

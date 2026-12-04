@@ -1676,6 +1676,8 @@ model StockCount {
   createdById String?
   appliedAt   DateTime?
   appliedById String?
+  blind       Boolean          @default(false) // contagem cega: quem conta não vê o saldo do sistema
+  kind        String           @default("GERAL") // GERAL | PARCIAL | ROTATIVA
 
   lines StockCountLine[]
 
@@ -1692,6 +1694,11 @@ model StockCountLine {
   countedQty   Decimal?   @db.Decimal(18, 4)
   needsRecount Boolean    @default(false) // o saldo mudou durante a contagem
   approved     Boolean    @default(false)
+  recountAsked Boolean    @default(false) // o Gestor pediu para contar de novo
+  firstQty     Decimal?   @db.Decimal(18, 4) // primeira contagem, guardada quando houve recontagem
+  firstExpectedQty Decimal? @db.Decimal(18, 4) // saldo do sistema na primeira contagem (base da acurácia)
+  countedById  String?
+  countedAt    DateTime?
 
   @@unique([countId, itemId])
   @@map("stock_count_lines")

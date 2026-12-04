@@ -20,7 +20,7 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 - **Movimentar** — Entrada, Saída, Baixa do dia, Transferência. Toda movimentação guarda motivo, hora e usuário.
 - **Produção** — receitas com versões; planejar → aprovar (reserva os insumos) → concluir (consome insumos e gera o produto, com lote). Se faltar insumo, a ordem fica **pendente por falta**, sem reservar nada. Estorno desfaz a produção (não é possível se o produto já foi usado).
 - **Compras** — fornecedores, sugestão de compra (consumo médio × prazo de entrega + margem de segurança), pedidos com recebimento parcial.
-- **Inventário** — abrir contagem, contar, revisar diferenças, aplicar (gera ajustes com motivo).
+- **Inventário** — abrir contagem (geral, parcial ou rotativa; comum ou cega), contar, pedir recontagem, revisar diferenças, aplicar (gera ajustes com motivo).
 - **Relatórios** — itens, posição, reposição, kardex, fechamento, produção, validade, compras. Exporta CSV, Excel e PDF (fórmulas em células são neutralizadas).
 - **Ajustes** — importar planilha, locais, acessos, ambiente de treino.
 
@@ -42,6 +42,10 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 
 **Painel da Administração** (`/estoque/painel`): indicadores com filtro por período, setor, categoria e fornecedor; cada cartão abre a lista que o explica. **Extrato** do item com saldo anterior/posterior.
 
+**Inventário (P2)**: três tipos — *Geral* (todos os itens ou uma categoria), *Parcial* (só os itens que você escolher) e *Rotativa* (os N itens que estão há mais tempo sem serem contados; quem nunca foi contado vem primeiro — dá pra rodar o estoque aos poucos, por dia). **Contagem cega**: quem conta não vê o saldo do sistema; o servidor nem envia esse número ao operador (só o Gestor vê). Na cega, o operador não consegue “chutar até bater”: contar de novo só quando o Gestor pedir a **recontagem**. A primeira contagem fica guardada, e a **acurácia** (quantos itens a primeira contagem acertou) aparece na lista de contagens e no relatório. Só o Gestor aprova ajustes; item com recontagem pendente não pode ser ajustado.
+
+**Relatórios novos (P2/P3)**: *Curva ABC* (valor consumido; só Gestor/Admin), *Giro de estoque*, *Cobertura* (quantos dias o disponível dura no ritmo dos últimos 30 dias), *Acurácia do inventário*, *Capital parado* (valor por categoria e itens sem saída há 60+ dias; só Gestor/Admin) e *Perdas* por motivo e por item. O consumo considera venda, uso, baixa diária, degustação, consumo interno e produção; perdas e vencimentos não entram (são outro relatório). Itens sem custo cadastrado ficam fora das contas em dinheiro e são contados à parte.
+
 **Permissões**: exportar CSV/Excel/PDF só Gestor+; operador não vê custo; configurações só Administração; aprovar perdas/correções só Gestor+.
 
 ## Limitações e dependências (honesto)
@@ -49,12 +53,12 @@ As regras são conferidas no servidor a cada ação (esconder botão na tela nã
 - Leitura de **foto/PDF por IA** só funciona com `LEITURA_IA_ATIVA=true` e `ANTHROPIC_API_KEY` na Vercel. Sem isso, a nota abre para digitação manual (o arquivo fica guardado). O **XML** não depende de IA.
 - Arquivos de nota: até 4 MB (limite da Vercel) e ficam no banco.
 - Unidades de nota que não convertem (CX, SC, PC…) não são comparadas automaticamente com o recebido; o operador digita o recebido na unidade do item.
-- **Ainda não implementado** (P2/P3 da especificação): cotação comparativa de fornecedores, fluxo de solicitações/transferências com aprovação, inventário cego/rotativo, relatórios ABC/giro/cobertura/acuracidade, previsões. Dupla verificação (2FA) e backups dependem de configuração externa (conta/Neon), não do código.
+- **Ainda não implementado** (P2/P3 da especificação): cotação comparativa de fornecedores, fluxo de solicitações/transferências com aprovação, previsões. Dupla verificação (2FA) e backups dependem de configuração externa (conta/Neon), não do código.
 - As telas foram verificadas por build e testes automáticos; **não** foram inspecionadas visualmente em navegador (sem login local de teste).
 
 ## Plano de reversão
 
-A migração `20261208000000_estoque_v2` é **aditiva** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
+As migrações `20261208000000_estoque_v2`, `20261208000001_estoque_inventario_cego` e `20261208000002_estoque_contagem_acuracia` são **aditivas** (só cria colunas/tabelas, nada é apagado nem alterado). Para voltar atrás: reverter o commit no GitHub (a Vercel publica a versão anterior; as colunas novas ficam sem uso e não atrapalham). Dados de notas, perdas e fechamentos ficam preservados.
 
 ## Regras importantes
 

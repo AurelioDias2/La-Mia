@@ -76,10 +76,14 @@ export const pedidoAcaoSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("receber"), chave: z.string().min(8), locationId: z.string().optional().nullable(), linhas: z.array(z.object({ lineId: z.string(), quantity: zQtdOpc, pacotes: zQtdOpc, costCents: centavos, lotCode: z.string().optional().nullable(), expiresAt: zDia.optional().nullable() })).min(1) }),
 ]);
 
-export const contagemSchema = z.object({ locationId: z.string().optional().nullable(), category: z.string().trim().optional().nullable() });
+export const contagemSchema = z.object({
+  locationId: z.string().optional().nullable(), category: z.string().trim().optional().nullable(),
+  blind: z.boolean().optional(), kind: z.enum(["GERAL", "PARCIAL", "ROTATIVA"]).optional(), itemIds: z.array(z.string()).max(500).optional().nullable(), quantidade: z.number().int().min(1).max(200).optional().nullable(),
+});
 export const contagemAcaoSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("contar"), itemId: z.string(), quantity: zQtd }),
   z.object({ acao: z.literal("aplicar"), aprovar: z.array(z.string()).min(1, "Marque as diferenças que você aprova."), encerrar: z.boolean().optional() }),
+  z.object({ acao: z.literal("recontar"), itemIds: z.array(z.string()).min(1, "Marque quais itens precisam ser contados de novo.") }),
   z.object({ acao: z.literal("encerrar") }),
   z.object({ acao: z.literal("cancelar") }),
 ]);
