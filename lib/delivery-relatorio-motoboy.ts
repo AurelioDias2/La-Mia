@@ -97,3 +97,30 @@ export async function relatorioMotoboy(tx: Tx, p: { motoboyId: string; de: Date;
 
   return { motoboy: { id: motoboy.id, nome: motoboy.nickname || motoboy.fullName }, de: iso(p.de), ate: iso(p.ate), dias, totais: tot, ocorrencias, entregasNoPeriodo: erros.totais.entregasNoPeriodo, pagamentos, pagoCents };
 }
+
+export type RelatorioMotoboy = Awaited<ReturnType<typeof relatorioMotoboy>>;
+
+/**
+ * Todos os motoboys que tiveram atividade no período, cada um com o seu relatório completo (separado),
+ * mais um resumo lado a lado e o total geral. Quem não fez nada no período não aparece.
+ */
+export async function relatorioTodosMotoboys(tx: Tx, p: { de: Date; ate: Date; comPagamentos: boolean }) {
+  const todos = await tx.motoboy.findMany({ select: { id: true, fullName: true, nickname: true } });
+  todos.sort((a, b) => (a.nickname || a.fullName).localeCompare(b.nickname || b.fullName, "pt-BR"));
+  const relatorios: RelatorioMotoboy[] = [];
+  for (const m of todos) {
+    const r = await relatorioMotoboy(tx, { motoboyId: m.id, de: p.de, ate: p.ate, comPagamentos: p.comPagamentos });
+    if (r.dias.length > 0) relatorios.push(r);
+  }
+  const soma = (f: (r: RelatorioMotoboy) => number) => relatorios.reduce((a, r) => a + f(r), 0);
+  return {
+    de: iso(p.de), ate: iso(p.ate), relatorios,
+    totais: {
+      entregas: soma((r) => r.totais.entregas), ifoodCents: soma((r) => r.totais.ifoodCents), manualCents: soma((r) => r.totais.manualCents),
+      siteQtd: soma((r) => r.totais.siteQtd), siteCents: soma((r) => r.totais.siteCents),
+      reentregaCents: soma((r) => r.totais.reentregaCents), retornoCents: soma((r) => r.totais.retornoCents), extrasCents: soma((r) => r.totais.extrasCents),
+      ajudaCombustivelCents: soma((r) => r.totais.ajudaCombustivelCents), cartaoCents: soma((r) => r.totais.cartaoCents), totalCents: soma((r) => r.totais.totalCents),
+      pagoCents: p.comPagamentos ? soma((r) => r.pagoCents ?? 0) : null,
+    },
+  };
+}

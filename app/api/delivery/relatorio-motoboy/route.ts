@@ -3,11 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { requireDelivery } from "@/lib/session";
 import { naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
 import { dataDoExpediente } from "@/lib/delivery-date";
-import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
+import { relatorioMotoboy, relatorioTodosMotoboys } from "@/lib/delivery-relatorio-motoboy";
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 
-// Tudo que um motoboy fez no período (?motoboyId=&de=&ate=). Todo mundo do Delivery vê; pagamentos só Administração/Responsável.
+// Tudo que um motoboy fez no período (?motoboyId=&de=&ate=); motoboyId=todos traz todos de uma vez. Todo mundo do Delivery vê; pagamentos só Administração/Responsável.
 export async function GET(req: Request) {
   const { level, error } = await requireDelivery();
   if (error) return naoAutorizado();
@@ -21,7 +21,10 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "PERIODO_INVALIDO", message: "Período inválido (máximo 93 dias)." }, { status: 400 });
   }
   try {
-    return NextResponse.json(await relatorioMotoboy(prisma, { motoboyId, de, ate, comPagamentos: level === "ADMIN" || level === "RESPONSAVEL" }));
+    const comPagamentos = level === "ADMIN" || level === "RESPONSAVEL";
+    // "todos" = o relatório de cada motoboy, separado, de uma vez só.
+    if (motoboyId === "todos") return NextResponse.json({ todos: true, ...(await relatorioTodosMotoboys(prisma, { de, ate, comPagamentos })) });
+    return NextResponse.json(await relatorioMotoboy(prisma, { motoboyId, de, ate, comPagamentos }));
   } catch (e) {
     return tratarErroDelivery(e);
   }

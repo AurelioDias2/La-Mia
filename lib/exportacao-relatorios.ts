@@ -1,6 +1,6 @@
 // Monta os Documentos (mensagem / PDF / Excel) a partir dos dados que as telas já mostram.
 import type { Documento, Secao } from "@/lib/exportacao";
-import type { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
+import type { relatorioMotoboy, relatorioTodosMotoboys } from "@/lib/delivery-relatorio-motoboy";
 import type { analisarPeriodo, analisarErros, ErroLinha } from "@/lib/delivery-analises";
 import type { resumoGeral } from "@/lib/delivery-fechamento";
 import type { resumoPagamentos } from "@/lib/delivery-pagamentos";
@@ -181,6 +181,37 @@ export function docRelatorioMotoboy(r: Rel): Documento {
       linhas: r.pagamentos.map((p) => [p.tipo === "PAGAMENTO" ? "Pagamento" : "Adiantamento", p.forma === "PIX" ? "Pix" : "Dinheiro", periodo(p.de, p.ate), p.status === "ESTORNADO" ? "estornado" : "ok", { c: p.valorCents }]) });
   }
   return { titulo: `Relatório do motoboy: ${r.motoboy.nome}`, subtitulo: `Período: ${periodo(r.de, r.ate)}`, secoes, nomeArquivo: `relatorio-${slugArquivo(r.motoboy.nome)}-${r.de}${r.de === r.ate ? "" : `-a-${r.ate}`}` };
+}
+
+type Todos = Awaited<ReturnType<typeof relatorioTodosMotoboys>>;
+
+/** Todos os motoboys escolhidos de uma vez: resumo lado a lado e, depois, o relatório completo de CADA um, separado. */
+export function docRelatorioTodosMotoboys(t: Todos): Documento {
+  const secoes: Secao[] = [];
+  if (t.relatorios.length === 0) {
+    secoes.push({ tipo: "texto", titulo: "Resumo", paragrafos: ["Nenhum motoboy teve atividade lançada nesse período."] });
+  } else {
+    secoes.push({
+      tipo: "linhas", titulo: "Quanto cada motoboy fez no período",
+      linhas: [
+        ...t.relatorios.map((r) => ({ rotulo: `${r.motoboy.nome} (${r.totais.entregas} entrega${r.totais.entregas === 1 ? "" : "s"}, ${r.totais.diasTrabalhados} dia${r.totais.diasTrabalhados === 1 ? "" : "s"})`, valor: { c: r.totais.totalCents } })),
+        { rotulo: "TOTAL GERAL", valor: { c: t.totais.totalCents }, destaque: true },
+      ],
+    });
+    secoes.push({
+      tipo: "tabela", titulo: "Lado a lado",
+      colunas: [{ titulo: "Motoboy", peso: 2 }, { titulo: "Dias", peso: 0.6 }, { titulo: "Entregas", peso: 0.9 }, { titulo: "iFood + manuais", peso: 1.3, dinheiro: true }, { titulo: "Site", peso: 1.1, dinheiro: true }, { titulo: "Reent.+ret.", peso: 1.2, dinheiro: true }, { titulo: "Extras", peso: 1, dinheiro: true }, { titulo: "Combust.", peso: 1, dinheiro: true }, { titulo: "TOTAL", peso: 1.3, dinheiro: true }],
+      linhas: [
+        ...t.relatorios.map((r) => [r.motoboy.nome, r.totais.diasTrabalhados, r.totais.entregas, { c: r.totais.ifoodCents + r.totais.manualCents }, { c: r.totais.siteCents }, { c: r.totais.reentregaCents + r.totais.retornoCents }, { c: r.totais.extrasCents }, { c: r.totais.ajudaCombustivelCents }, { c: r.totais.totalCents }]),
+        ["TOTAL GERAL", "", t.totais.entregas, { c: t.totais.ifoodCents + t.totais.manualCents }, { c: t.totais.siteCents }, { c: t.totais.reentregaCents + t.totais.retornoCents }, { c: t.totais.extrasCents }, { c: t.totais.ajudaCombustivelCents }, { c: t.totais.totalCents }],
+      ],
+    });
+    secoes.push({ tipo: "barras", titulo: "Total por motoboy", barras: t.relatorios.map((r) => ({ rotulo: r.motoboy.nome, centavos: r.totais.totalCents })) });
+    for (const r of t.relatorios) {
+      for (const s of docRelatorioMotoboy(r).secoes) secoes.push({ ...s, titulo: `${r.motoboy.nome} — ${s.titulo ?? "Detalhes"}` });
+    }
+  }
+  return { titulo: "Relatório de todos os motoboys", subtitulo: `Período: ${periodo(t.de, t.ate)}`, secoes, nomeArquivo: `relatorio-todos-motoboys-${t.de}${t.de === t.ate ? "" : `-a-${t.ate}`}` };
 }
 
 /** Todos os motoboys no período + pedidos errados e prejuízo. */

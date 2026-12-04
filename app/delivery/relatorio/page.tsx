@@ -25,6 +25,7 @@ type Rel = {
   pagamentos: { id: string; tipo: string; forma: string; valorCents: number; de: string; ate: string; status: string; evidenceId: string }[] | null; pagoCents: number | null;
 };
 type Ocorrencia = { id: string; data: string; origem: string; numero: string | null; cliente: string | null; tipoErro: string; setor: string | null; envolvido: string | null; produtos: string[]; produtosCents: number; reentregaCents: number; retornoCents: number; outrasCents: number; prejuizoCents: number; motoboyReenvio: string; motoboyOriginal: string | null; evidenceId: string };
+type Todos = { todos: true; de: string; ate: string; relatorios: Rel[]; totais: { totalCents: number } };
 const TIPO_ERRO: Record<string, string> = TIPOS_ERRO;
 
 const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -41,12 +42,27 @@ function atalho(k: "hoje" | "ontem" | "3dias" | "semana" | "mes") {
   return { de: `${h.slice(0, 8)}01`, ate: h };
 }
 
+function linha(p: Pedido) {
+  return (
+    <div key={p.id} className={`flex items-start justify-between gap-2 border-t border-carvao-100 py-1.5 first:border-0 ${p.status === "CANCELADO" ? "opacity-50 line-through" : ""}`}>
+      <div>
+        <p className="text-sm text-carvao-900">{hora(p.hora)} · {p.origem === "IFOOD" ? "iFood" : "Manual"}{p.numero && ` #${p.numero}`} · {p.cliente ?? "sem nome"}</p>
+        <p className="text-xs text-carvao-500">{p.bairro}{p.ifoodCents != null && ` · iFood ${formatBRL(p.ifoodCents)}`}{p.jaNoSite && " · já no site próprio"}{p.conferencia === "PENDENTE" && " · a conferir"}</p>
+        {p.motivos.filter((m) => m.startsWith("VALOR_DIVERGENTE")).map((m) => <p key={m} className="text-xs font-semibold text-vinho-500">⚠ {rotuloMotivo(m)}</p>)}
+        <a href={`/api/delivery/evidence/${p.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">Ver nota</a>
+      </div>
+      <p className="shrink-0 text-sm font-semibold text-vinho-500">{p.lojaCents != null ? formatBRL(p.lojaCents) : "—"}{p.provisoria && "*"}</p>
+    </div>
+  );
+}
+
 export default function RelatorioMotoboyPage() {
   const [motoboys, setMotoboys] = useState<Motoboy[]>([]);
   const [motoboyId, setMotoboyId] = useState("");
   const [de, setDe] = useState(hojeISO());
   const [ate, setAte] = useState(hojeISO());
   const [rel, setRel] = useState<Rel | null>(null);
+  const [todos, setTodos] = useState<Todos | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
@@ -69,21 +85,9 @@ export default function RelatorioMotoboyPage() {
     const res = await fetch(`/api/delivery/relatorio-motoboy?motoboyId=${id}&de=${deX}&ate=${ateX}`);
     setCarregando(false);
     const d = await res.json();
-    if (!res.ok) { setRel(null); setErro(d?.message ?? "Não foi possível carregar."); return; }
-    setRel(d);
+    if (!res.ok) { setRel(null); setTodos(null); setErro(d?.message ?? "Não foi possível carregar."); return; }
+    if (d.todos) { setRel(null); setTodos(d); } else { setTodos(null); setRel(d); }
   }
-
-  const linha = (p: Pedido) => (
-    <div key={p.id} className={`flex items-start justify-between gap-2 border-t border-carvao-100 py-1.5 first:border-0 ${p.status === "CANCELADO" ? "opacity-50 line-through" : ""}`}>
-      <div>
-        <p className="text-sm text-carvao-900">{hora(p.hora)} · {p.origem === "IFOOD" ? "iFood" : "Manual"}{p.numero && ` #${p.numero}`} · {p.cliente ?? "sem nome"}</p>
-        <p className="text-xs text-carvao-500">{p.bairro}{p.ifoodCents != null && ` · iFood ${formatBRL(p.ifoodCents)}`}{p.jaNoSite && " · já no site próprio"}{p.conferencia === "PENDENTE" && " · a conferir"}</p>
-        {p.motivos.filter((m) => m.startsWith("VALOR_DIVERGENTE")).map((m) => <p key={m} className="text-xs font-semibold text-vinho-500">⚠ {rotuloMotivo(m)}</p>)}
-        <a href={`/api/delivery/evidence/${p.evidenceId}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-carvao-700 hover:underline">Ver nota</a>
-      </div>
-      <p className="shrink-0 text-sm font-semibold text-vinho-500">{p.lojaCents != null ? formatBRL(p.lojaCents) : "—"}{p.provisoria && "*"}</p>
-    </div>
-  );
 
   return (
     <div className="space-y-4">
@@ -93,8 +97,9 @@ export default function RelatorioMotoboyPage() {
       </div>
 
       <div className="card space-y-2">
-        <select className="field-input" value={motoboyId} onChange={(e) => { setMotoboyId(e.target.value); setRel(null); if (e.target.value) carregar(e.target.value); }}>
+        <select className="field-input" value={motoboyId} onChange={(e) => { setMotoboyId(e.target.value); setRel(null); setTodos(null); if (e.target.value) carregar(e.target.value); }}>
           <option value="">Escolher motoboy…</option>
+          <option value="todos">★ Todos os motoboys</option>
           {motoboys.map((m) => <option key={m.id} value={m.id}>{nome(m)}{!m.active ? " (inativo)" : ""}</option>)}
         </select>
         <div className="flex flex-wrap gap-2">
@@ -110,8 +115,48 @@ export default function RelatorioMotoboyPage() {
         {erro && <p className="text-sm text-vinho-500">{erro}</p>}
       </div>
 
-      {rel && (
+      {rel && <DetalheMotoboy rel={rel} exportar />}
+
+      {todos && (
         <>
+          <div className="card space-y-1 text-sm">
+            <p className="font-display text-lg font-semibold text-vinho-500">Todos os motoboys · {br(todos.de)} a {br(todos.ate)}</p>
+            {todos.relatorios.length === 0 && <p className="text-carvao-500">Nenhum motoboy teve atividade lançada nesse período.</p>}
+            {todos.relatorios.map((r) => (
+              <p key={r.motoboy.id} className="flex justify-between gap-2 border-t border-carvao-100 py-1 first:border-0">
+                <span>{r.motoboy.nome} <span className="text-xs text-carvao-500">· {r.totais.entregas} entrega{r.totais.entregas === 1 ? "" : "s"} · {r.totais.diasTrabalhados} dia{r.totais.diasTrabalhados === 1 ? "" : "s"}</span></span>
+                <span className="font-semibold text-carvao-900">{formatBRL(r.totais.totalCents)}</span>
+              </p>
+            ))}
+            {todos.relatorios.length > 0 && (
+              <p className="flex justify-between border-t border-carvao-100 pt-1 font-semibold text-vinho-500"><span>Total geral</span><span>{formatBRL(todos.totais.totalCents)}</span></p>
+            )}
+          </div>
+          {todos.relatorios.length > 0 && (
+            <>
+              <ExportarBotoes params={{ relatorio: "motoboy", motoboyId: "todos", de: todos.de, ate: todos.ate }} rotulo="Enviar / baixar o relatório de todos (cada motoboy separado)" />
+              <div className="card"><GraficoBarras titulo="Total por motoboy" barras={todos.relatorios.map((r) => ({ rotulo: r.motoboy.nome, centavos: r.totais.totalCents }))} /></div>
+              <p className="text-xs text-carvao-500">Toque no nome para abrir o relatório completo de cada um.</p>
+              {todos.relatorios.map((r) => (
+                <details key={r.motoboy.id} className="rounded-card border border-carvao-100 bg-white">
+                  <summary className="flex cursor-pointer items-center justify-between gap-2 p-3 font-display text-lg font-semibold text-vinho-500">
+                    <span>{r.motoboy.nome}</span><span className="text-carvao-900">{formatBRL(r.totais.totalCents)}</span>
+                  </summary>
+                  <div className="space-y-4 p-3 pt-0"><DetalheMotoboy rel={r} /></div>
+                </details>
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Relatório completo de UM motoboy (usado sozinho e dentro de “Todos os motoboys”). */
+function DetalheMotoboy({ rel, exportar = false }: { rel: Rel; exportar?: boolean }) {
+  return (
+    <>
           <div className="card space-y-1 text-sm">
             <p className="font-display text-lg font-semibold text-vinho-500">{rel.motoboy.nome} · {br(rel.de)} a {br(rel.ate)}</p>
             <p className="flex justify-between"><span>Entregas lançadas</span><span className="font-semibold">{rel.totais.entregas}</span></p>
@@ -133,7 +178,7 @@ export default function RelatorioMotoboyPage() {
             )}
           </div>
 
-          <ExportarBotoes params={{ relatorio: "motoboy", motoboyId: rel.motoboy.id, de: rel.de, ate: rel.ate }} />
+          {exportar && <ExportarBotoes params={{ relatorio: "motoboy", motoboyId: rel.motoboy.id, de: rel.de, ate: rel.ate }} />}
           {rel.dias.length > 1 && (
             <div className="card"><GraficoBarras titulo="Total por dia" barras={rel.dias.map((d) => ({ rotulo: br(d.data), centavos: d.totalDiaCents }))} /></div>
           )}
@@ -216,8 +261,6 @@ export default function RelatorioMotoboyPage() {
               ))}
             </div>
           )}
-        </>
-      )}
-    </div>
+    </>
   );
 }

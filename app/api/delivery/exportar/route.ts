@@ -4,13 +4,13 @@ import { requireDelivery } from "@/lib/session";
 import { naoAutorizado, tratarErroDelivery } from "@/lib/delivery-http";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { analisarErros, analisarPeriodo } from "@/lib/delivery-analises";
-import { relatorioMotoboy } from "@/lib/delivery-relatorio-motoboy";
+import { relatorioMotoboy, relatorioTodosMotoboys } from "@/lib/delivery-relatorio-motoboy";
 import { resumoDetalhadoDoDia } from "@/lib/delivery-resumo-dia";
 import { lerRelatoriosSiteDoDia } from "@/lib/delivery-leitura-relatorio";
 import { docResumoDia } from "@/lib/exportacao-resumo-dia";
 import { reclamacoesDoPeriodo } from "@/lib/delivery-reclamacoes";
 import { periodoDoCiclo, resumoPagamentos, type Ciclo } from "@/lib/delivery-pagamentos";
-import { docAnalisePeriodo, docPagamentos, docRelatorioMotoboy } from "@/lib/exportacao-relatorios";
+import { docAnalisePeriodo, docPagamentos, docRelatorioMotoboy, docRelatorioTodosMotoboys } from "@/lib/exportacao-relatorios";
 import { paraExcel, paraPdf, paraTexto, type Documento } from "@/lib/exportacao";
 import { idsDeFotos, limitarFotos, prepararFotos } from "@/lib/exportacao-fotos";
 
@@ -44,7 +44,9 @@ export async function GET(req: Request) {
     if (relatorio === "motoboy") {
       const id = q.get("motoboyId");
       if (!id) return erro(400, "Escolha o motoboy.");
-      doc = docRelatorioMotoboy(await relatorioMotoboy(prisma, { motoboyId: id, de, ate, comPagamentos: gerente }));
+      doc = id === "todos"
+        ? docRelatorioTodosMotoboys(await relatorioTodosMotoboys(prisma, { de, ate, comPagamentos: gerente }))
+        : docRelatorioMotoboy(await relatorioMotoboy(prisma, { motoboyId: id, de, ate, comPagamentos: gerente }));
     } else if (relatorio === "periodo") {
       if (!gerente) return erro(403, "Esse relatório é da Administração e do responsável pelo setor.", "ACESSO_NAO_AUTORIZADO");
       const [a, e] = await Promise.all([analisarPeriodo(prisma, de, ate), analisarErros(prisma, de, ate)]);
