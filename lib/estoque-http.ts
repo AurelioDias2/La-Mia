@@ -6,6 +6,18 @@ import { CodigoExistenteError } from "@/lib/estoque-itens";
 import { UnidadeIncompativelError, lerQuantidade } from "@/lib/estoque-unidades";
 import { tratarErroDelivery } from "@/lib/delivery-http";
 
+const CAMPOS: Record<string, string> = {
+  minQty: "Estoque mínimo", targetQty: "Estoque-alvo", safetyQty: "Margem de segurança", costCents: "Custo", saldoInicial: "Quanto tem agora", packagings: "Apresentação de compra",
+  quantity: "Quantidade", expiresAt: "Validade", name: "Nome",
+};
+/** Diz QUAL campo está errado (“Estoque mínimo: Quantidade inválida.”), pra quem preenche saber onde corrigir. */
+function mensagemDoErro(i: z.ZodIssue | undefined) {
+  if (!i) return "Dados inválidos.";
+  const campo = [...i.path].reverse().map(String).find((p) => CAMPOS[p]) ?? (i.path.map(String).find((p) => CAMPOS[p]));
+  const dedicado = i.path.includes("saldoInicial") ? CAMPOS.saldoInicial : i.path.includes("packagings") ? CAMPOS.packagings : campo ? CAMPOS[campo] : null;
+  return dedicado ? `${dedicado}: ${i.message}` : i.message;
+}
+
 const ORDEM: Record<NivelEstoque, number> = { OPERADOR: 1, PRODUCAO: 2, GESTOR: 3, ADMIN: 4 };
 
 export type Ctx<S extends ZodTypeAny | null> = {
@@ -46,7 +58,7 @@ export function rota<S extends ZodTypeAny | null = null>(minimo: NivelEstoque, s
     let data: unknown;
     if (schema) {
       const parsed = schema.safeParse(await req.json().catch(() => null));
-      if (!parsed.success) return NextResponse.json({ error: "DADOS_INVALIDOS", message: parsed.error.issues[0]?.message ?? "Dados inválidos." }, { status: 400 });
+      if (!parsed.success) return NextResponse.json({ error: "DADOS_INVALIDOS", message: mensagemDoErro(parsed.error.issues[0]) }, { status: 400 });
       data = parsed.data;
     }
     try {

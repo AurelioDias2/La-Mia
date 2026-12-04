@@ -24,7 +24,8 @@ export function converter(qtd: Prisma.Decimal.Value, de: Unidade, para: Unidade)
 /** Texto digitado ("1,5", "2.000,25") → Decimal. Aceita vírgula. null se inválido. */
 export function lerQuantidade(t: string | number | null | undefined): Prisma.Decimal | null {
   if (t === null || t === undefined) return null;
-  let s = String(t).trim().replace(/\s/g, "");
+  // Tolera a unidade digitada junto ("25 kg", "1,5 L", "12 un"): só o número conta.
+  let s = String(t).trim().replace(/^r\$/i, "").replace(/\s*(kg|quilos?|gramas?|gr|g|litros?|lt|l|ml|unidades?|unid|und|un)\.?$/i, "").replace(/\s/g, "");
   if (!s) return null;
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");

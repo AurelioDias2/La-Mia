@@ -179,3 +179,14 @@ describe("estoque — movimentos", () => {
     await expect(prisma.$transaction((t) => aplicarMovimentos(t, [{ itemId: agua.id, locationId: loc.id, quantity: D(1), kind: "ENTRADA", operationalDate: dataOperacional(), userId: adm.id }]))).rejects.toThrow(/não controla saldo/i);
   });
 });
+
+describe("estoque — quantidade digitada com a unidade junto", () => {
+  it("aceita “25 kg”, “1,5 L”, “12 un” e rejeita texto sem número", async () => {
+    const { lerQuantidade } = await import("../lib/estoque-unidades");
+    expect(lerQuantidade("25 kg")?.toString()).toBe("25");
+    expect(lerQuantidade("1,5 L")?.toString()).toBe("1.5");
+    expect(lerQuantidade("12un")?.toString()).toBe("12");
+    expect(lerQuantidade("120")?.toString()).toBe("120");
+    expect(lerQuantidade("muito")).toBeNull();
+  });
+});

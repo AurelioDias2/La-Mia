@@ -10,7 +10,12 @@ export type ItemInicial = {
   id?: string; name: string; type: string; unit: string; category: string; aliases: string; codigos: string[]; cost: string; min: string; target: string; safety: string;
   controlled: boolean; trackLots: boolean; active: boolean; supplierId: string; packagings: { name: string; quantity: string }[];
 };
-export const itemVazio = (codigo?: string): ItemInicial => ({ name: "", type: "INGREDIENTE", unit: "KG", category: "", aliases: "", codigos: codigo ? [codigo] : [], cost: "", min: "", target: "", safety: "", controlled: true, trackLots: false, active: true, supplierId: "", packagings: [] });
+/** Texto da busca que parece nome (tem letras) vira o NOME do item; só número/código de barras vira código. */
+export const itemVazio = (codigo?: string): ItemInicial => {
+  const ehNome = !!codigo && /[A-Za-zÀ-ÿ]{2,}/.test(codigo);
+  return { ...itemBase(), name: ehNome ? codigo! : "", codigos: codigo && !ehNome ? [codigo] : [] };
+};
+const itemBase = (): ItemInicial => ({ name: "", type: "INGREDIENTE", unit: "KG", category: "", aliases: "", codigos: [], cost: "", min: "", target: "", safety: "", controlled: true, trackLots: false, active: true, supplierId: "", packagings: [] });
 
 /** Cadastro e edição de item. Custo, mínimo, alvo e lote só aparecem pro Gestor (o servidor também recusa de quem não pode). */
 export function ItemForm({ inicial, fornecedores, unidadeTravada = false, onSalvo }: { inicial: ItemInicial; fornecedores: { id: string; name: string }[]; unidadeTravada?: boolean; onSalvo: (id: string) => void }) {
@@ -50,80 +55,88 @@ export function ItemForm({ inicial, fornecedores, unidadeTravada = false, onSalv
     onSalvo(id);
   }
 
+  const campoCodigos = !editando && (
+    <div className="space-y-3">
+      <p className="field-label">Códigos de barras</p>
+      <p className="text-xs text-carvao-500">Sem código de barras? Tudo bem: o sistema cria um código interno (LM-…) para você imprimir a etiqueta.</p>
+      {f.codigos.map((c) => (
+        <div key={c} className="flex items-center justify-between rounded-xl border border-carvao-100 px-3 py-2 text-sm"><span className="font-mono">{c}</span><button type="button" className="text-xs font-semibold text-red-700" onClick={() => up({ codigos: f.codigos.filter((x) => x !== c) })}>remover</button></div>
+      ))}
+      <div className="flex gap-2">
+        <input className="field-input flex-1 font-mono" inputMode="numeric" placeholder="Digite ou escaneie" value={novoCodigo} onChange={(e) => setNovoCodigo(e.target.value)} />
+        <button type="button" className="btn-secondary px-3" onClick={() => setScan(true)}>📷</button>
+        <button type="button" className="btn-secondary px-3" onClick={() => { const c = novoCodigo.trim(); if (c && !f.codigos.includes(c)) up({ codigos: [...f.codigos, c] }); setNovoCodigo(""); }}>Adicionar</button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
+      {/* O essencial: nome, medida, quanto tem agora e quando avisar. O resto fica em “Mais opções”. */}
       <div className="card space-y-3">
         <label className="block"><span className="field-label">Nome do item</span><input className="field-input" value={f.name} onChange={(e) => up({ name: e.target.value })} placeholder="Ex.: Farinha de trigo" /></label>
         <div className="grid grid-cols-2 gap-3">
-          <label className="block"><span className="field-label">Tipo</span>
-            <select className="field-input" value={f.type} onChange={(e) => up({ type: e.target.value })}>{Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label className="block"><span className="field-label">Unidade de estoque</span>
             <select className="field-input" value={f.unit} disabled={unidadeTravada} onChange={(e) => up({ unit: e.target.value })}>{Object.entries(UNIDADES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="block"><span className="field-label">Tipo</span>
+            <select className="field-input" value={f.type} onChange={(e) => up({ type: e.target.value })}>{Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         </div>
         {unidadeTravada && <p className="text-xs text-carvao-500">A unidade não muda depois que o item tem movimentos. Use “apresentação de compra” (ex.: saco 25 kg) para comprar em outra medida.</p>}
-        <label className="block"><span className="field-label">Categoria (opcional)</span><input className="field-input" value={f.category} onChange={(e) => up({ category: e.target.value })} placeholder="Ex.: Secos, Laticínios, Embalagens" /></label>
-        <label className="block"><span className="field-label">Outros nomes / apelidos (separe por vírgula)</span><input className="field-input" value={f.aliases} onChange={(e) => up({ aliases: e.target.value })} placeholder="Ex.: trigo, farinha branca" /></label>
-        <label className="block"><span className="field-label">Foto do item (opcional)</span>
-          <input type="file" accept="image/*" capture="environment" className="block w-full text-sm" onChange={(e) => setFoto(e.target.files?.[0] ?? null)} /></label>
-        {foto && <p className="text-xs text-carvao-500">Foto escolhida: {foto.name}</p>}
-      </div>
-
-      {!editando && (
-        <div className="card space-y-3">
-          <p className="field-label">Códigos de barras</p>
-          <p className="text-xs text-carvao-500">Sem código de barras? Tudo bem: o sistema cria um código interno (LM-…) para você imprimir a etiqueta.</p>
-          {f.codigos.map((c) => (
-            <div key={c} className="flex items-center justify-between rounded-xl border border-carvao-100 px-3 py-2 text-sm"><span className="font-mono">{c}</span><button type="button" className="text-xs font-semibold text-red-700" onClick={() => up({ codigos: f.codigos.filter((x) => x !== c) })}>remover</button></div>
-          ))}
-          <div className="flex gap-2">
-            <input className="field-input flex-1 font-mono" inputMode="numeric" placeholder="Digite ou escaneie" value={novoCodigo} onChange={(e) => setNovoCodigo(e.target.value)} />
-            <button type="button" className="btn-secondary px-3" onClick={() => setScan(true)}>📷</button>
-            <button type="button" className="btn-secondary px-3" onClick={() => { const c = novoCodigo.trim(); if (c && !f.codigos.includes(c)) up({ codigos: [...f.codigos, c] }); setNovoCodigo(""); }}>Adicionar</button>
-          </div>
-        </div>
-      )}
-
-      <div className="card space-y-3">
-        <p className="field-label">Apresentações de compra</p>
-        <p className="text-xs text-carvao-500">Como você compra: “saco 25 kg”, “caixa com 12”. Serve para pedir ao fornecedor e receber a mercadoria.</p>
-        {f.packagings.map((p, i) => (
-          <div key={i} className="grid grid-cols-[1fr_7rem_auto] gap-2">
-            <input className="field-input" placeholder="Ex.: saco 25 kg" value={p.name} onChange={(e) => up({ packagings: f.packagings.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-            <input className="field-input" inputMode="decimal" placeholder={`em ${UNIDADES[f.unit]}`} value={p.quantity} onChange={(e) => up({ packagings: f.packagings.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)) })} />
-            <button type="button" className="px-2 text-sm font-semibold text-red-700" onClick={() => up({ packagings: f.packagings.filter((_, j) => j !== i) })}>✕</button>
-          </div>
-        ))}
-        <button type="button" className="btn-secondary text-sm" onClick={() => up({ packagings: [...f.packagings, { name: "", quantity: "" }] })}>+ Adicionar apresentação</button>
-      </div>
-
-      {gestor && (
-        <div className="card space-y-3">
-          <p className="field-label">Gestão (só o Gestor vê)</p>
+        {!editando && (
           <div className="grid grid-cols-2 gap-3">
+            <label className="block"><span className="field-label">Quanto tem agora ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" placeholder="Ex.: 120" value={sIni.qtd} onChange={(e) => setSIni({ ...sIni, qtd: e.target.value })} /></label>
+            <label className="block"><span className="field-label">Validade (opcional)</span><input type="date" className="field-input" value={sIni.validade} onChange={(e) => setSIni({ ...sIni, validade: e.target.value })} /></label>
+          </div>
+        )}
+        {gestor && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block"><span className="field-label">Avisar quando tiver menos de ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" placeholder="Estoque mínimo" value={f.min} onChange={(e) => up({ min: e.target.value })} /></label>
             <label className="block"><span className="field-label">Custo por {UNIDADES[f.unit]} (R$)</span><input className="field-input" inputMode="decimal" value={f.cost} onChange={(e) => up({ cost: e.target.value })} /></label>
-            <label className="block"><span className="field-label">Estoque mínimo ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.min} onChange={(e) => up({ min: e.target.value })} /></label>
-            <label className="block"><span className="field-label">Estoque-alvo ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.target} onChange={(e) => up({ target: e.target.value })} /></label>
-            <label className="block"><span className="field-label">Margem de segurança ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.safety} onChange={(e) => up({ safety: e.target.value })} /></label>
           </div>
-          <label className="block"><span className="field-label">Fornecedor preferido</span>
-            <select className="field-input" value={f.supplierId} onChange={(e) => up({ supplierId: e.target.value })}><option value="">—</option>{fornecedores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trackLots} onChange={(e) => up({ trackLots: e.target.checked })} /> Controlar lote e validade (obrigatórios na entrada)</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!f.controlled} onChange={(e) => up({ controlled: !e.target.checked })} /> Não controlar saldo (ex.: água) — entra em receitas, mas não tem estoque</label>
-          {editando && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => up({ active: e.target.checked })} /> Item ativo</label>}
-        </div>
-      )}
+        )}
+        {!editando && <p className="text-xs text-carvao-500">O que você informar em “Quanto tem agora” vira a primeira entrada no histórico, com seu nome e a hora.</p>}
+      </div>
 
-      {!editando && (
-        <div className="card space-y-3">
-          <p className="field-label">Saldo inicial (opcional)</p>
-          <p className="text-xs text-carvao-500">Vira uma entrada no histórico (“Saldo inicial”), com seu nome e a hora.</p>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="block"><span className="field-label">Quantidade</span><input className="field-input" inputMode="decimal" value={sIni.qtd} onChange={(e) => setSIni({ ...sIni, qtd: e.target.value })} /></label>
-            <label className="block"><span className="field-label">Lote</span><input className="field-input" value={sIni.lote} onChange={(e) => setSIni({ ...sIni, lote: e.target.value })} /></label>
-            <label className="block"><span className="field-label">Validade</span><input type="date" className="field-input" value={sIni.validade} onChange={(e) => setSIni({ ...sIni, validade: e.target.value })} /></label>
+      <details className="card space-y-3" open={!!f.codigos.length || !!msg}>
+        <summary className="cursor-pointer text-sm font-semibold text-vinho-500">Mais opções (código de barras, foto, lote, fornecedor…)</summary>
+        <div className="mt-3 space-y-4">
+          {campoCodigos}
+          <label className="block"><span className="field-label">Categoria (opcional)</span><input className="field-input" value={f.category} onChange={(e) => up({ category: e.target.value })} placeholder="Ex.: Secos, Laticínios, Embalagens" /></label>
+          <label className="block"><span className="field-label">Outros nomes / apelidos (separe por vírgula)</span><input className="field-input" value={f.aliases} onChange={(e) => up({ aliases: e.target.value })} placeholder="Ex.: trigo, farinha branca" /></label>
+          <label className="block"><span className="field-label">Foto do item (opcional)</span>
+            <input type="file" accept="image/*" capture="environment" className="block w-full text-sm" onChange={(e) => setFoto(e.target.files?.[0] ?? null)} /></label>
+          {foto && <p className="text-xs text-carvao-500">Foto escolhida: {foto.name}</p>}
+
+          <div className="space-y-2">
+            <p className="field-label">Apresentações de compra</p>
+            <p className="text-xs text-carvao-500">Como você compra: “saco 25 kg”, “caixa com 12”. Digite só o número (ex.: 25).</p>
+            {f.packagings.map((p, i) => (
+              <div key={i} className="grid grid-cols-[1fr_7rem_auto] gap-2">
+                <input className="field-input" placeholder="Ex.: saco 25 kg" value={p.name} onChange={(e) => up({ packagings: f.packagings.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                <input className="field-input" inputMode="decimal" placeholder={`em ${UNIDADES[f.unit]}`} value={p.quantity} onChange={(e) => up({ packagings: f.packagings.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)) })} />
+                <button type="button" className="px-2 text-sm font-semibold text-red-700" onClick={() => up({ packagings: f.packagings.filter((_, j) => j !== i) })}>✕</button>
+              </div>
+            ))}
+            <button type="button" className="btn-secondary text-sm" onClick={() => up({ packagings: [...f.packagings, { name: "", quantity: "" }] })}>+ Adicionar apresentação</button>
           </div>
+
+          {!editando && <label className="block"><span className="field-label">Lote (opcional)</span><input className="field-input" value={sIni.lote} onChange={(e) => setSIni({ ...sIni, lote: e.target.value })} /></label>}
+
+          {gestor && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block"><span className="field-label">Estoque-alvo ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.target} onChange={(e) => up({ target: e.target.value })} /></label>
+                <label className="block"><span className="field-label">Margem de segurança ({UNIDADES[f.unit]})</span><input className="field-input" inputMode="decimal" value={f.safety} onChange={(e) => up({ safety: e.target.value })} /></label>
+              </div>
+              <label className="block"><span className="field-label">Fornecedor preferido</span>
+                <select className="field-input" value={f.supplierId} onChange={(e) => up({ supplierId: e.target.value })}><option value="">—</option>{fornecedores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trackLots} onChange={(e) => up({ trackLots: e.target.checked })} /> Controlar lote e validade (obrigatórios na entrada)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!f.controlled} onChange={(e) => up({ controlled: !e.target.checked })} /> Não controlar saldo (ex.: água) — entra em receitas, mas não tem estoque</label>
+              {editando && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => up({ active: e.target.checked })} /> Item ativo</label>}
+            </div>
+          )}
         </div>
-      )}
+      </details>
 
       {msg && (
         <div className="card border-red-200 bg-red-50 text-sm text-red-800">
