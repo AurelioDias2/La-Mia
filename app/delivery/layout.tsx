@@ -29,6 +29,10 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
   // Motoboys devendo dinheiro, maquininha, comanda ou fechamento (todos veem: a equipe também cobra).
   const aCobrar = await prisma.motoboyPendency.count({ where: { status: "ABERTA" } });
 
+  // Delivery e Encomendas compartilham a sessão: quem tem acesso às Encomendas ganha o atalho no cabeçalho.
+  const eu = level === "ADMIN" ? null : await prisma.user.findUnique({ where: { id: session!.user.id }, select: { ordersAccess: true } });
+  const temEncomendas = level === "ADMIN" || !!eu?.ordersAccess;
+
   return (
     <div className="min-h-screen bg-crosta-50">
       <header className="border-b border-carvao-100 bg-white">
@@ -39,6 +43,11 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
           </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="hidden text-carvao-500 sm:inline">{session!.user.name}</span>
+            {temEncomendas && (
+              <Link href="/encomendas" className="font-semibold text-vinho-500 hover:underline">
+                Encomendas
+              </Link>
+            )}
             {(session!.user.role === "DIRETOR_ADMIN" || session!.user.employeeId) && (
               <Link href="/modulos" className="font-semibold text-vinho-500 hover:underline">
                 Trocar módulo

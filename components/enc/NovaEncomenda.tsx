@@ -1,0 +1,247 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Catalogo, EntradaItem } from "@/lib/enc-preco";
+import type { ConfigRegras } from "@/lib/enc-regras";
+import { Alerta, Btn, BotaoCopiar, Campo, Card, Carregando, R$, ROTULO_ATENDIMENTO, Selo, brData, chamar, cx, hojeIso, inputCls, postar, telBonito } from "@/components/enc/ui";
+import { ItensEditor, ResumoOrcamento, useOrcamento } from "@/components/enc/ItensEditor";
+import { HorarioSelect } from "@/components/enc/HorarioSelect";
+
+type Violacao = { regra: string; mensagem: string };
+type Candidata = { id: string; number: number; customerName: string | null; pickupDate: string | null; totalCents: number; serviceStatus: string; motivos: string[] };
+type Rascunho = { nome: string | null; telefone: string | null; dataIso: string | null; anoAssumido: boolean; minutos: number | null; modalidade: "RETIRADA" | "ENTREGA"; itens: EntradaItem[]; observacoes: string | null; valorInformadoCents: number | null; faltando: string[]; avisos: string[] };
+type Analise = { rascunho: Rascunho; ia: { status: string; erro: string | null; bruto: unknown }; divergenciaDePreco: boolean; duplicidades: Candidata[] };
+
+const tel = (v: string) => v.replace(/\D/g, "");
+
+export function NovaEncomenda() {
+  const router = useRouter();
+  const [cat, setCat] = useState<{ catalogo: Catalogo; regras: ConfigRegras; janela: string } | null>(null);
+  const [equipe, setEquipe] = useState<{ id: string; nome: string }[]>([]);
+  const [atendente, setAtendente] = useState("");
+  const [texto, setTexto] = useState("");
+  const [obs, setObs] = useState("");
+  const [analisando, setAnalisando] = useState(false);
+  const [analise, setAnalise] = useState<Analise | null>(null);
+  const [modo, setModo] = useState<"inicio" | "editar">("inicio");
+  const [nome, setNome] = useState("");
+  const [fone, setFone] = useState("");
+  const [dataIso, setDataIso] = useState<string | null>(null);
+  const [minutos, setMinutos] = useState<number | null>(null);
+  const [modalidade, setModalidade] = useState<"RETIRADA" | "ENTREGA">("RETIRADA");
+  const [itens, setItens] = useState<EntradaItem[]>([]);
+  const [valorInformado, setValorInformado] = useState("");
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [pedirAut, setPedirAut] = useState(false);
+  const [justAut, setJustAut] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [dups, setDups] = useState<Candidata[] | null>(null);
+  const [tentou, setTentou] = useState(false);
+  const topo = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    chamar("/api/encomendas/catalogo").then((r) => r.ok ? setCat(r.dados) : setErro(r.erro));
+    chamar("/api/encomendas/funcionarios").then((r) => r.ok && setEquipe(r.dados.itens));
+    try { const guardado = sessionStorage.getItem("enc:itens-rascunho"); if (guardado) { setItens(JSON.parse(guardado)); sessionStorage.removeItem("enc:itens-rascunho"); } } catch { /* ignora */ }
+  }, []);
+
+  const orc = useOrcamento(itens, dataIso, minutos);
+  const violacoes: Violacao[] = orc?.violacoes ?? [];
+  const valorCents = valorInformado.trim() ? Math.round(Number(valorInformado.replace(/\./g, "").replace(",", ".")) * 100) : null;
+  const divergente = valorCents !== null && Number.isFinite(valorCents) && orc && orc.totalCents > 0 && valorCents !== orc.totalCents;
+
+  const faltando = useMemo(() => {
+    const f: string[] = [];
+    if (!atendente) f.push("Funcionário responsável");
+    if (!nome.trim()) f.push("Nome completo");
+    if (tel(fone).length < 10) f.push("Telefone/WhatsApp com DDD");
+    if (!dataIso) f.push("Data da retirada");
+    if (minutos === null) f.push("Horário da retirada");
+    if (itens.length === 0) f.push("Produtos");
+    if (orc && orc.erros.length) f.push("Corrigir os erros do pedido");
+    return f;
+  }, [atendente, nome, fone, dataIso, minutos, itens, orc]);
+
+  async function analisar() {
+    setErro(null);
+    if (!atendente) { setTentou(true); return setErro("Selecione o funcionário responsável pelo atendimento antes de continuar."); }
+    setAnalisando(true);
+    const r = await postar("/api/encomendas/analisar", { texto });
+    setAnalisando(false);
+    if (!r.ok) return setErro(r.erro);
+    const a: Analise = r.dados;
+    setAnalise(a);
+    const q = a.rascunho;
+    setNome(q.nome ?? ""); setFone(q.telefone ? telBonito(q.telefone) : ""); setDataIso(q.dataIso); setMinutos(q.minutos); setModalidade(q.modalidade); setItens(q.itens);
+    setValorInformado(q.valorInformadoCents !== null ? (q.valorInformadoCents / 100).toFixed(2).replace(".", ",") : "");
+    if (q.observacoes) setObs((o) => (o ? `${o}\n${q.observacoes}` : q.observacoes!));
+    setDups(a.duplicidades.length ? a.duplicidades : null);
+    setModo("editar");
+  }
+
+  function manual() {
+    setErro(null);
+    if (!atendente) { setTentou(true); return setErro("Selecione o funcionário responsável pelo atendimento antes de continuar."); }
+    setAnalise(null); setModo("editar");
+  }
+
+  async function salvar(opcoes: { rascunho: boolean; ignorarDuplicidade?: boolean }) {
+    setErro(null); setTentou(true);
+    if (!atendente) return setErro("Selecione o funcionário responsável pelo atendimento.");
+    if (!opcoes.rascunho && faltando.length) return setErro(`Faltam dados para cadastrar: ${faltando.join(", ")}. Se quiser guardar assim mesmo, use “Salvar pré-encomenda”.`);
+    if (pedirAut && !justAut.trim()) return setErro("Explique o motivo do pedido de autorização.");
+    setSalvando(true);
+    const r = await postar("/api/encomendas", {
+      attendantId: atendente, itens, customerName: nome || null, phone: fone || null, dataIso, horario: minutos, modality: modalidade, notes: obs || null,
+      originalForm: texto || null, aiExtraction: analise?.ia?.bruto ?? undefined, aiStatus: analise?.ia?.status ?? null, informedTotalCents: valorCents,
+      ignorarDuplicidade: opcoes.ignorarDuplicidade, forcarRascunho: opcoes.rascunho,
+    });
+    if (r.status === 409 && r.dados?.error === "DUPLICIDADE") { setSalvando(false); setDups(r.dados.candidatas); topo.current?.scrollIntoView({ behavior: "smooth" }); return; }
+    if (!r.ok) { setSalvando(false); return setErro(r.erro); }
+    const id: string = r.dados.id;
+    const avisos: string[] = [];
+    if (pedirAut) for (const v of violacoes) { const a = await postar(`/api/encomendas/${id}/acao`, { acao: "autorizacao", rule: v.regra, justification: justAut.trim() }); if (!a.ok) avisos.push(a.erro ?? "Pedido de autorização não enviado."); }
+    if (arquivo) {
+      const fd = new FormData(); fd.set("file", arquivo); fd.set("orderId", id);
+      const c = await chamar("/api/encomendas/comprovantes", { method: "POST", body: fd });
+      if (!c.ok) avisos.push(`A encomenda foi cadastrada, mas o comprovante não foi anexado: ${c.erro}`);
+    }
+    setSalvando(false);
+    if (avisos.length) { setErro(avisos.join(" ")); setTimeout(() => router.push(`/encomendas/${id}`), 2500); return; }
+    router.push(`/encomendas/${id}`);
+  }
+
+  if (!cat) return erro ? <Alerta tipo="erro">{erro}</Alerta> : <Carregando />;
+  const nomeAt = equipe.find((e) => e.id === atendente)?.nome;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-4" ref={topo}>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Nova encomenda</h1>
+        <Link href="/encomendas" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-[#651D35]">Cancelar</Link>
+      </div>
+      <Alerta tipo="info" titulo="Cadastre antes do pagamento">Registre a encomenda assim que o cliente enviar o pedido. Ela fica como “Aguardando pagamento” e só é confirmada quando a entrada for conferida.</Alerta>
+
+      <Card className="space-y-3">
+        <Campo rotulo="Funcionário responsável pelo atendimento (obrigatório)" erro={tentou && !atendente}>
+          <select className={cx(inputCls, tentou && !atendente && "border-red-400")} value={atendente} onChange={(e) => setAtendente(e.target.value)} aria-required>
+            <option value="">Selecione…</option>
+            {equipe.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+          </select>
+        </Campo>
+        {modo === "inicio" && (
+          <>
+            <Campo rotulo="Cole aqui o formulário que o cliente enviou pelo WhatsApp" dica="Pode colar o texto do jeito que chegou. Eu leio e mostro tudo para você conferir antes de salvar.">
+              <textarea className={cx(inputCls, "min-h-[160px] py-2")} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nome: …&#10;Telefone: …&#10;Data: …" />
+            </Campo>
+            <Campo rotulo="Observações do atendimento (opcional)">
+              <textarea className={cx(inputCls, "min-h-[64px] py-2")} value={obs} onChange={(e) => setObs(e.target.value)} />
+            </Campo>
+            {itens.length > 0 && <Alerta tipo="ok">Os produtos da calculadora foram trazidos. Escolha “Preencher manualmente” para completar os dados do cliente.</Alerta>}
+            <div className="flex flex-wrap gap-2">
+              <Btn variante="primario" onClick={analisar} disabled={analisando || texto.trim().length < 5}>{analisando ? "Analisando…" : "Analisar formulário"}</Btn>
+              <Btn onClick={manual}>Preencher manualmente</Btn>
+              <Link href="/encomendas/cardapio" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-[#651D35] underline">Ver formulários e cardápio para enviar ao cliente</Link>
+            </div>
+          </>
+        )}
+        {erro && modo === "inicio" && <Alerta tipo="erro">{erro}</Alerta>}
+      </Card>
+
+      {modo === "editar" && (
+        <>
+          {analise && (
+            <Alerta tipo={analise.ia.status === "OK" ? "ok" : "info"} titulo="Formulário analisado">
+              Confira cada campo abaixo — nada é salvo até você clicar em salvar.
+              {analise.ia.status !== "OK" && analise.ia.status !== "REGRAS" && <span className="block">A leitura automática com IA não ficou disponível; usei a leitura por regras. Preencha o que faltar.</span>}
+              {analise.rascunho.avisos.map((a, i) => <span key={i} className="block">• {a}</span>)}
+            </Alerta>
+          )}
+          {analise && analise.rascunho.faltando.length > 0 && <Alerta tipo="aviso" titulo="Não consegui ler estes campos">{analise.rascunho.faltando.join(" · ")}. Preencha abaixo ou salve como pré-encomenda e complete depois.</Alerta>}
+
+          {dups && dups.length > 0 && (
+            <Alerta tipo="aviso" titulo="Possível encomenda duplicada" acoes={<Btn onClick={() => { setDups(null); salvar({ rascunho: false, ignorarDuplicidade: true }); }}>É outra encomenda — cadastrar mesmo assim</Btn>}>
+              <ul className="space-y-2">
+                {dups.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <b>nº {d.number}</b> {d.customerName} · {brData(d.pickupDate)} · {R$(d.totalCents)} <Selo tom={ROTULO_ATENDIMENTO[d.serviceStatus]?.[1] ?? "cinza"}>{ROTULO_ATENDIMENTO[d.serviceStatus]?.[0] ?? d.serviceStatus}</Selo>
+                    <span className="text-xs text-gray-600">({d.motivos.join(", ")})</span>
+                    <Link className="font-semibold text-[#651D35] underline" href={`/encomendas/${d.id}`} target="_blank">Abrir essa encomenda</Link>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs">Nada é mesclado sozinho. Abra a existente para conferir; se for outra, cadastre mesmo assim.</p>
+            </Alerta>
+          )}
+
+          <Card className="space-y-3">
+            <h2 className="font-semibold">Cliente e retirada</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Campo rotulo="Nome completo" erro={tentou && !nome.trim()}><input className={cx(inputCls, tentou && !nome.trim() && "border-red-400")} value={nome} onChange={(e) => setNome(e.target.value)} /></Campo>
+              <Campo rotulo="Telefone/WhatsApp" erro={tentou && tel(fone).length < 10}><input className={cx(inputCls, tentou && tel(fone).length < 10 && "border-red-400")} inputMode="tel" placeholder="(85) 99999-9999" value={fone} onChange={(e) => setFone(e.target.value)} /></Campo>
+              <Campo rotulo="Data da retirada" erro={tentou && !dataIso}><input type="date" className={cx(inputCls, tentou && !dataIso && "border-red-400")} min={hojeIso()} value={dataIso ?? ""} onChange={(e) => { setDataIso(e.target.value || null); setMinutos(null); }} /></Campo>
+              <Campo rotulo="Horário da retirada" erro={tentou && minutos === null}><HorarioSelect regras={cat.regras} dataIso={dataIso} valor={minutos} onChange={setMinutos} erro={tentou && minutos === null} /></Campo>
+              <Campo rotulo="Retirada ou entrega">
+                <select className={inputCls} value={modalidade} onChange={(e) => setModalidade(e.target.value as any)}><option value="RETIRADA">Retirada na loja</option><option value="ENTREGA">Entrega (exceção — precisa de autorização)</option></select>
+              </Campo>
+              <Campo rotulo="Valor informado pelo cliente (opcional)" dica="Só para conferir. O valor oficial vem sempre do cardápio.">
+                <input className={inputCls} inputMode="decimal" placeholder="0,00" value={valorInformado} onChange={(e) => setValorInformado(e.target.value)} />
+              </Campo>
+            </div>
+            <p className="text-xs text-gray-500">Retiradas: {cat.janela}.</p>
+          </Card>
+
+          {violacoes.length > 0 && (
+            <Alerta tipo="aviso" titulo={violacoes.length > 1 ? "Há regras que precisam de atenção" : violacoes[0].regra === "HORARIO" ? "Horário indisponível" : "Atenção"}>
+              <ul className="space-y-3">
+                {violacoes.map((v, i) => (
+                  <li key={i} className="space-y-2">
+                    <p className="text-sm">{v.mensagem}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Btn onClick={() => { if (v.regra === "HORARIO") setMinutos(null); else if (v.regra === "ANTECEDENCIA" || v.regra === "DOMINGO" || v.regra === "DATA_BLOQUEADA") setDataIso(null); }}>Alterar {v.regra === "HORARIO" ? "horário" : "data"}</Btn>
+                      <BotaoCopiar rotulo="Copiar mensagem para informar o cliente" texto={`Olá! ${v.mensagem} Qual opção fica melhor para você? 🍪`} />
+                      {i === 0 && <Btn onClick={() => setPedirAut(!pedirAut)}>{pedirAut ? "Não pedir autorização" : "Solicitar autorização administrativa excepcional"}</Btn>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs">O horário pedido pelo cliente nunca é trocado automaticamente. A encomenda pode ser salva, mas só será confirmada depois que o cliente aceitar um horário válido ou a Administração autorizar.</p>
+              {pedirAut && <Campo rotulo="Motivo do pedido de autorização"><textarea className={cx(inputCls, "min-h-[64px] py-2")} value={justAut} onChange={(e) => setJustAut(e.target.value)} /></Campo>}
+            </Alerta>
+          )}
+
+          <Card className="space-y-3">
+            <h2 className="font-semibold">Produtos</h2>
+            <ItensEditor catalogo={cat.catalogo} itens={itens} onChange={setItens} erroEm={tentou && itens.length === 0} />
+          </Card>
+
+          <Card className="space-y-2">
+            <h2 className="font-semibold">Valor calculado pelo cardápio</h2>
+            <ResumoOrcamento o={orc} />
+            {divergente && <Alerta tipo="aviso" titulo="Valor diferente do informado">O cliente informou {R$(valorCents)}, mas o cardápio calcula {R$(orc!.totalCents)}. O sistema usa o valor do cardápio; mudar isso exige autorização da Administração.</Alerta>}
+          </Card>
+
+          <Card className="space-y-3">
+            <Campo rotulo="Observações do atendimento (opcional)"><textarea className={cx(inputCls, "min-h-[64px] py-2")} value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
+            <Campo rotulo="Comprovante de pagamento (opcional)" dica="Se o cliente já enviou, anexe aqui. Ele fica guardado como recebido e só vale depois da conferência no banco.">
+              <input type="file" accept="image/*,application/pdf" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} className="block w-full text-sm" />
+            </Campo>
+          </Card>
+
+          {erro && <Alerta tipo="erro">{erro}</Alerta>}
+          {tentou && faltando.length > 0 && <Alerta tipo="aviso" titulo="Ainda falta">{faltando.join(" · ")}</Alerta>}
+
+          <div className="sticky bottom-16 z-10 flex flex-wrap gap-2 rounded-xl border border-[#E5E7EB] bg-white p-3 shadow-lg md:bottom-3">
+            <Btn variante="primario" onClick={() => salvar({ rascunho: false })} disabled={salvando}>{salvando ? "Salvando…" : "Cadastrar — aguardando pagamento"}</Btn>
+            <Btn onClick={() => salvar({ rascunho: true })} disabled={salvando}>Salvar pré-encomenda</Btn>
+            <Btn variante="fantasma" onClick={() => { setModo("inicio"); setAnalise(null); }} disabled={salvando}>Voltar ao formulário</Btn>
+            {nomeAt && <span className="ml-auto self-center text-xs text-gray-500">Atendimento: {nomeAt}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

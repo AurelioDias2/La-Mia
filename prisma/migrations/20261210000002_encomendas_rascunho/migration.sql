@@ -1,0 +1,6 @@
+-- AlterTable
+ALTER TABLE "custom_orders" ALTER COLUMN "customerName" DROP NOT NULL,
+ALTER COLUMN "phone" DROP NOT NULL,
+ALTER COLUMN "pickupDate" DROP NOT NULL,
+ALTER COLUMN "pickupMin" DROP NOT NULL;
+

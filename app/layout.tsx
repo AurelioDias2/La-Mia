@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Fraunces, Manrope } from "next/font/google";
+import { Fraunces, Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 
@@ -9,6 +9,8 @@ const fraunces = Fraunces({
   weight: ["500", "600", "700"],
   style: ["normal", "italic"],
 });
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", weight: ["400", "500", "600", "700"] });
 
 const manrope = Manrope({
   subsets: ["latin"],
@@ -23,7 +25,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR" className={`${fraunces.variable} ${manrope.variable}`}>
+    <html lang="pt-BR" className={`${fraunces.variable} ${manrope.variable} ${inter.variable}`}>
       <body>
         <Providers>{children}</Providers>
       </body>

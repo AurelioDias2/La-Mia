@@ -107,6 +107,9 @@ model User {
   // Acesso ao módulo Estoque (nulo = sem acesso). O Diretor/Admin sempre tem tudo.
   stockAccess StockAccessLevel?
 
+  // Acesso ao módulo Encomendas (nulo = sem acesso). Mesma sessão do Delivery; o Diretor/Admin sempre tem tudo.
+  ordersAccess ModuleAccessLevel?
+
   // Senha temporária (criada pela Administração): enquanto for true, o Estoque só deixa trocar a senha.
   mustChangePassword Boolean @default(false)
 
@@ -2009,4 +2012,397 @@ model MotoboyDayAdjustment {
 
   @@unique([shiftId, motoboyId])
   @@map("motoboy_day_adjustments")
+}
+
+
+// ---------------------------------------------------------------------------
+// MÓDULO ENCOMENDAS — valores em centavos (Int). Cardápio no banco, pedidos com
+// preço congelado (mudar o cardápio nunca mexe em encomenda antiga).
+// ---------------------------------------------------------------------------
+
+enum OrderProductKind {
+  COOKAO
+  MINI
+  COOKIE65
+}
+
+enum OrderComponentRole {
+  MASSA
+  RECHEIO
+}
+
+enum OrderCategory {
+  TRADICIONAL
+  ESPECIAL
+}
+
+enum OrderServiceStatus {
+  RASCUNHO
+  AGUARDANDO_PAGAMENTO
+  AGUARDANDO_AUTORIZACAO
+  CONFIRMADA
+  CANCELADA
+}
+
+enum OrderProductionStatus {
+  AGUARDANDO
+  EM_PRODUCAO
+  PRONTA
+}
+
+enum OrderFulfillmentStatus {
+  AGUARDANDO_RETIRADA
+  RETIRADA
+  AGUARDANDO_ENTREGA_AUTORIZADA
+  EM_ENTREGA
+  ENTREGUE
+}
+
+enum OrderModality {
+  RETIRADA
+  ENTREGA
+}
+
+enum OrderPaymentMethod {
+  PIX
+  CARTAO
+  DINHEIRO
+}
+
+enum OrderPaymentState {
+  RECEBIDO
+  ANALISADO
+  DIVERGENTE
+  AGUARDANDO_BANCO
+  CONFIRMADO
+  REJEITADO
+}
+
+enum OrderAuthRule {
+  DOMINGO
+  HORARIO
+  DATA_BLOQUEADA
+  ANTECEDENCIA
+  PRECO
+  ENTREGA
+  SALDO_RETIRADA
+  ESTORNO
+  OUTRA
+}
+
+enum OrderAuthStatus {
+  PENDENTE
+  APROVADA
+  REJEITADA
+}
+
+// Linha única de configuração das regras comerciais (editável pela Administração, sem mexer no código).
+model OrderConfig {
+  id              Int     @id @default(1)
+  depositPercent  Int     @default(50) // entrada mínima
+  fruitAddonCents Int     @default(4000)
+  minLeadDays     Int     @default(3) // antecedência mínima (cardápio oficial)
+  maxLeadDays     Int     @default(180) // até 6 meses
+  slotStepMin     Int     @default(30)
+  // Prazo para pagar a entrada de uma pré-encomenda antes de ela "vencer" (alerta, não cancelamento). 48h é sugestão.
+  preBookingHours Int     @default(48)
+
+  @@map("order_config")
+}
+
+// Horário de retirada por dia da semana (0 = domingo … 6 = sábado). Minutos desde 00:00.
+model OrderWeekdayHours {
+  weekday Int     @id
+  enabled Boolean @default(true)
+  openMin Int     @default(720) // 12h
+  closeMin Int    @default(1170) // 19h30
+
+  @@map("order_weekday_hours")
+}
+
+model OrderBlockedDate {
+  id        String   @id @default(cuid())
+  date      DateTime @unique
+  reason    String
+  createdById String
+  createdAt DateTime @default(now())
+
+  @@map("order_blocked_dates")
+}
+
+model OrderProduct {
+  id            String           @id @default(cuid())
+  slug          String           @unique
+  name          String
+  kind          OrderProductKind
+  description   String?
+  minUnits      Int? // mínimo do pedido (unidades)
+  minPerFlavor  Int? // mínimo por sabor escolhido
+  active        Boolean          @default(true)
+  sortOrder     Int              @default(0)
+  updatedAt     DateTime         @updatedAt
+
+  unitFlavors OrderUnitFlavor[]
+
+  @@map("order_products")
+}
+
+// Massa ou recheio do Cookão e sua categoria (a categoria do pedido é a do componente mais caro).
+model OrderComponent {
+  id        String             @id @default(cuid())
+  role      OrderComponentRole
+  name      String
+  category  OrderCategory
+  active    Boolean            @default(true)
+  sortOrder Int                @default(0)
+
+  combosMassa   OrderCombo[] @relation("ComboMassa")
+  combosRecheio OrderCombo[] @relation("ComboRecheio")
+
+  @@unique([role, name])
+  @@map("order_components")
+}
+
+// Combinações oficiais do cardápio (as personalizadas usam massa + recheio ativos).
+model OrderCombo {
+  id        String         @id @default(cuid())
+  name      String         @unique
+  massaId   String
+  recheioId String
+  massa     OrderComponent @relation("ComboMassa", fields: [massaId], references: [id])
+  recheio   OrderComponent @relation("ComboRecheio", fields: [recheioId], references: [id])
+  active    Boolean        @default(true)
+  sortOrder Int            @default(0)
+
+  @@map("order_combos")
+}
+
+model OrderCookaoPrice {
+  id         String        @id @default(cuid())
+  category   OrderCategory
+  sizeCm     Int
+  priceCents Int
+  weightLabel String
+  slicesLabel String
+  active     Boolean       @default(true)
+
+  @@unique([category, sizeCm])
+  @@map("order_cookao_prices")
+}
+
+// Sabor de produto vendido por unidade (mini cookies e cookies de 65 g).
+model OrderUnitFlavor {
+  id             String       @id @default(cuid())
+  productId      String
+  product        OrderProduct @relation(fields: [productId], references: [id])
+  name           String
+  unitPriceCents Int
+  active         Boolean      @default(true)
+  sortOrder      Int          @default(0)
+
+  @@unique([productId, name])
+  @@map("order_unit_flavors")
+}
+
+model CustomOrder {
+  id     String @id @default(cuid())
+  number Int    @unique @default(autoincrement()) // número do pedido (curto, para falar no balcão)
+
+  // Rascunho pode estar incompleto (a pendência mostra o que falta); pedido salvo como pré-encomenda tem tudo isto.
+  customerName String?
+  phone        String? // só dígitos, com DDI 55 quando possível
+  pickupDate   DateTime? // meia-noite UTC da data local
+  pickupMin    Int? // minutos desde 00:00 (ex.: 12h30 = 750)
+  modality     OrderModality @default(RETIRADA)
+
+  serviceStatus     OrderServiceStatus     @default(AGUARDANDO_PAGAMENTO)
+  productionStatus  OrderProductionStatus  @default(AGUARDANDO)
+  fulfillmentStatus OrderFulfillmentStatus @default(AGUARDANDO_RETIRADA)
+
+  totalCents         Int // total calculado pelo cardápio (congelado) ou valor autorizado
+  calculatedCents    Int // sempre o cálculo do sistema (para comparar)
+  informedTotalCents Int? // valor que veio no formulário/informado, quando houver
+  depositPercent     Int @default(50) // congelado no pedido
+  shippingCents      Int @default(0) // frete/entrega, separado do total dos itens
+
+  keyword  String? @unique
+  notes    String?
+  originalForm String? // formulário colado, preservado
+  aiExtraction Json? // leitura da IA (original, nunca editada)
+  aiStatus     String? // OK | INDISPONIVEL | MANUAL
+
+  // Quem fez cada coisa (identidade autenticada) e o funcionário responsável pelo atendimento (escolhido na tela).
+  attendantId  String? // funcionário responsável pelo atendimento
+  attendantNote String? // ex.: "Funcionário não identificado — pendente de conferência" (importação)
+  createdById  String
+  confirmedById String?
+  confirmedAt  DateTime?
+  finalizedById String?
+  finalizedAt  DateTime?
+  cancelledById String?
+  cancelledAt  DateTime?
+  cancelReason String?
+  pickedUpBy   String? // quem retirou (nome)
+  pickedUpAt   DateTime?
+
+  // Endereço da entrega excepcional (só com autorização).
+  deliveryInfo Json?
+
+  historical  Boolean @default(false) // veio de importação
+  version     Int     @default(1) // controle de concorrência (dois atendentes no mesmo pedido)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items          CustomOrderItem[]
+  payments       OrderPayment[]
+  events         OrderEvent[]
+  authorizations OrderAuthorization[]
+  contacts       OrderContact[]
+  attachments    OrderAttachment[]
+
+  @@index([pickupDate, pickupMin])
+  @@index([phone])
+  @@index([serviceStatus])
+  @@map("custom_orders")
+}
+
+model CustomOrderItem {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     CustomOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind      OrderProductKind
+  productName String
+  label     String // texto legível: "Cookão 20 cm — Tradicional com Brigadeiro"
+  sizeCm    Int?
+  category  OrderCategory?
+  massa     String?
+  recheio   String?
+  flavor    String? // sabor (mini/cookie)
+  quantity  Int
+  unitPriceCents Int // preço unitário congelado
+  fruits    Boolean @default(false)
+  addonCents Int @default(0) // adicional por unidade (frutas)
+  totalCents Int
+  sortOrder Int @default(0)
+
+  @@index([orderId])
+  @@map("custom_order_items")
+}
+
+// Arquivos privados (formulário, comprovantes). Só saem por rota autenticada.
+model OrderAttachment {
+  id         String   @id @default(cuid())
+  orderId    String?
+  order      CustomOrder? @relation(fields: [orderId], references: [id])
+  kind       String // FORMULARIO | COMPROVANTE | OUTRO
+  mimeType   String
+  sizeBytes  Int
+  sha256     String
+  data       Bytes
+  uploadedById String
+  createdAt  DateTime @default(now())
+
+  payment OrderPayment?
+
+  @@index([sha256])
+  @@map("order_attachments")
+}
+
+// Pagamento / comprovante. orderId nulo = comprovante ainda não identificado (fila).
+model OrderPayment {
+  id          String   @id @default(cuid())
+  orderId     String?
+  order       CustomOrder? @relation(fields: [orderId], references: [id])
+  method      OrderPaymentMethod @default(PIX)
+  isRefund    Boolean  @default(false)
+  state       OrderPaymentState @default(RECEBIDO)
+  amountCents Int // valor informado (comprovante ou dinheiro recebido)
+  confirmedCents Int? // valor creditado de fato (preenchido na conferência)
+  attachmentId String? @unique
+  attachment  OrderAttachment? @relation(fields: [attachmentId], references: [id])
+  senderPhone String?
+  payerName   String?
+  beneficiary String?
+  bank        String?
+  pixKey      String?
+  transactionId String?
+  paidAt      DateTime?
+  scheduled   Boolean @default(false) // comprovante de Pix agendado (ainda não creditou)
+  aiRead      Json?
+  note        String?
+  receivedById String // quem recebeu o comprovante
+  analyzedById String?
+  confirmedById String?
+  confirmedAt DateTime?
+  rejectedReason String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([state])
+  @@index([transactionId])
+  @@map("order_payments")
+}
+
+// Histórico imutável do pedido: nunca é editado nem apagado.
+model OrderEvent {
+  id       String      @id @default(cuid())
+  orderId  String
+  order    CustomOrder @relation(fields: [orderId], references: [id])
+  action   String
+  userId   String?
+  before   Json?
+  after    Json?
+  note     String?
+  at       DateTime    @default(now())
+
+  @@index([orderId, at])
+  @@map("order_events")
+}
+
+model OrderAuthorization {
+  id          String        @id @default(cuid())
+  orderId     String
+  order       CustomOrder   @relation(fields: [orderId], references: [id])
+  rule        OrderAuthRule
+  justification String
+  valueCents  Int? // valor autorizado (regra PRECO)
+  requestedById String
+  requestedAt DateTime @default(now())
+  status      OrderAuthStatus @default(PENDENTE)
+  decidedById String?
+  decidedAt   DateTime?
+  decisionNote String?
+
+  @@index([orderId, status])
+  @@map("order_authorizations")
+}
+
+// Contato real com o cliente (cobrança etc.). Copiar mensagem não conta como enviado.
+model OrderContact {
+  id       String      @id @default(cuid())
+  orderId  String
+  order    CustomOrder @relation(fields: [orderId], references: [id])
+  userId   String
+  template String
+  result   String // ENVIADO | RESPONDEU | SEM_RESPOSTA | PROMETEU_PAGAR
+  note     String?
+  at       DateTime @default(now())
+
+  @@index([orderId, at])
+  @@map("order_contacts")
+}
+
+// Versões copiadas do cronograma de cada dia. Mudou o texto depois da última cópia = desatualizado.
+model OrderSchedule {
+  id        String   @id @default(cuid())
+  date      DateTime
+  version   Int
+  textHash  String
+  orderCount Int
+  generatedById String
+  generatedAt DateTime @default(now())
+
+  @@unique([date, version])
+  @@map("order_schedules")
 }

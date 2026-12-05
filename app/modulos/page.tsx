@@ -15,15 +15,20 @@ export default async function ModulosPage() {
 
   let temDelivery = admin;
   let temEstoque = admin;
+  let temEncomendas = admin;
   if (!admin) {
-    const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { deliveryAccess: true, stockAccess: true, status: true } });
+    const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { deliveryAccess: true, stockAccess: true, ordersAccess: true, status: true } });
     temDelivery = !!u && u.status === "ATIVO" && !!u.deliveryAccess;
     temEstoque = !!u && u.status === "ATIVO" && !!u.stockAccess;
+    temEncomendas = !!u && u.status === "ATIVO" && !!u.ordersAccess;
   }
-  if (!temDelivery && !temEstoque) redirect(folgasHref);
-  // A Gestão de Folgas será refeita: por enquanto o foco é Delivery e Estoque. Quem tem um módulo só entra direto nele.
-  if (!admin && temDelivery && !temEstoque) redirect("/delivery");
-  if (!admin && temEstoque && !temDelivery) redirect("/estoque");
+  if (!temDelivery && !temEstoque && !temEncomendas) redirect(folgasHref);
+  // A Gestão de Folgas será refeita: por enquanto o foco é Delivery, Encomendas e Estoque. Quem tem um módulo só entra direto nele.
+  // Delivery e Encomendas compartilham a mesma sessão e o menu leva de um ao outro; o Estoque é independente.
+  if (!admin) {
+    const total = [temDelivery, temEstoque, temEncomendas].filter(Boolean).length;
+    if (total === 1) redirect(temDelivery ? "/delivery" : temEstoque ? "/estoque" : "/encomendas");
+  }
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-crosta-50 px-6 py-12">
@@ -38,6 +43,12 @@ export default async function ModulosPage() {
             <Link href={admin ? "/delivery/operacao" : "/delivery"} className="card block transition hover:border-vinho-500">
               <p className="font-display text-xl font-semibold text-vinho-500">Delivery</p>
               <p className="text-sm text-carvao-500">Expediente, motoboys, caixa, entregas e pagamentos.</p>
+            </Link>
+          )}
+          {temEncomendas && (
+            <Link href="/encomendas" className="card block transition hover:border-vinho-500">
+              <p className="font-display text-xl font-semibold text-vinho-500">Encomendas</p>
+              <p className="text-sm text-carvao-500">Cookões, mini cookies e cookies de 65 g: cadastro, pagamentos, cronograma e retirada.</p>
             </Link>
           )}
           {temEstoque && (
