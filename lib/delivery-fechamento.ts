@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { statusDaDivergencia } from "@/lib/delivery-divergencia-status";
 import { recalcularPendencia, registrarPendenciasDoEncerramento, removerPendenciasAutomaticasDoDia, resolverPrestarConta } from "@/lib/delivery-pendencias";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
 import { registrarMovimento, estornarMovimento, saldoDoCaixa, fechamentoAtivo, reabrirCaixa } from "@/lib/delivery-caixa";
@@ -164,6 +165,7 @@ export async function fecharMotoboy(
       ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
       reentregaCents: calc.reentregaCents, retornoCents: calc.retornoCents, extrasCents: calc.extrasCents, fuelAidCents,
       calculatedCents, reportedCents: p.reportedCents, divergenceCents, divergenceReason: motivo || null,
+      divergenceStatus: divergenceCents !== 0 ? "PENDENTE" : "NENHUMA",
       cashHandedCents: cash, cashMovementId, notes: p.notes?.trim() || null, createdById: p.userId,
     },
   });
@@ -211,6 +213,7 @@ export async function corrigirSiteDoFechamento(tx: Tx, p: { userId: string; clos
     where: { id: c.id },
     data: {
       siteFeesCents: p.siteFeesCents, siteCount: count, calculatedCents, divergenceCents,
+      divergenceStatus: statusDaDivergencia(c.divergenceStatus, c.divergenceCents, divergenceCents),
       divergenceReason: divergenceCents !== 0 && !(c.divergenceReason ?? "").trim() ? `Valor do site corrigido pela Administração (foto do relatório): ${p.reason.trim()}` : c.divergenceReason,
     },
   });
@@ -267,12 +270,13 @@ export async function resumoGeral(tx: Tx, shiftId: string) {
   const leituras = new Map(evSite.map((e) => [e.id, (e.aiRead as unknown as LeituraRelatorioSite | null) ?? null]));
   const pendentesSite = await tx.deliveryChangeRequest.findMany({ where: { kind: "CORRIGIR_SITE", status: "PENDENTE", targetId: { in: fechamentos.map((f) => f.id) } }, select: { targetId: true } });
   const comPedido = new Set(pendentesSite.map((x) => x.targetId));
+  const ajustesAdm = new Map((await tx.motoboyDayAdjustment.findMany({ where: { shiftId } })).map((a) => [a.motoboyId, a]));
   const motoboys = await Promise.all(
     shift.motoboys.map(async (sm) => {
       const f = porMotoboy.get(sm.motoboyId) ?? null;
       const calc = await calcularMotoboyDoExpediente(tx, shiftId, sm.motoboyId);
       const conferenciaSite = f && (f.siteReportEvidenceId || f.siteCount > 0) ? conferirRelatorioSite({ count: f.siteCount, cents: f.siteFeesCents, temFoto: !!f.siteReportEvidenceId }, f.siteReportEvidenceId ? leituras.get(f.siteReportEvidenceId) ?? null : null) : null;
-      return { motoboyId: sm.motoboyId, nome: sm.motoboy.nickname || sm.motoboy.fullName, calculo: calc, fechamento: f, conferenciaSite, correcaoSitePendente: !!f && comPedido.has(f.id) };
+      return { motoboyId: sm.motoboyId, nome: sm.motoboy.nickname || sm.motoboy.fullName, calculo: calc, fechamento: f, conferenciaSite, correcaoSitePendente: !!f && comPedido.has(f.id), ajusteAdm: ajustesAdm.get(sm.motoboyId) ? { totalCents: ajustesAdm.get(sm.motoboyId)!.finalCents, baseCents: ajustesAdm.get(sm.motoboyId)!.baseCents, motivo: ajustesAdm.get(sm.motoboyId)!.reason } : null };
     })
   );
   motoboys.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));

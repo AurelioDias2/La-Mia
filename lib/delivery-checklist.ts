@@ -43,7 +43,7 @@ export async function checklistDoDia(tx: Tx, p: { admin: boolean; hoje?: Date })
       tx.wrongOrderIncident.findMany({ where: { shiftId: id, status: "ATIVO" }, select: { reviewStatus: true, totalCents: true } }),
       tx.motoboyReturn.count({ where: { shiftId: id, status: "ATIVO" } }),
       tx.extraFee.findMany({ where: { shiftId: id, status: "ATIVO" }, select: { reviewStatus: true } }),
-      tx.motoboyClosing.findMany({ where: { shiftId: id, status: "ATIVO" }, select: { divergenceCents: true } }),
+      tx.motoboyClosing.findMany({ where: { shiftId: id, status: "ATIVO" }, select: { divergenceCents: true, divergenceStatus: true } }),
       tx.cardMachineAssignment.findMany({ where: { shiftId: id, returnedAt: null }, include: { machine: { select: { label: true } }, motoboy: { select: { fullName: true, nickname: true } } } }),
       pendenciasDoEncerramento(tx, id),
       valoresParaAnalisar(tx, id),
@@ -99,13 +99,20 @@ export async function checklistDoDia(tx: Tx, p: { admin: boolean; hoje?: Date })
         : { id: "fechar-motoboys", grupo: "DIA", titulo: "Motoboys fechados (site próprio + extrato)", estado: "pendente", detalhe: faltam.map((x) => x.replace(" ainda não foi fechado", "")).join(", ") + " ainda não fechou.", href: "/delivery/fechamento", acao: "Fechar motoboys" }
     );
     const divs = closings.filter((c) => c.divergenceCents !== 0).length;
+    const divsPendentes = closings.filter((c) => c.divergenceStatus === "PENDENTE").length;
     const aCobrar = await tx.motoboyPendency.findMany({ where: { status: "ABERTA" }, select: { kind: true, amountCents: true, motoboy: { select: { fullName: true, nickname: true } } } });
     if (aCobrar.length > 0) {
       const nomes = Array.from(new Set(aCobrar.map((x) => x.motoboy.nickname || x.motoboy.fullName))).join(", ");
       const dinheiroCents = aCobrar.reduce((a, x) => a + (x.amountCents ?? 0), 0);
       itens.push({ id: "cobrar-motoboys", grupo: "DIA", titulo: "Cobrar motoboys (ficou em aberto)", estado: "pendente", detalhe: `${aCobrar.length} pendência(s) com ${nomes}${dinheiroCents > 0 ? ` — ${formatBRL(dinheiroCents)} em dinheiro` : ""}. Dinheiro, maquininha ou comanda que ficou na rua.`, href: "/delivery/pendencias", acao: "Cobrar" });
     }
-    if (divs > 0) itens.push({ id: "divergencias", grupo: "DIA", titulo: "Divergências no valor informado pelos motoboys", estado: "atencao", detalhe: `${divs} motoboy(s) informaram valor diferente do sistema (justificado por escrito).`, href: "/delivery/relatorio", acao: "Ver relatório" });
+    if (divs > 0) {
+      itens.push(
+        divsPendentes > 0
+          ? { id: "divergencias", grupo: "DIA", titulo: "Divergências esperando a Administração", estado: "atencao", detalhe: `${divsPendentes} motoboy(s) informaram valor diferente do sistema. A equipe já justificou; a Administração decide o valor.`, href: "/delivery/fechamento" }
+          : { id: "divergencias", grupo: "DIA", titulo: "Divergências no valor informado pelos motoboys", estado: "atencao", detalhe: `${divs} motoboy(s) informaram valor diferente do sistema — a Administração já decidiu.`, href: "/delivery/relatorio", acao: "Ver relatório" }
+      );
+    }
 
     const excepcionais = movs.filter(ehSaidaExcepcional).length;
     itens.push({ id: "caixa-saidas", grupo: "DIA", titulo: "Saídas do caixa", estado: excepcionais > 0 ? "atencao" : "info", detalhe: `${movs.filter((m) => m.kind === "SAIDA").length} saída(s)${excepcionais > 0 ? `, ${excepcionais} que não são troco (exceção)` : ""}`, href: "/delivery/caixa" });
@@ -125,7 +132,7 @@ export async function checklistDoDia(tx: Tx, p: { admin: boolean; hoje?: Date })
 
   if (p.admin) {
     const seteDias = new Date(hoje.getTime() - 7 * 86400000);
-    const [solicitacoes, pedidosPend, incPend, extrasPend, pix, antigos, comPendencia, taxasManuais] = await Promise.all([
+    const [solicitacoes, pedidosPend, incPend, extrasPend, pix, antigos, comPendencia, taxasManuais, divergencias] = await Promise.all([
       tx.deliveryChangeRequest.count({ where: { status: "PENDENTE" } }),
       tx.deliveryOrder.count({ where: { status: "ATIVO", reviewStatus: "PENDENTE", shift: { businessDate: { gte: seteDias } } } }),
       tx.wrongOrderIncident.count({ where: { status: "ATIVO", reviewStatus: "PENDENTE", shift: { businessDate: { gte: seteDias } } } }),
@@ -134,11 +141,13 @@ export async function checklistDoDia(tx: Tx, p: { admin: boolean; hoje?: Date })
       tx.deliveryShift.count({ where: { status: "ABERTO", businessDate: { lt: hoje } } }),
       tx.deliveryShift.count({ where: { status: "PENDENTE", businessDate: { gte: new Date(hoje.getTime() - 30 * 86400000) } } }),
       tx.deliveryOrder.count({ where: { status: "ATIVO", feeProvisional: true, shift: { businessDate: { gte: seteDias } } } }),
+      tx.motoboyClosing.count({ where: { status: "ATIVO", divergenceStatus: "PENDENTE" } }),
     ]);
     const lin = (id: string, titulo: string, n: number, detalhe: string, href: string, acao: string): ItemChecklist =>
       n > 0 ? { id, grupo: "ADMIN", titulo, estado: "pendente", detalhe, href, acao } : { id, grupo: "ADMIN", titulo, estado: "ok", detalhe: "Nada pendente.", href };
     itens.push(
       lin("adm-solicitacoes", "Pedidos de correção da equipe", solicitacoes, `${solicitacoes} aguardando a sua resposta.`, "/delivery/solicitacoes", "Responder"),
+      lin("adm-divergencias", "Divergências de motoboys para decidir", divergencias, `${divergencias} fechamento(s) em que o motoboy informou um valor diferente do sistema: aprove, mantenha ou ajuste.`, "/delivery/fechamento", "Decidir"),
       lin("adm-conferir", "Entregas e ocorrências a conferir (7 dias)", pedidosPend + incPend + extrasPend, `${pedidosPend} entrega(s), ${incPend} pedido(s) errado(s), ${extrasPend} taxa(s) extra(s) com alerta.`, "/delivery/fotos?filtro=ATENCAO", "Conferir fotos"),
       lin("adm-taxas", "Taxas de bairro digitadas na mão (7 dias)", taxasManuais, `${taxasManuais} entrega(s) com valor provisório — aprove ou cadastre o bairro.`, "/delivery/analises", "Avaliar nas Análises"),
       lin("adm-pix", "Chaves Pix em conferência", pix, `${pix} motoboy(s) com chave nova esperando a sua aprovação (não dá pra pagar até aprovar).`, "/delivery/motoboys", "Aprovar Pix"),

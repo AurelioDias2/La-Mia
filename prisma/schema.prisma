@@ -995,6 +995,14 @@ model ExtraFee {
 // Dinheiro em centavos. Nada é apagado: anula/estorna com motivo.
 // ---------------------------------------------------------------------------
 
+enum DivergenciaStatus {
+  NENHUMA
+  PENDENTE
+  APROVADA
+  MANTIDA
+  AJUSTADA
+}
+
 enum ClosingStatus {
   ATIVO
   ANULADO
@@ -1060,6 +1068,11 @@ model MotoboyClosing {
   reportedCents    Int
   divergenceCents  Int
   divergenceReason String?
+  // Decisão da Administração sobre a divergência: PENDENTE até ela aprovar o valor informado, manter o do sistema ou definir outro.
+  divergenceStatus       DivergenciaStatus @default(NENHUMA)
+  divergenceDecidedById  String?
+  divergenceDecidedAt    DateTime?
+  divergenceDecisionNote String?
 
   // Dinheiro que o motoboy entregou no caixa (vira ENTRADA automática).
   cashHandedCents Int           @default(0)

@@ -101,7 +101,7 @@ describe("dia completo: tudo flui e os números batem entre as telas", () => {
     expect(ck.itens.find((i) => i.id === "fechar-motoboys")!.estado).toBe("ok");
     expect(ck.itens.find((i) => i.id === "caixa")!.estado).toBe("ok");
     expect(ck.itens.find((i) => i.id === "caixa-saidas")!.estado).toBe("atencao"); // a compra de material é exceção
-    expect(ck.itens.find((i) => i.id === "divergencias")!.estado).toBe("atencao");
+    expect(ck.itens.find((i) => i.id === "divergencias")!.estado).toBe("atencao"); // a equipe já justificou; a Administração decide
     expect(ck.itens.find((i) => i.id === "encerrar")!.estado).toBe("pendente");
 
     // ---- encerrar e enviar

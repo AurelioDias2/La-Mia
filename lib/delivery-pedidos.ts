@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
+import { statusDaDivergencia } from "@/lib/delivery-divergencia-status";
 import { calcularMotoboyDoExpediente, totalCalculado } from "@/lib/delivery-fechamento";
 import { iaLigada } from "@/lib/ia-config";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
@@ -273,6 +274,7 @@ async function refazerFechamentoDoMotoboy(tx: Tx, shiftId: string, motoboyId: st
     data: {
       ifoodCount: calc.ifoodCount, ifoodFeesCents: calc.ifoodFeesCents, manualCount: calc.manualCount, manualFeesCents: calc.manualFeesCents,
       calculatedCents, divergenceCents,
+      divergenceStatus: statusDaDivergencia(f.divergenceStatus, f.divergenceCents, divergenceCents),
       divergenceReason: divergenceCents !== 0 && !(f.divergenceReason ?? "").trim() ? motivoDivergencia : f.divergenceReason,
     },
   });

@@ -7,17 +7,19 @@ import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
 import { ExportarBotoes } from "@/components/ExportarBotoes";
 import { AnexarExtrato } from "@/components/AnexarExtrato";
+import { DecidirDivergencia, MudarTotalDoDia } from "@/components/DivergenciaAdm";
 import { pedirCorrecaoSite } from "@/lib/pedir-correcao";
 
 type Calculo = { ifoodCount: number; ifoodFeesCents: number; manualCount: number; manualFeesCents: number; reentregaCents: number; retornoCents: number; extrasCents: number; ajudaCombustivelCents: number; pendenciasQtd: number };
 type Fechamento = {
   id: string; siteCount: number; siteFeesCents: number; calculatedCents: number; reportedCents: number; divergenceCents: number;
-  divergenceReason: string | null; cashHandedCents: number; siteReportEvidenceId: string | null; cardTotalCents: number; cardReportEvidenceId: string | null; fuelAidCents: number;
+  divergenceReason: string | null; divergenceStatus: "NENHUMA" | "PENDENTE" | "APROVADA" | "MANTIDA" | "AJUSTADA"; divergenceDecisionNote: string | null; cashHandedCents: number; siteReportEvidenceId: string | null; cardTotalCents: number; cardReportEvidenceId: string | null; fuelAidCents: number;
 };
 type Conferencia = { estado: "CONFERE" | "DIFERENTE" | "NAO_LIDO" | "SEM_FOTO"; diferencaCents: number | null; diferencaEntregas: number | null; leitura: { entregas: number | null; totalCents: number | null } | null };
-type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null; conferenciaSite: Conferencia | null; correcaoSitePendente: boolean };
+type Linha = { motoboyId: string; nome: string; calculo: Calculo; fechamento: Fechamento | null; conferenciaSite: Conferencia | null; correcaoSitePendente: boolean; ajusteAdm: { totalCents: number; baseCents: number; motivo: string } | null };
+type DivergenciaPendente = { closingId: string; nome: string; data: string; calculadoCents: number; informadoCents: number; divergenciaCents: number; justificativa: string | null };
 type Resumo = {
-  shift: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO" };
+  shift: { id: string; status: "ABERTO" | "PENDENTE" | "FECHADO"; businessDate: string };
   ajudaCombustivelCents: number;
   motoboys: Linha[]; faltamFechar: string[];
   totais: { calculadoCents: number; informadoCents: number; divergenciaCents: number; dinheiroEntregueCents: number; cartaoCents: number; ajudaCombustivelCents: number };
@@ -33,6 +35,7 @@ const VAZIO = { siteCount: "", siteFees: "", cardTotal: "", reported: "", diverg
 
 export default function FechamentoPage() {
   const [dados, setDados] = useState<{ expediente: Resumo | null } | undefined>(undefined);
+  const [pendentes, setPendentes] = useState<DivergenciaPendente[]>([]);
   const [nivel, setNivel] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null); // motoboyId em fechamento
   const [f, setF] = useState(VAZIO);
@@ -48,6 +51,7 @@ export default function FechamentoPage() {
 
   async function load() {
     setDados(await fetch("/api/delivery/fechamento").then((r) => r.json()));
+    fetch("/api/delivery/divergencias").then((r) => r.json()).then((d) => setPendentes(d.pendentes ?? [])).catch(() => {});
   }
   useEffect(() => {
     load();
@@ -201,6 +205,18 @@ export default function FechamentoPage() {
         </div>
       )}
 
+      {nivel === "ADMIN" && pendentes.filter((p) => !r.motoboys.some((m) => m.fechamento?.id === p.closingId)).length > 0 && (
+        <div className="card space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-carvao-500">Divergências de outros dias esperando você</p>
+          {pendentes.filter((p) => !r.motoboys.some((m) => m.fechamento?.id === p.closingId)).map((p) => (
+            <div key={p.closingId} className="space-y-1">
+              <p className="text-sm font-semibold text-carvao-900">{p.nome} · {p.data.split("-").reverse().join("/")}</p>
+              <DecidirDivergencia closingId={p.closingId} nome={p.nome} calculadoCents={p.calculadoCents} informadoCents={p.informadoCents} justificativa={p.justificativa} onDone={load} />
+            </div>
+          ))}
+        </div>
+      )}
+
       <ExportarBotoes params={{ relatorio: "dia" }} rotulo="Enviar / baixar o resumo completo do dia" />
 
       {r.motoboys.length === 0 && <p className="text-sm text-carvao-500">Nenhum motoboy no expediente de hoje.</p>}
@@ -227,8 +243,16 @@ export default function FechamentoPage() {
               <p className="flex justify-between"><span>Total calculado</span><span className="font-semibold">{formatBRL(m.fechamento.calculatedCents)}</span></p>
               <p className="flex justify-between"><span>Motoboy informou</span><span className="font-semibold">{formatBRL(m.fechamento.reportedCents)}</span></p>
               {m.fechamento.divergenceCents !== 0 && (
-                <p className="text-xs text-vinho-500">Divergência de {formatBRL(m.fechamento.divergenceCents)}: {m.fechamento.divergenceReason}</p>
+                <div className="space-y-1">
+                  <p className="text-xs text-vinho-500">Divergência de {formatBRL(m.fechamento.divergenceCents)}: {m.fechamento.divergenceReason}</p>
+                  {m.fechamento.divergenceStatus === "PENDENTE" && nivel !== "ADMIN" && <p className="rounded-card bg-crosta-100 p-2 text-xs font-semibold text-carvao-700">Aguardando a Administração aprovar ou ajustar o valor. Até lá vale o valor do sistema.</p>}
+                  {m.fechamento.divergenceStatus === "PENDENTE" && nivel === "ADMIN" && <DecidirDivergencia closingId={m.fechamento.id} nome={m.nome} calculadoCents={m.fechamento.calculatedCents} informadoCents={m.fechamento.reportedCents} justificativa={m.fechamento.divergenceReason} onDone={load} />}
+                  {m.fechamento.divergenceStatus === "APROVADA" && <p className="text-xs font-semibold text-oliva-500">✓ A Administração aprovou o valor do motoboy.{m.fechamento.divergenceDecisionNote ? ` “${m.fechamento.divergenceDecisionNote}”` : ""}</p>}
+                  {m.fechamento.divergenceStatus === "MANTIDA" && <p className="text-xs font-semibold text-oliva-500">✓ A Administração manteve o valor do sistema.{m.fechamento.divergenceDecisionNote ? ` “${m.fechamento.divergenceDecisionNote}”` : ""}</p>}
+                  {m.fechamento.divergenceStatus === "AJUSTADA" && <p className="text-xs font-semibold text-oliva-500">✓ A Administração definiu outro valor.{m.fechamento.divergenceDecisionNote ? ` “${m.fechamento.divergenceDecisionNote}”` : ""}</p>}
+                </div>
               )}
+              {m.ajusteAdm && <p className="text-xs text-carvao-700">Total do dia ajustado pela Administração: <strong>{formatBRL(m.ajusteAdm.totalCents)}</strong> (o sistema calculou {formatBRL(m.ajusteAdm.baseCents)}). Motivo: {m.ajusteAdm.motivo}</p>}
               {m.conferenciaSite?.estado === "CONFERE" && <p className="text-xs font-semibold text-oliva-500">✓ O valor do site confere com a foto do relatório.</p>}
               {m.conferenciaSite?.estado === "NAO_LIDO" && <p className="text-xs text-carvao-500">O sistema ainda não conseguiu ler a foto do relatório do site.</p>}
               {m.conferenciaSite?.estado === "DIFERENTE" && m.conferenciaSite.leitura && (
@@ -250,7 +274,8 @@ export default function FechamentoPage() {
                 {m.fechamento.cardReportEvidenceId && <a href={`/api/delivery/evidence/${m.fechamento.cardReportEvidenceId}`} target="_blank" rel="noreferrer" className="text-carvao-700 hover:underline">Ver extrato da maquininha</a>}
                 {nivel === "ADMIN" && !r.caixa.fechado && <button onClick={() => anular(m.fechamento!)} className="text-vinho-500 hover:underline">Anular fechamento</button>}
               </div>
-              {nivel === "ADMIN" && <AnexarExtrato closingId={m.fechamento.id} nome={m.nome} cartaoCents={m.fechamento.cardTotalCents} temExtrato={!!m.fechamento.cardReportEvidenceId} onDone={load} />}
+              {(nivel === "ADMIN" || !m.fechamento.cardReportEvidenceId) && <AnexarExtrato closingId={m.fechamento.id} nome={m.nome} cartaoCents={m.fechamento.cardTotalCents} temExtrato={!!m.fechamento.cardReportEvidenceId} onDone={load} />}
+              {nivel === "ADMIN" && <MudarTotalDoDia data={String(r.shift.businessDate).slice(0, 10)} motoboyId={m.motoboyId} nome={m.nome} totalAtualCents={m.ajusteAdm ? m.ajusteAdm.totalCents : m.fechamento.calculatedCents} ajustado={!!m.ajusteAdm} onDone={load} />}
             </div>
           ) : (
             !r.caixa.fechado && r.shift.status === "ABERTO" && aberto !== m.motoboyId && <button onClick={() => abrir(m.motoboyId)} className="btn-secondary w-full text-sm">Fechar {m.nome}</button>
@@ -276,7 +301,7 @@ export default function FechamentoPage() {
                 <input className="field-input" inputMode="decimal" value={f.cardTotal} onChange={set("cardTotal")} placeholder="0,00" />
                 <p className="mt-1 text-xs text-carvao-500">Digite o total que aparece no extrato da maquininha. Se não passou nada, deixe vazio.</p>
               </div>
-              {cartao > 0 && <PhotoCapture kind="EXTRATO_MAQUININHA" label="Foto do extrato da maquininha (obrigatória)" onChange={setFotoCartao} permitirGaleria={nivel === "ADMIN"} />}
+              {cartao > 0 && <PhotoCapture kind="EXTRATO_MAQUININHA" label="Foto ou print da maquininha (obrigatório) — se o motoboy mandou pelo WhatsApp, anexe da galeria" onChange={setFotoCartao} />}
 
               <div className="rounded-card bg-crosta-50 p-2 text-sm">
                 <p className="flex justify-between text-xs text-carvao-700"><span>Site próprio (digitado agora)</span><span>{formatBRL(siteFees)}</span></p>
@@ -290,10 +315,12 @@ export default function FechamentoPage() {
                 <input className="field-input" inputMode="decimal" value={f.reported} onChange={set("reported")} required />
               </div>
               {reported !== null && div !== 0 && (
-                <div>
-                  <p className="mb-1 text-sm font-semibold text-vinho-500">{div > 0 ? `O motoboy diz ${formatBRL(div)} a mais que o sistema.` : `O motoboy diz ${formatBRL(-div)} a menos que o sistema.`} Explique:</p>
+                <div className="space-y-2 rounded-card border-2 border-vinho-500 bg-vinho-50 p-3">
+                  <p className="text-sm font-bold text-vinho-500">⚠ Valor divergente do sistema</p>
+                  <p className="text-sm text-carvao-900">O sistema calculou <strong>{formatBRL(calc)}</strong> e o motoboy diz <strong>{formatBRL(reported)}</strong>: {div > 0 ? `ele diz ${formatBRL(div)} a mais.` : `ele diz ${formatBRL(-div)} a menos.`}</p>
+                  <label className="field-label">Justifique a diferença (o que o motoboy explicou)</label>
                   <textarea className="field-input" rows={2} value={f.divergenceReason} onChange={set("divergenceReason")} />
-                  <p className="mt-1 text-xs text-carvao-500">A justificativa não apaga a divergência: o valor continua registrado.</p>
+                  <p className="text-xs text-carvao-700">Ao confirmar, essa divergência vai para a Administração aprovar. Até lá, vale o valor do sistema.</p>
                 </div>
               )}
 

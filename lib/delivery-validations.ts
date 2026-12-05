@@ -240,3 +240,10 @@ export const ajusteTotalDiaRemoverSchema = z.object({
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dia inválido."),
   motivo: z.string().default(""),
 });
+
+export const decidirDivergenciaSchema = z.object({
+  closingId: z.string().min(1, "Fechamento inválido."),
+  decisao: z.enum(["APROVAR", "MANTER", "AJUSTAR"]),
+  total: z.string().optional().nullable(),
+  nota: z.string().optional().nullable(),
+});

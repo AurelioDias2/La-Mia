@@ -16,9 +16,9 @@ async function reduzir(file: File, maxLado = 1600, qualidade = 0.8): Promise<Blo
   );
 }
 
-// Prints de conversa e comprovantes de Pix já estão no celular (galeria): nesses casos além da câmera
+// Prints de conversa, comprovantes de Pix e o print da maquininha que o motoboy manda pelo WhatsApp já estão no celular (galeria): nesses casos além da câmera
 // tem o botão de anexar da galeria. Nas demais (comanda, caixa…) a foto é tirada na hora.
-const ACEITA_GALERIA = ["RECLAMACAO", "PAGAMENTO_MOTOBOY"];
+const ACEITA_GALERIA = ["RECLAMACAO", "PAGAMENTO_MOTOBOY", "EXTRATO_MAQUININHA"];
 
 export function PhotoCapture({
   kind,
