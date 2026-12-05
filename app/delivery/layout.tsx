@@ -52,7 +52,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
             ...nav,
             { href: "/delivery/pendencias", label: aCobrar > 0 ? `Cobrar motoboys (${aCobrar})` : "Cobrar motoboys" },
             { href: "/delivery/solicitacoes", label: pendentes > 0 ? `Solicitações (${pendentes})` : "Solicitações" },
-            ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }, { href: "/delivery/dias", label: "Dias enviados" }] : []),
+            ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }, { href: "/delivery/dias", label: "Dias enviados" }, { href: "/delivery/valores-do-dia", label: "Valores por dia" }] : []),
             ...(level === "ADMIN" ? [{ href: "/delivery/fotos", label: "Conferir fotos" }, { href: "/delivery/acessos", label: "Logins" }] : []),
           ].map((n) => (
             <Link
