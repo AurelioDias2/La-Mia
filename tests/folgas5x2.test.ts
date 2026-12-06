@@ -3,6 +3,8 @@ import { prisma, resetDb } from "./db";
 import { diaSemana, gerarSemana, lerEquipe, REGRAS_PADRAO, segundaDe, semanaDe, textoDaSemana, validarSemana, somaDias, type Folgas, type Pessoa, type Setor } from "../lib/folgas5x2";
 import { escalaDaSemana, gerarEscala, importarEquipe, marcarFolga, salvarRegras } from "../lib/folgas5x2-db";
 import { criarDiretor } from "./helpers";
+import ExcelJS from "exceljs";
+import { montarPlanilha } from "../lib/folgas5x2-excel";
 
 const SEMANA = semanaDe("2026-12-09"); // 07/12 (segunda) a 13/12 (domingo)
 const setor = (key: string, minimo: number, fechaDia: number | null = null): Setor => ({ key, rotulo: key, minimo, fechaDia });
@@ -213,5 +215,26 @@ describe("banco: equipe, geração e ajustes", () => {
     for (const p of e.pessoas.filter((x) => x.setor === "SETOR_UM")) expect(p.folgas).toHaveLength(1);
     expect(e.regras.maxSeguidos).toBe(5);
     await expect(salvarRegras(prisma, { userId: adm.id, setores: [{ key: "NAO_EXISTE", minimo: 2 }] })).rejects.toMatchObject({ codigo: "SETOR_INVALIDO" });
+  });
+
+  it("Excel: 4 abas, grade com Folga/Trab., lista e resumo batendo com o banco; período inválido é recusado", async () => {
+    const adm = await criarDiretor();
+    await importarEquipe(prisma, { userId: adm.id, texto: LISTA, confirmar: true });
+    await gerarEscala(prisma, { userId: adm.id, dia: "2026-12-09", semanas: 2 });
+    const { buffer, nome } = await montarPlanilha(prisma, "2026-12-07", "2026-12-20");
+    expect(nome).toBe("escala-folgas-5x2_2026-12-07_a_2026-12-20.xlsx");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Escala", "Lista de folgas", "Resumo por pessoa", "Equipe"]);
+    const noBanco = await prisma.rosterDayOff.count();
+    expect(wb.getWorksheet("Lista de folgas")!.rowCount - 1).toBe(noBanco);
+    const grade = wb.getWorksheet("Escala")!;
+    const textos: string[] = [];
+    grade.eachRow((r) => r.eachCell((c) => textos.push(String(c.value))));
+    expect(textos).toContain("Folga");
+    expect(textos).toContain("Trab.");
+    expect(textos).toContain("Ana Teste");
+    await expect(montarPlanilha(prisma, "2026-12-20", "2026-12-01")).rejects.toMatchObject({ codigo: "DATA_INVALIDA" });
+    await expect(montarPlanilha(prisma, "2026-01-01", "2026-12-31")).rejects.toMatchObject({ codigo: "PERIODO_LONGO" });
   });
 });

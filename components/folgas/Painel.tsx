@@ -9,6 +9,9 @@ const DIA_LONGO = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "
 const somaDias = (iso: string, n: number) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
 const dow = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 const segunda = (iso: string) => somaDias(iso, -((dow(iso) + 6) % 7));
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+// Domingo é o último dia da semana: nesse dia a tela já abre na semana que começa amanhã.
+const semanaPadrao = () => { const h = hojeIso(); return segunda(dow(h) === 0 ? somaDias(h, 1) : h); };
 const curta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 type Setor = { key: string; rotulo: string; minimo: number; fechaDia: number | null };
@@ -37,7 +40,7 @@ export function Painel() {
 
 // ---------------------------------------------------------------- escala
 function AbaEscala({ irEquipe }: { irEquipe: () => void }) {
-  const [semana, setSemana] = useState(() => segunda(hojeIso()));
+  const [semana, setSemana] = useState(semanaPadrao);
   const [e, setE] = useState<Escala | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -75,7 +78,7 @@ function AbaEscala({ irEquipe }: { irEquipe: () => void }) {
           <Btn aria-label="Semana anterior" onClick={() => setSemana(somaDias(semana, -7))}>‹</Btn>
           <div className="min-w-[170px] text-center"><p className="text-sm font-semibold">{curta(semana)} a {curta(somaDias(semana, 6))}/{somaDias(semana, 6).slice(0, 4)}</p><p className="text-xs text-gray-500">segunda a domingo</p></div>
           <Btn aria-label="Próxima semana" onClick={() => setSemana(somaDias(semana, 7))}>›</Btn>
-          <Btn variante="fantasma" onClick={() => setSemana(segunda(hojeIso()))}>Esta semana</Btn>
+          <Btn variante="fantasma" onClick={() => setSemana(semanaPadrao())}>Semana de hoje</Btn>
         </div>
         <div className="flex flex-wrap gap-2">
           <Btn variante="primario" disabled={busy || !!semPessoas} onClick={() => gerar(1, true)}>{busy ? "Montando…" : "Montar esta semana"}</Btn>
@@ -150,6 +153,20 @@ function AbaEscala({ irEquipe }: { irEquipe: () => void }) {
           </table>
         </Card>
       ))}
+
+      {e && e.pessoas.length > 0 && (
+        <Card className="space-y-2">
+          <p className="font-semibold">Baixar em Excel</p>
+          <p className="text-sm text-gray-600">A planilha traz 4 abas: a grade da escala, a lista de folgas (boa para filtrar), o resumo por pessoa e a equipe.</p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["Esta semana", `${e.dias[0]}`, `${e.dias[6]}`],
+              ["4 semanas a partir daqui", `${e.dias[0]}`, somaDias(e.dias[0], 27)],
+              [`Mês inteiro (${MESES[Number(e.dias[3].slice(5, 7)) - 1]})`, `${e.dias[3].slice(0, 7)}-01`, new Date(Date.UTC(Number(e.dias[3].slice(0, 4)), Number(e.dias[3].slice(5, 7)), 0)).toISOString().slice(0, 10)],
+            ].map(([rot, de, ate]) => <a key={rot} href={`/api/folgas/exportar?de=${de}&ate=${ate}`} className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#E5E7EB] bg-white px-4 text-sm font-semibold text-[#20232B] hover:bg-[#F7F8FA]">⬇ {rot}</a>)}
+          </div>
+        </Card>
+      )}
 
       {e && e.pessoas.length > 0 && (
         <div className="flex flex-wrap gap-2">
