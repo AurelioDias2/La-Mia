@@ -57,17 +57,18 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
         </div>
         <nav className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
           {[
+            ...(temEncomendas ? [{ href: "/encomendas/nova", label: "➕ Registrar encomenda", destaque: true }] : []),
             ...(level === "ADMIN" ? [{ href: "/delivery/operacao", label: "Operação de hoje" }, { href: "/delivery/relatorio-dia", label: "Relatório do dia" }] : []),
             ...nav,
             { href: "/delivery/pendencias", label: aCobrar > 0 ? `Cobrar motoboys (${aCobrar})` : "Cobrar motoboys" },
             { href: "/delivery/solicitacoes", label: pendentes > 0 ? `Solicitações (${pendentes})` : "Solicitações" },
             ...(level === "ADMIN" || level === "RESPONSAVEL" ? [{ href: "/delivery/pagamentos", label: "Pagamentos" }, { href: "/delivery/analises", label: "Análises" }, { href: "/delivery/dias", label: "Dias enviados" }, { href: "/delivery/valores-do-dia", label: "Valores por dia" }] : []),
             ...(level === "ADMIN" ? [{ href: "/delivery/fotos", label: "Conferir fotos" }, { href: "/delivery/acessos", label: "Logins" }] : []),
-          ].map((n) => (
+          ].map((n: { href: string; label: string; destaque?: boolean }) => (
             <Link
               key={n.href}
               href={n.href}
-              className="whitespace-nowrap rounded-full border border-carvao-100 bg-white px-3 py-1 text-xs font-semibold text-carvao-700 hover:bg-crosta-100"
+              className={n.destaque ? "whitespace-nowrap rounded-full border border-vinho-500 bg-vinho-500 px-3 py-1 text-xs font-semibold text-white hover:bg-vinho-600" : "whitespace-nowrap rounded-full border border-carvao-100 bg-white px-3 py-1 text-xs font-semibold text-carvao-700 hover:bg-crosta-100"}
             >
               {n.label}
             </Link>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { PendenciasAviso } from "@/components/PendenciasAviso";
+import { EncomendasAviso } from "@/components/EncomendasAviso";
 import { formatBRL, parseBRL } from "@/lib/money";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null; modality: "FIXO" | "EXTRA"; active: boolean };
@@ -59,6 +60,7 @@ export default function AbrirExpediente() {
   return (
     <div className="space-y-4">
     <PendenciasAviso destaque />
+    <EncomendasAviso destaque />
     <form onSubmit={abrir} className="card space-y-4">
       <h1 className="font-display text-xl font-semibold text-vinho-500">Abrir expediente</h1>
 

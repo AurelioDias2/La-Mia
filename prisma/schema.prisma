@@ -2101,7 +2101,7 @@ model OrderConfig {
   id              Int     @id @default(1)
   depositPercent  Int     @default(50) // entrada mínima
   fruitAddonCents Int     @default(4000)
-  minLeadDays     Int     @default(3) // antecedência mínima (cardápio oficial)
+  minLeadDays     Int     @default(1) // antecedência mínima: encomenda até 1 dia antes
   maxLeadDays     Int     @default(180) // até 6 meses
   slotStepMin     Int     @default(30)
   // Prazo para pagar a entrada de uma pré-encomenda antes de ela "vencer" (alerta, não cancelamento). 48h é sugestão.

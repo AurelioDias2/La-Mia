@@ -4,7 +4,7 @@ import { criarDiretor } from "./helpers";
 import { hashPassword } from "../lib/password";
 import { dataDoExpediente } from "../lib/delivery-date";
 import { carregarCatalogo, configDeRegras, editarCatalogo } from "../lib/enc-catalogo-db";
-import { buscarDuplicidades, cancelarEncomenda, carregarView, confirmarEncomenda, criarEncomenda, decidirAutorizacao, editarEncomenda, pedirAutorizacao, registrarRetirada, mudarProducao } from "../lib/enc-pedidos";
+import { buscarDuplicidades, cancelarEncomenda, carregarView, confirmarEncomenda, criarEncomenda, decidirAutorizacao, editarEncomenda, pedirAutorizacao, registrarContato, registrarRetirada, mudarProducao } from "../lib/enc-pedidos";
 import { candidatasDoComprovante, conferirPagamento, estornarPagamento, filaDeComprovantes, receberComprovante, registrarPagamentoManual, salvarAnexo, vincularComprovante } from "../lib/enc-pagamentos";
 import { cronogramaDoDia, listarEncomendas, pendenciasEncomendas, producaoDoDia, registrarCopiaCronograma } from "../lib/enc-agenda";
 import { isoDe, somarDias } from "../lib/enc-tempo";
@@ -166,10 +166,29 @@ describe("encomendas: fluxo principal", () => {
     const outro = await nova(ana.id, ana.id, { dataIso: proximoDomingo(), phone: "5598911110000" });
     expect((await carregarView(prisma, outro.id)).violacoes.map((x) => x.regra)).toEqual(["DOMINGO"]);
 
+  });
+
+  it("horário fora da janela é ajustado (11h→12h, 19h45→19h30), guarda o horário pedido no histórico e vira pendência de avisar o cliente", async () => {
+    const { ana } = await cenario();
     const cedo = await nova(ana.id, ana.id, { dataIso: dataUtil(6), minutos: 11 * 60, phone: "5598922220000" });
-    expect((await carregarView(prisma, cedo.id)).violacoes[0].mensagem).toBe("Horário indisponível. As retiradas de encomendas são realizadas de segunda-feira a sábado, das 12h às 19h30.");
+    expect(cedo.horarioAjustado).toEqual({ de: 660, para: 720 });
+    const v = await carregarView(prisma, cedo.id);
+    expect(v.pickupMin).toBe(720);
+    expect(v.violacoes).toEqual([]);
+    expect(v.serviceStatus).toBe("AGUARDANDO_PAGAMENTO");
     const tarde = await nova(ana.id, ana.id, { dataIso: dataUtil(6), minutos: 19 * 60 + 45, phone: "5598933330000" });
-    expect((await carregarView(prisma, tarde.id)).violacoes[0].regra).toBe("HORARIO");
+    expect(tarde.horarioAjustado).toEqual({ de: 1185, para: 1170 });
+    const ev = await prisma.orderEvent.findFirst({ where: { orderId: cedo.id, action: "HORARIO_AJUSTADO" } });
+    expect((ev!.before as any).hora).toBe(660);
+    let pend = await pendenciasEncomendas(prisma);
+    expect(pend.some((p) => p.tipo === "AVISAR_CLIENTE" && p.href.endsWith(cedo.id))).toBe(true);
+    // depois de registrar a mensagem de registro ao cliente, a pendência some
+    await registrarContato(prisma, { orderId: cedo.id, userId: ana.id, template: "registro", result: "ENVIADO" });
+    pend = await pendenciasEncomendas(prisma);
+    expect(pend.some((p) => p.tipo === "AVISAR_CLIENTE" && p.href.endsWith(cedo.id))).toBe(false);
+    // dentro da janela: nada de ajuste
+    const ok = await nova(ana.id, ana.id, { dataIso: dataUtil(6), minutos: 15 * 60, phone: "5598955550000" });
+    expect(ok.horarioAjustado).toBeNull();
   });
 
   it("a Administração muda o horário permitido sem mexer no código, e bloqueia uma data", async () => {
@@ -178,19 +197,37 @@ describe("encomendas: fluxo principal", () => {
     let sab = HOJE();
     while (sab.getUTCDay() !== 6 || sab.getTime() < somarDias(HOJE(), 5).getTime()) sab = somarDias(sab, 1);
     const a = await nova(ana.id, ana.id, { dataIso: isoDe(sab), minutos: 18 * 60 });
-    expect((await carregarView(prisma, a.id)).violacoes.map((x) => x.regra)).toEqual(["HORARIO"]);
+    expect(a.horarioAjustado).toEqual({ de: 1080, para: 1020 }); // fecha às 17h neste sábado
     await editarCatalogo(prisma, admin.id, { acao: "bloquear-data", dataIso: dataUtil(9), motivo: "Feriado" });
-    const b = await nova(ana.id, ana.id, { dataIso: dataUtil(9), phone: "5598944440000" });
+    // data bloqueada: quem atende não registra; só a Administração
+    await expect(nova(ana.id, ana.id, { dataIso: dataUtil(9), phone: "5598944440000" })).rejects.toThrow(/bloqueada/);
+    const b = await nova(admin.id, admin.id, { dataIso: dataUtil(9), phone: "5598944440000", ehAdmin: true });
     expect((await carregarView(prisma, b.id)).violacoes.map((x) => x.regra)).toContain("DATA_BLOQUEADA");
     expect((await configDeRegras(prisma)).bloqueadas[dataUtil(9)]).toBe("Feriado");
   });
 
-  it("antecedência: menos de 3 dias pede autorização", async () => {
+  it("antecedência: aceita até 1 dia antes; para o mesmo dia pede autorização", async () => {
     const { ana } = await cenario();
-    let d = somarDias(HOJE(), 1);
-    while (d.getUTCDay() === 0) d = somarDias(d, 1);
-    const o = await nova(ana.id, ana.id, { dataIso: isoDe(d) });
-    expect((await carregarView(prisma, o.id)).violacoes.map((x) => x.regra)).toContain("ANTECEDENCIA");
+    expect((await configDeRegras(prisma)).minLeadDays).toBe(1);
+    const amanha = dataUtil(1);
+    const o1 = await nova(ana.id, ana.id, { dataIso: amanha });
+    expect((await carregarView(prisma, o1.id)).violacoes.map((x) => x.regra)).not.toContain("ANTECEDENCIA");
+    const o2 = await nova(ana.id, ana.id, { dataIso: isoDe(HOJE()), phone: "5598966660000" });
+    expect((await carregarView(prisma, o2.id)).violacoes.map((x) => x.regra)).toContain("ANTECEDENCIA");
+  });
+
+  it("encomenda registrada sem pagamento já aparece na lista do dia e gera pendências de cobrar, avisar o cliente e avisar a produção, que somem quando feitos", async () => {
+    const { ana } = await cenario();
+    const dia = dataUtil(3);
+    const { id } = await nova(ana.id, ana.id, { dataIso: dia });
+    expect((await listarEncomendas(prisma, { de: dia, ate: dia })).map((v) => v.id)).toContain(id);
+    const tipos = () => pendenciasEncomendas(prisma).then((l) => l.filter((p) => p.href.endsWith(id)).map((p) => p.tipo).sort());
+    expect(await tipos()).toEqual(["AVISAR_CLIENTE", "AVISAR_PRODUCAO", "ENTRADA"]);
+    await registrarContato(prisma, { orderId: id, userId: ana.id, template: "registro", result: "ENVIADO" });
+    await registrarContato(prisma, { orderId: id, userId: ana.id, template: "producao", result: "ENVIADO" });
+    expect(await tipos()).toEqual(["ENTRADA"]); // continua cobrando até pagar ou o cliente desistir
+    await cancelarEncomenda(prisma, { id, userId: ana.id, nivel: "OPERACIONAL", motivo: "Cliente desistiu da encomenda" });
+    expect(await tipos()).toEqual([]);
   });
 
   it("valor do formulário diferente do cardápio trava a confirmação até corrigir ou autorizar", async () => {

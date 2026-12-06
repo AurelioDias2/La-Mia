@@ -26,12 +26,18 @@ export async function POST(req: Request) {
   const phone = telTxt ? normalizarTelefone(telTxt) : null;
   if (telTxt && !phone) return NextResponse.json({ error: "TELEFONE", message: "Telefone inválido (informe DDD + número)." }, { status: 400 });
   const orderId = String(form?.get("orderId") ?? "") || null;
+  // valor digitado por quem recebeu o comprovante (vale mais que a leitura automática, que só sugere)
+  const valorTxt = String(form?.get("valor") ?? "").replace(/[^\d,.-]/g, "");
+  const valorDigitado = valorTxt ? Math.round(Number(valorTxt.replace(/\./g, "").replace(",", ".")) * 100) : null;
+  if (valorDigitado !== null && (!Number.isFinite(valorDigitado) || valorDigitado <= 0)) return NextResponse.json({ error: "VALOR", message: "Valor inválido." }, { status: 400 });
+  const metodo = String(form?.get("method") ?? "PIX");
+  if (!["PIX", "CARTAO"].includes(metodo)) return NextResponse.json({ error: "METODO", message: "Forma de pagamento inválida para comprovante." }, { status: 400 });
   try {
     const buf = Buffer.from(await file.arrayBuffer());
     const mime = detectarArquivo(buf);
     if (!mime) throw new RegraEncomendaError("ARQUIVO", "Envie uma foto (JPEG, PNG, WebP) ou um PDF.");
     const lido = await lerComprovante({ base64: buf.toString("base64"), mimeType: mime });
-    const r = await prisma.$transaction((tx) => receberComprovante(tx, { userId: g.userId, arquivo: buf, phone, orderId, dados: lido.dados, aiRead: lido.bruto }));
+    const r = await prisma.$transaction((tx) => receberComprovante(tx, { userId: g.userId, arquivo: buf, phone, orderId, dados: valorDigitado !== null ? { ...lido.dados, amountCents: valorDigitado } : lido.dados, aiRead: lido.bruto, method: metodo as "PIX" | "CARTAO" }));
     return NextResponse.json({ ...r, leitura: { status: lido.status, dados: lido.dados, situacao: lido.situacao ?? null } }, { status: 201 });
   } catch (e) { return tratarErroEnc(e); }
 }

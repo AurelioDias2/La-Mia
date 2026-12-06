@@ -26,6 +26,9 @@ export type PedidoMsg = {
   modality: OrderModality;
   keyword: string | null;
   notes: string | null;
+  /** horário que o cliente pediu quando o sistema ajustou para dentro da janela de retirada */
+  horarioPedidoMin?: number | null;
+  confirmada?: boolean;
   totalCents: number;
   items: ItemMsg[];
   fin: ResumoFinanceiro;
@@ -189,18 +192,47 @@ export function mensagemConfirmacao(p: PedidoMsg): string {
   return l.join("\n");
 }
 
+/** Mensagem enviada logo ao registrar: o que foi registrado + tudo o que ainda está pendente (horário ajustado, entrada, comprovante). */
+export function mensagemRegistro(p: PedidoMsg): string {
+  const d = descricaoParaCliente(p.items);
+  const l = [`Olá, ${primeiroNome(p.customerName)}! 🍪 Sua encomenda na La Mia Dolce Vita foi registrada.`, "", `Retirada: ${brDe(p.pickupDate)} às ${horaCurta(p.pickupMin)}`, `Produto: ${d.produto}`, `Tamanho/quantidade: ${d.tamanho}`, `Sabores: ${d.sabores}`];
+  if (d.frutas) l.push(`Decoração com frutas: ${d.frutas}`);
+  l.push(`Valor total: ${formatBRL(p.totalCents)}`);
+  const pend: string[] = [];
+  if (p.horarioPedidoMin != null && p.horarioPedidoMin !== p.pickupMin) pend.push(`⏰ Ajustamos o horário de retirada para ${horaCurta(p.pickupMin)}, pois as retiradas acontecem de segunda a sábado, das 12h às 19h30. Tudo bem para você?`);
+  if (p.fin.temComprovanteEmConferencia && !p.fin.entradaOk) pend.push("🧾 Recebemos seu comprovante e estamos conferindo o pagamento. Assim que cair, confirmamos a encomenda.");
+  else if (!p.fin.entradaOk) pend.push(`💰 Para confirmar a data, precisamos da entrada de ${formatBRL(p.fin.entradaFaltanteCents || p.fin.entradaMinimaCents)} (50%) via Pix — ou, se preferir, o valor total de ${formatBRL(p.fin.saldoCents || p.totalCents)}. Fica a seu critério. Depois é só enviar o comprovante por aqui.`);
+  else if (p.fin.saldoCents > 0) pend.push(`✅ Entrada recebida. O restante, de ${formatBRL(p.fin.saldoCents)}, é pago na retirada.`);
+  else pend.push("✅ Pagamento recebido. Está tudo certo!");
+  l.push("", ...pend);
+  if (p.confirmada && p.keyword) l.push("", `🔑 Palavra-chave: ${p.keyword}`, "Apresente sua palavra-chave no momento da retirada.");
+  l.push("", "Obrigado pela preferência! 🤎");
+  return l.join("\n");
+}
+
+/** Aviso interno à produção sobre uma encomenda (sem valores). */
+export function mensagemProducao(p: PedidoMsg): string {
+  const l = [`NOVA ENCOMENDA nº ${p.number}`, `Retirada: ${brDe(p.pickupDate)} (${DIAS_SEMANA[diaDaSemana(p.pickupDate)]}) às ${horaCurta(p.pickupMin)}`, `Cliente: ${p.customerName}`, ...linhasDeProduto(p.items)];
+  if (p.modality === "ENTREGA") l.push("Modalidade: entrega autorizada pela Administração");
+  if (p.notes?.trim()) l.push(`Observações: ${p.notes.trim()}`);
+  l.push(p.confirmada ? "Situação: confirmada." : "Situação: pré-reserva — entrada ainda não confirmada.");
+  return l.join("\n");
+}
+
 export type ModeloMensagem = { id: string; titulo: string; texto: (p: PedidoMsg) => string };
 
 const primeiroNome = (n: string) => n.trim().split(/\s+/)[0] ?? n;
 const quando = (p: PedidoMsg) => `${brDe(p.pickupDate)} às ${horaCurta(p.pickupMin)}`;
 
 export const MODELOS_MENSAGEM: ModeloMensagem[] = [
-  { id: "entrada", titulo: "Solicitar pagamento da entrada", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! 🍪 Sua encomenda para ${quando(p)} está registrada, aguardando a entrada de ${formatBRL(p.fin.entradaFaltanteCents || p.fin.entradaMinimaCents)} (50%) via Pix para confirmarmos. Assim que pagar, é só enviar o comprovante por aqui. 🤎` },
+  { id: "entrada", titulo: "Cobrar a entrada (50%) ou o valor total", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! 🍪 Sua encomenda para ${quando(p)} está registrada. Para confirmarmos a data, precisamos da entrada de ${formatBRL(p.fin.entradaFaltanteCents || p.fin.entradaMinimaCents)} (50%) via Pix — ou, se preferir, você pode pagar o valor total de ${formatBRL(p.fin.saldoCents || p.totalCents)}. Fica a seu critério! É só enviar o comprovante por aqui assim que pagar. 🤎` },
   { id: "comprovante", titulo: "Solicitar comprovante", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! Pode nos enviar o comprovante do pagamento da encomenda de ${quando(p)}? Assim conseguimos conferir e confirmar. Obrigada! 🍪` },
   { id: "divergencia", titulo: "Informar divergência no pagamento", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! Conferimos o pagamento da sua encomenda e o valor não bateu com o esperado (entrada de ${formatBRL(p.fin.entradaMinimaCents)}). Pode nos ajudar a verificar? 🤎` },
   { id: "faltando", titulo: "Solicitar informações faltantes", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! Para finalizar o cadastro da sua encomenda de ${quando(p)}, precisamos de mais algumas informações. Pode nos confirmar os dados que faltam? 🍪` },
   { id: "domingo", titulo: "Informar indisponibilidade aos domingos", texto: () => "Olá! Infelizmente não realizamos encomendas aos domingos. Podemos agendar para outro dia, de segunda a sábado? 🍪" },
   { id: "horario", titulo: "Informar horário de retirada", texto: () => "Olá! As retiradas de encomendas são realizadas de segunda-feira a sábado, das 12h às 19h30. Qual horário nesse período fica melhor para você? 🍪" },
+  { id: "registro", titulo: "Avisar o cliente do registro (com pendências)", texto: (p) => mensagemRegistro(p) },
+  { id: "producao", titulo: "Avisar a produção", texto: (p) => mensagemProducao(p) },
   { id: "pronta", titulo: "Avisar que a encomenda está pronta", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! Sua encomenda está pronta para retirada. 🍪${p.fin.saldoCents > 0 ? ` Saldo a pagar na retirada: ${formatBRL(p.fin.saldoCents)}.` : ""} Lembre-se de apresentar sua palavra-chave. 🔑` },
   { id: "saldo", titulo: "Informar saldo restante", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! O saldo restante da sua encomenda de ${quando(p)} é de ${formatBRL(p.fin.saldoCents)}. 🍪` },
   { id: "remarcacao", titulo: "Confirmar alteração de data", texto: (p) => `Olá, ${primeiroNome(p.customerName)}! Sua encomenda foi remarcada para ${quando(p)}. 🍪` },

@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     }
     const r = await prisma.$transaction((tx) => criarEncomenda(tx, {
       userId: g.userId, attendantId: d.attendantId, itens: d.itens, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario, modality: d.modality, notes: d.notes,
-      originalForm: d.originalForm, aiExtraction: d.aiExtraction, aiStatus: d.aiStatus, informedTotalCents: d.informedTotalCents, forcarRascunho: d.forcarRascunho,
+      ehAdmin: g.level === "ADMIN", originalForm: d.originalForm, aiExtraction: d.aiExtraction, aiStatus: d.aiStatus, informedTotalCents: d.informedTotalCents, forcarRascunho: d.forcarRascunho,
     }));
     return NextResponse.json(r, { status: 201 });
   } catch (e) { return tratarErroEnc(e); }

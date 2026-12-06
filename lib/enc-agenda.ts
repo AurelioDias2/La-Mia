@@ -51,7 +51,7 @@ export async function cronogramaDoDia(tx: Tx, dataIso: string) {
   const confirmadas = dia.filter((v) => v.serviceStatus === "CONFIRMADA");
   // só entra no cronograma o que está realmente liberado para produzir (sem regra pendente de autorização)
   const liberadas = confirmadas.filter((v) => v.violacoes.length === 0 || v.historical);
-  const texto = textoCronograma(data, liberadas.map(paraMensagem));
+  const texto = textoCronograma(data, liberadas.map((x) => paraMensagem(x)));
   const hash = hashTexto(texto);
   const ultima = await tx.orderSchedule.findFirst({ where: { date: data }, orderBy: { version: "desc" } });
   const nomes = await nomesDeUsuarios(tx, [ultima?.generatedById]);
@@ -77,7 +77,7 @@ export async function registrarCopiaCronograma(tx: Tx, dataIso: string, userId: 
 export async function producaoDoDia(tx: Tx, dataIso: string) {
   const dia = await listarEncomendas(tx, { de: dataIso, ate: dataIso });
   const conf = dia.filter((v) => v.serviceStatus === "CONFIRMADA");
-  const resumo = resumoDeProducao(conf.map(paraMensagem));
+  const resumo = resumoDeProducao(conf.map((x) => paraMensagem(x)));
   return { data: dataIso, resumo, texto: textoResumoProducao(dataDeIso(dataIso), resumo), pedidos: conf.length };
 }
 
@@ -96,6 +96,10 @@ export async function pendenciasEncomendas(tx: Tx, hojeEntrada?: Date): Promise<
   });
   const cfg = await configDeRegras(tx);
   const nomes = await nomesDeUsuarios(tx, abertas.map((o) => o.attendantId));
+  const ids = abertas.map((o) => o.id);
+  const avisos = ids.length ? await tx.orderContact.findMany({ where: { orderId: { in: ids }, template: { in: ["registro", "producao"] } }, select: { orderId: true, template: true, at: true } }) : [];
+  const ajustes = ids.length ? await tx.orderEvent.findMany({ where: { orderId: { in: ids }, action: "HORARIO_AJUSTADO" }, select: { orderId: true, at: true } }) : [];
+  const ultimo = (lista: { orderId: string; at: Date }[], id: string) => lista.filter((x) => x.orderId === id).reduce<number>((m, x) => Math.max(m, x.at.getTime()), 0);
   const out: PendenciaEnc[] = [];
   const add = (p: PendenciaEnc) => out.push(p);
   for (const o of abertas) {
@@ -105,12 +109,20 @@ export async function pendenciasEncomendas(tx: Tx, hojeEntrada?: Date): Promise<
     const base = { data: d, atendente: v.attendant?.nome ?? null, href: `/encomendas/${o.id}` };
     const quem = `${v.customerName ?? "Cliente sem nome"} — nº ${v.number}`;
     if (v.serviceStatus === "RASCUNHO") add({ ...base, chave: `${o.id}:rascunho`, tipo: "RASCUNHO", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `Rascunho incompleto: ${quem}`, detalhe: v.faltando.length ? `Falta: ${v.faltando.join(", ")}.` : "Há erro nos itens do cardápio." });
+    if (v.serviceStatus !== "RASCUNHO" && !v.historical) {
+      const aviCli = avisos.filter((x) => x.template === "registro");
+      const aviProd = avisos.filter((x) => x.template === "producao");
+      if (ultimo(aviProd, o.id) === 0) add({ ...base, chave: `${o.id}:producao`, tipo: "AVISAR_PRODUCAO", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `Avisar a produção: ${quem}`, detalhe: "A produção ainda não foi avisada desta encomenda. Abra a encomenda, copie o aviso e marque “Produção avisada”." });
+      const ult = ultimo(aviCli, o.id);
+      if (ult === 0) add({ ...base, chave: `${o.id}:cliente`, tipo: "AVISAR_CLIENTE", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `Avisar o cliente do registro: ${quem}`, detalhe: "O cliente ainda não recebeu a mensagem de registro (com o que está pendente)." });
+      else if (ultimo(ajustes, o.id) > ult) add({ ...base, chave: `${o.id}:horario`, tipo: "AVISAR_HORARIO", prioridade: "ALTA", titulo: `Avisar o cliente que o horário foi ajustado: ${quem}`, detalhe: "O horário pedido estava fora da janela de retirada e foi ajustado. O cliente precisa saber." });
+    }
     if (v.autorizacoesPendentes > 0) add({ ...base, chave: `${o.id}:autorizacao`, tipo: "AUTORIZACAO", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `Autorização esperando a Administração: ${quem}`, detalhe: "Uma exceção foi solicitada para esta encomenda." });
     if (v.serviceStatus === "AGUARDANDO_PAGAMENTO" || v.serviceStatus === "AGUARDANDO_AUTORIZACAO") {
       if (v.pagamentosAbertos > 0) {
         add({ ...base, chave: `${o.id}:conferir`, tipo: "CONFERENCIA", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `Comprovante aguardando conferência: ${quem}`, detalhe: "Não cobre o cliente de novo: o comprovante já está em conferência interna." });
       } else if (!v.fin.entradaOk) {
-        add({ ...base, chave: `${o.id}:entrada`, tipo: "ENTRADA", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `${d === hIso ? "HOJE sem entrada" : d === aIso ? "AMANHÃ sem entrada" : "Entrada pendente"}: ${quem}`, detalhe: `Entrada de ${(v.fin.entradaFaltanteCents / 100).toFixed(2).replace(".", ",")} ainda não paga.` });
+        add({ ...base, chave: `${o.id}:entrada`, tipo: "ENTRADA", prioridade: urgente ? "ALTA" : "MEDIA", titulo: `Cobrar o cliente${d === hIso ? " (retira HOJE)" : d === aIso ? " (retira AMANHÃ)" : ""}: ${quem}`, detalhe: `Falta a entrada de ${(v.fin.entradaFaltanteCents / 100).toFixed(2).replace(".", ",")} (ou o valor total, a critério do cliente). Envie a cobrança. Se o cliente não quiser mais, marque “Cliente desistiu”.` });
       }
       if (d === hIso) add({ ...base, chave: `${o.id}:hoje`, tipo: "HOJE_NAO_CONFIRMADA", prioridade: "ALTA", titulo: `Encomenda de HOJE não confirmada: ${quem}`, detalhe: "Confirme ou fale com o cliente agora." });
       else if (d === aIso) add({ ...base, chave: `${o.id}:amanha`, tipo: "AMANHA_NAO_CONFIRMADA", prioridade: "ALTA", titulo: `Encomenda de AMANHÃ não confirmada: ${quem}`, detalhe: "Ainda não está no cronograma." });

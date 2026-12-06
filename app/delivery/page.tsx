@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
 import { GerenciarDia } from "@/components/GerenciarDia";
 import { PendenciasAviso } from "@/components/PendenciasAviso";
+import { EncomendasAviso } from "@/components/EncomendasAviso";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null; modality: "FIXO" | "EXTRA"; active: boolean };
 type Shift = {
@@ -65,6 +66,7 @@ export default function DeliveryPainel() {
     <div className="space-y-4">
       <p className="text-sm text-carvao-500 first-letter:uppercase">{hoje}</p>
       <PendenciasAviso />
+      <EncomendasAviso />
 
       {!shift ? (
         <div className="card">

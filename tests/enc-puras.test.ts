@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CONFIG_PADRAO, descreverJanela, entradaMinima, horariosPermitidos, msgHorario, validarAgendamento, type ConfigRegras } from "../lib/enc-regras";
+import { CONFIG_PADRAO, ajustarHorario, descreverJanela, entradaMinima, horariosPermitidos, msgHorario, proximasDatasLivres, validarAgendamento, type ConfigRegras } from "../lib/enc-regras";
 import { COMBOS_PADRAO, COMPONENTES_PADRAO, COOKIE65_PADRAO, MINI_PADRAO, PRECOS_COOKAO_PADRAO } from "../lib/enc-cardapio-padrao";
 import { calcularItens, type Catalogo } from "../lib/enc-preco";
 import { resumoFinanceiro } from "../lib/enc-financeiro";
 import { lerFormulario, lerFormularioPorRegras, montarRascunho } from "../lib/enc-leitura";
 import { dataDeIso, lerHorario, normalizarTelefone } from "../lib/enc-tempo";
 import { sortearPalavraChave } from "../lib/enc-palavra-chave";
-import { MODELOS_MENSAGEM, mensagemConfirmacao, resumoDeProducao, textoCronograma, type PedidoMsg } from "../lib/enc-mensagens";
+import { MODELOS_MENSAGEM, mensagemConfirmacao, mensagemProducao, mensagemRegistro, resumoDeProducao, textoCronograma, type PedidoMsg } from "../lib/enc-mensagens";
 
 // cardápio em memória, montado a partir do cardápio padrão (ids = nomes, para os testes ficarem legíveis)
 const cat: Catalogo = {
@@ -31,24 +31,37 @@ describe("regras de data e horário", () => {
     expect(v.map((x) => x.regra)).toEqual(["DOMINGO"]);
     expect(v[0].mensagem).toBe("Não realizamos encomendas aos domingos. Selecione outra data ou solicite autorização administrativa.");
   });
-  it("horário antes das 12h e depois das 19h30 é bloqueado; 12h e 19h30 passam", () => {
+  it("horário antes das 12h ou depois das 19h30 é AJUSTADO para o limite (sem pedir autorização); 12h e 19h30 passam", () => {
     const d = dataDeIso("2026-12-12"); // sábado
-    expect(validarAgendamento(CONFIG_PADRAO, { data: d, minutos: 11 * 60 + 59, hoje: HOJE }).map((x) => x.regra)).toEqual(["HORARIO"]);
-    expect(validarAgendamento(CONFIG_PADRAO, { data: d, minutos: 19 * 60 + 31, hoje: HOJE }).map((x) => x.regra)).toEqual(["HORARIO"]);
-    expect(validarAgendamento(CONFIG_PADRAO, { data: d, minutos: 12 * 60, hoje: HOJE })).toEqual([]);
-    expect(validarAgendamento(CONFIG_PADRAO, { data: d, minutos: 19 * 60 + 30, hoje: HOJE })).toEqual([]);
+    expect(ajustarHorario(CONFIG_PADRAO, d, 11 * 60 + 59)).toEqual({ minutos: 720, ajustado: true, de: 719 });
+    expect(ajustarHorario(CONFIG_PADRAO, d, 11 * 60)).toEqual({ minutos: 720, ajustado: true, de: 660 });
+    expect(ajustarHorario(CONFIG_PADRAO, d, 19 * 60 + 31)).toEqual({ minutos: 1170, ajustado: true, de: 1171 });
+    expect(ajustarHorario(CONFIG_PADRAO, d, 12 * 60).ajustado).toBe(false);
+    expect(ajustarHorario(CONFIG_PADRAO, d, 19 * 60 + 30).ajustado).toBe(false);
+    expect(ajustarHorario(CONFIG_PADRAO, d, null).ajustado).toBe(false);
+    // horário fora da janela não gera violação (vira aviso ao atendente)
+    expect(validarAgendamento(CONFIG_PADRAO, { data: d, minutos: 11 * 60, hoje: HOJE })).toEqual([]);
+    expect(validarAgendamento(CONFIG_PADRAO, { data: d, minutos: 20 * 60, hoje: HOJE })).toEqual([]);
   });
   it("mensagem de horário fora da janela é a combinada, montada a partir da configuração", () => {
     expect(msgHorario(CONFIG_PADRAO)).toBe("Horário indisponível. As retiradas de encomendas são realizadas de segunda-feira a sábado, das 12h às 19h30.");
     const cfg: ConfigRegras = { ...CONFIG_PADRAO, horarios: CONFIG_PADRAO.horarios.map((h, i) => (i === 6 ? { ...h, closeMin: 17 * 60 } : h)) };
     expect(descreverJanela(cfg)).toContain("horários variam");
   });
-  it("antecedência: menos de 3 dias e mais de 6 meses pedem autorização; data bloqueada também", () => {
-    expect(validarAgendamento(CONFIG_PADRAO, { data: dataDeIso("2026-12-03"), minutos: 900, hoje: HOJE }).map((x) => x.regra)).toEqual(["ANTECEDENCIA"]);
-    expect(validarAgendamento(CONFIG_PADRAO, { data: dataDeIso("2026-12-04"), minutos: 900, hoje: HOJE })).toEqual([]);
+  it("antecedência: aceita até 1 dia antes; no mesmo dia e com mais de 6 meses pede autorização; data bloqueada informa o motivo", () => {
+    expect(validarAgendamento(CONFIG_PADRAO, { data: dataDeIso("2026-12-01"), minutos: 900, hoje: HOJE }).map((x) => x.regra)).toEqual(["ANTECEDENCIA"]);
+    expect(validarAgendamento(CONFIG_PADRAO, { data: dataDeIso("2026-12-02"), minutos: 900, hoje: HOJE })).toEqual([]);
     expect(validarAgendamento(CONFIG_PADRAO, { data: dataDeIso("2027-07-01"), minutos: 900, hoje: HOJE }).map((x) => x.regra)).toEqual(["ANTECEDENCIA"]);
-    const cfg = { ...CONFIG_PADRAO, bloqueadas: { "2026-12-24": "Véspera de Natal" } };
-    expect(validarAgendamento(cfg, { data: dataDeIso("2026-12-24"), minutos: 900, hoje: HOJE }).map((x) => x.regra)).toContain("DATA_BLOQUEADA");
+    const cfg = { ...CONFIG_PADRAO, bloqueadas: { "2026-12-24": "devido às encomendas de Natal" } };
+    const v = validarAgendamento(cfg, { data: dataDeIso("2026-12-24"), minutos: 900, hoje: HOJE });
+    expect(v.map((x) => x.regra)).toContain("DATA_BLOQUEADA");
+    expect(v[0].mensagem).toContain("devido às encomendas de Natal");
+  });
+  it("próximas datas livres pulam domingo e datas bloqueadas", () => {
+    const cfg = { ...CONFIG_PADRAO, bloqueadas: { "2026-12-20": "Natal", "2026-12-21": "Natal", "2026-12-22": "Natal", "2026-12-23": "Natal", "2026-12-24": "Natal" } };
+    const livres = proximasDatasLivres(cfg, dataDeIso("2026-12-19"), 3, dataDeIso("2026-12-20")).map((d) => d.toISOString().slice(0, 10));
+    expect(livres).toEqual(["2026-12-25", "2026-12-26", "2026-12-28"]); // 27/12 é domingo
+    expect(proximasDatasLivres(CONFIG_PADRAO, dataDeIso("2026-12-04"), 2).map((d) => d.toISOString().slice(0, 10))).toEqual(["2026-12-05", "2026-12-07"]);
   });
   it("lista de horários permitidos vai de 12h a 19h30 de meia em meia hora", () => {
     const h = horariosPermitidos(CONFIG_PADRAO, dataDeIso("2026-12-12"));
@@ -260,6 +273,24 @@ describe("mensagens e cronograma", () => {
     expect(t).toContain("Valor restante: R$ 130,00");
     expect(t).toContain("Palavra-chave: CARAMELO DOURADO");
     for (const m of MODELOS_MENSAGEM) expect(m.texto(base).length).toBeGreaterThan(10);
+  });
+  it("mensagem de registro: avisa horário ajustado e cobra 50% ou o valor total; produção recebe aviso sem dinheiro", () => {
+    const naoPagou = { ...base, pickupMin: 12 * 60, horarioPedidoMin: 11 * 60, fin: { ...fin(26000), confirmadoCents: 0, entradaOk: false, entradaFaltanteCents: 13000, quitado: false, situacao: "NAO_PAGO" as const } };
+    const t = mensagemRegistro(naoPagou).replace(/\u00a0/g, " ");
+    expect(t).toContain("Ajustamos o horário de retirada para 12h");
+    expect(t).toContain("entrada de R$ 130,00 (50%)");
+    expect(t).toContain("valor total de R$ 260,00");
+    expect(t).toContain("a seu critério");
+    const cobranca = MODELOS_MENSAGEM.find((m) => m.id === "entrada")!.texto(naoPagou).replace(/\u00a0/g, " ");
+    expect(cobranca).toContain("R$ 130,00");
+    expect(cobranca).toContain("R$ 260,00");
+    const emConferencia = mensagemRegistro({ ...naoPagou, horarioPedidoMin: null, fin: { ...naoPagou.fin, temComprovanteEmConferencia: true } });
+    expect(emConferencia).toContain("estamos conferindo");
+    expect(emConferencia).not.toContain("precisamos da entrada");
+    const p = mensagemProducao(naoPagou).replace(/\u00a0/g, " ");
+    expect(p).toContain("NOVA ENCOMENDA nº 1");
+    expect(p).toContain("pré-reserva");
+    expect(p).not.toMatch(/R\$/);
   });
   it("palavra-chave: duas palavras maiúsculas", () => {
     expect(sortearPalavraChave(() => 0.1)).toMatch(/^[A-ZÀ-Ú]+ [A-ZÀ-Ú]+$/);

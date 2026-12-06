@@ -4,7 +4,7 @@ import { carregarCatalogo, configDeRegras, RegraEncomendaError } from "@/lib/enc
 import { resumoFinanceiro, type ResumoFinanceiro } from "@/lib/enc-financeiro";
 import { normalizarPalavraChave, sortearPalavraChave } from "@/lib/enc-palavra-chave";
 import { calcularItens, type EntradaItem } from "@/lib/enc-preco";
-import { validarAgendamento, type ConfigRegras, type Violacao } from "@/lib/enc-regras";
+import { ajustarHorario, msgDataBloqueada, validarAgendamento, type ConfigRegras, type Violacao } from "@/lib/enc-regras";
 import { dataDeIso, isoDe } from "@/lib/enc-tempo";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import type { PedidoMsg } from "@/lib/enc-mensagens";
@@ -98,7 +98,8 @@ export function montarView(o: PedidoCompleto, cfg: ConfigRegras, hoje: Date, nom
   };
 }
 
-export const paraMensagem = (v: PedidoView): PedidoMsg => ({
+export const paraMensagem = (v: PedidoView, extra?: { horarioPedidoMin?: number | null }): PedidoMsg => ({
+  horarioPedidoMin: extra?.horarioPedidoMin ?? null, confirmada: v.serviceStatus === "CONFIRMADA",
   number: v.number, customerName: v.customerName ?? "—", phone: v.phone ?? "", pickupDate: dataDeIso(v.pickupDate ?? "1970-01-01"), pickupMin: v.pickupMin ?? 0, modality: v.modality,
   keyword: v.keyword, notes: v.notes, totalCents: v.totalCents, fin: v.fin,
   items: v.items.map((i) => ({ kind: i.kind, label: i.label, sizeCm: i.sizeCm, category: i.category, massa: i.massa, recheio: i.recheio, flavor: i.flavor, quantity: i.quantity, fruits: i.fruits, unitPriceCents: i.unitPriceCents, totalCents: i.totalCents })),
@@ -137,9 +138,11 @@ export type NovaEncomenda = {
   keyword?: string | null;
   forcarRascunho?: boolean;
   attachmentIds?: string[];
+  /** só a Administração registra em data bloqueada (ex.: encomendas de Natal) */
+  ehAdmin?: boolean;
 };
 
-export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: string; number: number }> {
+export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: string; number: number; horarioAjustado: { de: number; para: number } | null }> {
   if (!p.attendantId && !p.attendantNote) throw new RegraEncomendaError("ATENDENTE", "Selecione o funcionário responsável pelo atendimento.");
   if (p.attendantId) {
     const u = await tx.user.findFirst({ where: { id: p.attendantId, status: "ATIVO" }, select: { id: true } });
@@ -149,7 +152,10 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
   const preco = p.itens.length ? calcularItens(cat, p.itens) : { linhas: [], totalCents: 0, erros: [] as string[] };
   const pickupDate = p.dataIso ? dataDeIso(p.dataIso) : null;
   const cfg = await configDeRegras(tx);
-  const base = { customerName: p.customerName?.trim() || null, phone: p.phone || null, pickupDate, pickupMin: p.minutos ?? null };
+  if (p.dataIso && cfg.bloqueadas[p.dataIso] !== undefined && !p.ehAdmin && !p.historical) throw new RegraEncomendaError("DATA_BLOQUEADA", msgDataBloqueada(cfg.bloqueadas[p.dataIso]));
+  // horário fora da janela vira o limite mais próximo; quem registra é avisado e avisa o cliente
+  const aj = pickupDate && !p.historical ? ajustarHorario(cfg, pickupDate, p.minutos ?? null) : { minutos: p.minutos ?? null, ajustado: false, de: null };
+  const base = { customerName: p.customerName?.trim() || null, phone: p.phone || null, pickupDate, pickupMin: aj.minutos };
   const completo = camposFaltantes({ ...base, items: preco.linhas }).length === 0 && preco.erros.length === 0;
   const status = !p.forcarRascunho && completo ? "AGUARDANDO_PAGAMENTO" : "RASCUNHO";
 
@@ -169,8 +175,9 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
   });
   if (p.attachmentIds?.length) await tx.orderAttachment.updateMany({ where: { id: { in: p.attachmentIds } }, data: { orderId: o.id } });
   await evento(tx, o.id, "CADASTRADA", p.userId, { after: { status, total: preco.totalCents, atendente: p.attendantId, erros: preco.erros }, note: status === "RASCUNHO" ? "Salva como rascunho (faltam dados ou há erro no cardápio)." : null });
+  if (aj.ajustado) await evento(tx, o.id, "HORARIO_AJUSTADO", p.userId, { before: { hora: aj.de }, after: { hora: aj.minutos }, note: "Horário fora da janela de retirada: ajustado automaticamente. O atendente deve avisar o cliente." });
   await logAudit(tx, { actorId: p.userId, action: "ENCOMENDA_CRIADA", targetType: "CustomOrder", targetId: o.id, metadata: { numero: o.number, status } });
-  return { id: o.id, number: o.number };
+  return { id: o.id, number: o.number, horarioAjustado: aj.ajustado ? { de: aj.de!, para: aj.minutos! } : null };
 }
 
 // ---------------------------------------------------------------- duplicidade (nunca mescla sozinha)
@@ -203,6 +210,7 @@ export type EdicaoEncomenda = {
   userId: string; id: string; versaoEsperada: number; justificativa?: string | null;
   customerName?: string | null; phone?: string | null; dataIso?: string | null; minutos?: number | null; notes?: string | null;
   modality?: "RETIRADA" | "ENTREGA"; attendantId?: string | null; itens?: EntradaItem[]; informedTotalCents?: number | null; deliveryInfo?: unknown;
+  ehAdmin?: boolean;
 };
 
 export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void> {
@@ -218,8 +226,16 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
   const data: Prisma.CustomOrderUncheckedUpdateInput = { version: { increment: 1 } };
   if (p.customerName !== undefined) data.customerName = p.customerName?.trim() || null;
   if (p.phone !== undefined) data.phone = p.phone || null;
+  const cfgEd = await configDeRegras(tx);
+  const dataNova = p.dataIso !== undefined ? p.dataIso : o.pickupDate ? isoDe(o.pickupDate) : null;
+  if (p.dataIso !== undefined && p.dataIso && p.dataIso !== (o.pickupDate ? isoDe(o.pickupDate) : null) && cfgEd.bloqueadas[p.dataIso] !== undefined && !p.ehAdmin && !o.historical) throw new RegraEncomendaError("DATA_BLOQUEADA", msgDataBloqueada(cfgEd.bloqueadas[p.dataIso]));
   if (p.dataIso !== undefined) data.pickupDate = p.dataIso ? dataDeIso(p.dataIso) : null;
-  if (p.minutos !== undefined) data.pickupMin = p.minutos;
+  let ajusteEd: ReturnType<typeof ajustarHorario> = { minutos: null, ajustado: false, de: null };
+  if (p.minutos !== undefined || p.dataIso !== undefined) {
+    const alvo = p.minutos !== undefined ? p.minutos : o.pickupMin;
+    ajusteEd = dataNova && !o.historical ? ajustarHorario(cfgEd, dataDeIso(dataNova), alvo) : { minutos: alvo, ajustado: false, de: null };
+    data.pickupMin = ajusteEd.minutos;
+  }
   if (p.notes !== undefined) data.notes = p.notes?.trim() || null;
   if (p.modality !== undefined) data.modality = p.modality;
   if (p.deliveryInfo !== undefined) data.deliveryInfo = p.deliveryInfo as Prisma.InputJsonValue;
@@ -256,6 +272,7 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
   const depois = { cliente: novo.customerName, telefone: novo.phone, data: novo.pickupDate ? isoDe(novo.pickupDate) : null, hora: novo.pickupMin, obs: novo.notes, modalidade: novo.modality, atendente: novo.attendantId, total: novo.totalCents, itens: novo.items.map((i) => i.label) };
   const remarcou = antes.data !== depois.data || antes.hora !== depois.hora;
   await evento(tx, o.id, remarcou ? "REMARCADA" : "ALTERADA", p.userId, { before: antes, after: depois, note: p.justificativa ?? null });
+  if (ajusteEd.ajustado) await evento(tx, o.id, "HORARIO_AJUSTADO", p.userId, { before: { hora: ajusteEd.de }, after: { hora: ajusteEd.minutos }, note: "Horário fora da janela de retirada: ajustado automaticamente. O atendente deve avisar o cliente." });
   await logAudit(tx, { actorId: p.userId, action: "ENCOMENDA_ALTERADA", targetType: "CustomOrder", targetId: o.id, metadata: { remarcou } });
 }
 

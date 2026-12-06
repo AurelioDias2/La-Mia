@@ -19,7 +19,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       prisma.orderAttachment.findMany({ where: { orderId: params.id }, select: { id: true, kind: true, mimeType: true, createdAt: true } }),
     ]);
     const nomes = await nomesDeUsuarios(prisma, [...eventos.map((e) => e.userId), ...contatos.map((c) => c.userId), ...autorizacoes.flatMap((a) => [a.requestedById, a.decidedById]), ...pagamentos.flatMap((p) => [p.receivedById, p.confirmedById])]);
-    const msg = paraMensagem(view);
+    const ultimoAjuste = [...eventos].reverse().find((e) => e.action === "HORARIO_AJUSTADO");
+    const horarioPedidoMin = typeof (ultimoAjuste?.before as any)?.hora === "number" ? (ultimoAjuste!.before as any).hora : null;
+    const msg = paraMensagem(view, { horarioPedidoMin });
     const pedido = await prisma.customOrder.findUniqueOrThrow({ where: { id: params.id }, select: { originalForm: true, aiExtraction: true, cancelReason: true, pickedUpBy: true, pickedUpAt: true } });
     return NextResponse.json({
       view, nivel: g.level, originalForm: pedido.originalForm, cancelReason: pedido.cancelReason, pickedUpBy: pedido.pickedUpBy, pickedUpAt: pedido.pickedUpAt,
@@ -33,6 +35,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
         modelos: MODELOS_MENSAGEM.map((m) => ({ id: m.id, titulo: m.titulo, texto: m.texto(msg) })),
         whatsapp: view.phone ? linkWhatsapp(view.phone) : null,
       },
+      horarioAjustado: ultimoAjuste ? { de: horarioPedidoMin, para: (ultimoAjuste.after as any)?.hora ?? view.pickupMin, em: ultimoAjuste.at.toISOString() } : null,
       dataIso: view.pickupDate ?? isoDe(new Date()),
     });
   } catch (e) { return tratarErroEnc(e); }
@@ -47,7 +50,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   try {
     await prisma.$transaction((tx) => editarEncomenda(tx, {
       id: params.id, userId: g.userId, versaoEsperada: d.versaoEsperada, justificativa: d.justificativa, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario,
-      notes: d.notes, modality: d.modality, attendantId: d.attendantId, itens: d.itens, informedTotalCents: d.informedTotalCents, deliveryInfo: d.deliveryInfo,
+      ehAdmin: g.level === "ADMIN", notes: d.notes, modality: d.modality, attendantId: d.attendantId, itens: d.itens, informedTotalCents: d.informedTotalCents, deliveryInfo: d.deliveryInfo,
     }));
     return NextResponse.json({ ok: true });
   } catch (e) { return tratarErroEnc(e); }

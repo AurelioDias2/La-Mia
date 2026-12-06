@@ -15,14 +15,15 @@ const ROTULO_EVENTO: Record<string, string> = {
   AUTORIZACAO_PEDIDA: "Autorização solicitada", AUTORIZACAO_APROVADA: "Autorização aprovada", AUTORIZACAO_REJEITADA: "Autorização rejeitada", CONTATO: "Contato com o cliente",
   COMPROVANTE_RECEBIDO: "Comprovante recebido", COMPROVANTE_VINCULADO: "Comprovante vinculado", COMPROVANTE_EDITADO: "Comprovante corrigido", PAGAMENTO_REGISTRADO: "Pagamento registrado", PAGAMENTO_DINHEIRO: "Pagamento em dinheiro",
   PAGAMENTO_CONFIRMADO: "Pagamento confirmado no banco", PAGAMENTO_DIVERGENTE: "Pagamento marcado como divergente", PAGAMENTO_AGUARDANDO_BANCO: "Aguardando conferência do banco", PAGAMENTO_ANALISADO: "Comprovante analisado",
-  PAGAMENTO_REJEITADO: "Pagamento rejeitado", PAGAMENTO_EXCESSO: "Pagou a mais (revisar)", PAGAMENTO_VALOR_DIFERENTE: "Valor creditado diferente do informado", ESTORNO: "Estorno",
+  HORARIO_AJUSTADO: "Horário ajustado automaticamente", PAGAMENTO_REJEITADO: "Pagamento rejeitado", PAGAMENTO_EXCESSO: "Pagou a mais (revisar)", PAGAMENTO_VALOR_DIFERENTE: "Valor creditado diferente do informado", ESTORNO: "Estorno",
 };
 
-export function DetalheEncomenda({ id, onMudou, onFechar }: { id: string; onMudou?: () => void; onFechar?: () => void }) {
+export function DetalheEncomenda({ id, onMudou, onFechar, novo }: { id: string; onMudou?: () => void; onFechar?: () => void; novo?: boolean }) {
   const [d, setD] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aba, setAba] = useState<"" | "editar" | "autorizar" | "cancelar" | "retirada" | "pagar" | "estorno">("");
   const [msg, setMsg] = useState<string | null>(null);
+  const [motivoInicial, setMotivoInicial] = useState("");
 
   const carregar = useCallback(async () => {
     const r = await chamar(`/api/encomendas/${id}`);
@@ -72,6 +73,10 @@ export function DetalheEncomenda({ id, onMudou, onFechar }: { id: string; onMudo
       </div>
 
       {msg && <Alerta tipo={msg.startsWith("✓") ? "ok" : "erro"}>{msg}</Alerta>}
+
+      {!cancelada && !finalizada && !v.historical && v.serviceStatus !== "RASCUNHO" && (
+        <AvisosAtendimento d={d} novo={!!novo} onContato={(t) => acao({ acao: "contato", template: t, result: "ENVIADO", note: null }, "Registrado.")} onDesistiu={() => { setMotivoInicial("Cliente desistiu da encomenda"); setAba("cancelar"); }} />
+      )}
 
       {/* alertas de regra: nunca altera sozinho; oferece alterar, copiar a mensagem ou pedir autorização */}
       {!cancelada && v.violacoes.map((x: any) => (
@@ -162,7 +167,7 @@ export function DetalheEncomenda({ id, onMudou, onFechar }: { id: string; onMudo
 
       {aba === "editar" && <EditarForm d={d} onFeito={async () => { setAba(""); await aposAcao(); }} onCancelar={() => setAba("")} />}
       {aba === "autorizar" && <AutorizarForm violacoes={v.violacoes} total={v.totalCents} onEnviar={(rule, just, valor) => acao({ acao: "autorizacao", rule, justification: just, valueCents: valor }, "Pedido de autorização enviado à Administração.")} onCancelar={() => setAba("")} />}
-      {aba === "cancelar" && <MotivoForm titulo="Cancelar encomenda" rotulo="Motivo do cancelamento" botao="Confirmar cancelamento" onEnviar={(m) => acao({ acao: "cancelar", motivo: m }, "Encomenda cancelada. O histórico foi mantido.")} onCancelar={() => setAba("")} />}
+      {aba === "cancelar" && <MotivoForm inicial={motivoInicial} titulo="Cancelar encomenda" rotulo="Motivo do cancelamento" botao="Confirmar cancelamento" onEnviar={(m) => acao({ acao: "cancelar", motivo: m }, "Encomenda cancelada. O histórico foi mantido.")} onCancelar={() => setAba("")} />}
       {aba === "retirada" && <RetiradaForm saldo={v.fin.saldoCents} onEnviar={(q, k) => acao({ acao: "retirada", quemRetirou: q, palavraChave: k }, "Retirada registrada.")} onCancelar={() => setAba("")} />}
 
       {/* autorizações */}
@@ -273,8 +278,8 @@ function EstornoForm({ orderId, pagamentos, onFeito, onCancelar }: { orderId: st
   );
 }
 
-function MotivoForm({ titulo, rotulo, botao, onEnviar, onCancelar }: { titulo: string; rotulo: string; botao: string; onEnviar: (m: string) => Promise<boolean>; onCancelar: () => void }) {
-  const [m, setM] = useState("");
+function MotivoForm({ titulo, rotulo, botao, onEnviar, onCancelar, inicial = "" }: { titulo: string; rotulo: string; botao: string; onEnviar: (m: string) => Promise<boolean>; onCancelar: () => void; inicial?: string }) {
+  const [m, setM] = useState(inicial);
   return (
     <Card className="space-y-3">
       <p className="text-sm font-semibold">{titulo}</p>
@@ -311,6 +316,53 @@ function AutorizarForm({ violacoes, total, onEnviar, onCancelar }: { violacoes: 
       {rule === "PRECO" && <Campo rotulo="Valor total proposto (R$)" dica={`O cardápio calcula ${R$(total)}.`}><input className={inputCls} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></Campo>}
       <Campo rotulo="Justificativa"><textarea className={inputCls} rows={3} value={j} onChange={(e) => setJ(e.target.value)} /></Campo>
       <div className="flex gap-2"><Btn variante="primario" disabled={j.trim().length < 5} onClick={() => onEnviar(rule, j, rule === "PRECO" && v ? Math.round(Number(v.replace(/\./g, "").replace(",", ".")) * 100) : null)}>Enviar pedido</Btn><Btn onClick={onCancelar}>Voltar</Btn></div>
+    </Card>
+  );
+}
+
+/** O que o atendente ainda precisa fazer com esta encomenda: avisar o cliente, avisar a produção e cobrar a entrada. */
+function AvisosAtendimento({ d, novo, onContato, onDesistiu }: { d: Detalhe; novo: boolean; onContato: (t: string) => Promise<boolean>; onDesistiu: () => void }) {
+  const v = d.view;
+  const contatos: { template: string; em: string }[] = d.contatos;
+  const ultimo = (t: string) => contatos.filter((c) => c.template === t).reduce((m, c) => Math.max(m, new Date(c.em).getTime()), 0);
+  const ajuste = d.horarioAjustado ? new Date(d.horarioAjustado.em).getTime() : 0;
+  const registroFeito = ultimo("registro") > 0 && ultimo("registro") >= ajuste;
+  const producaoFeita = ultimo("producao") > 0;
+  const naoPagou = !v.fin.entradaOk && !v.fin.temComprovanteEmConferencia;
+  const cobrancaFeita = ultimo("entrada") > 0;
+  const texto = (id: string): string => d.mensagens.modelos.find((m: any) => m.id === id)?.texto ?? "";
+  const zap = (t: string) => (v.phone ? `https://wa.me/${v.phone}?text=${encodeURIComponent(t)}` : null);
+  const tudoFeito = registroFeito && producaoFeita && !naoPagou;
+  if (tudoFeito && !novo) return null;
+
+  const Item = ({ ok, titulo, ajuda, modelo, template, extra, cliente = true }: { ok: boolean; titulo: string; ajuda?: string; modelo: string; template: string; extra?: React.ReactNode; cliente?: boolean }) => (
+    <div className={cx("space-y-2 rounded-lg border p-3", ok ? "border-emerald-200 bg-emerald-50/50" : "border-amber-300 bg-amber-50/60")}>
+      <p className="text-sm font-semibold">{ok ? "✓" : "●"} {titulo}{ok ? " — feito" : ""}</p>
+      {!ok && (
+        <>
+          {ajuda && <p className="text-xs text-gray-600">{ajuda}</p>}
+          <pre className="whitespace-pre-wrap rounded-lg bg-white p-3 font-sans text-sm">{texto(modelo)}</pre>
+          <div className="flex flex-wrap gap-2">
+            <BotaoCopiar texto={texto(modelo)} />
+            {cliente && zap(texto(modelo)) && <a className="inline-flex min-h-[44px] items-center rounded-lg border border-[#E5E7EB] bg-white px-4 text-sm font-semibold" target="_blank" rel="noreferrer" href={zap(texto(modelo))!}>Abrir WhatsApp</a>}
+            <Btn variante="primario" onClick={() => onContato(template)}>{cliente ? "Já enviei ao cliente" : "Produção avisada"}</Btn>
+            {extra}
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <Card className="space-y-3 border-[#651D35]/30">
+      {novo && <Alerta tipo="ok" titulo={`Encomenda nº ${v.number} registrada`}>Ela já está no calendário{naoPagou ? ", aguardando o pagamento" : ""}. Agora faça os avisos abaixo para nada ficar esquecido.</Alerta>}
+      <p className="text-sm font-semibold">Avisos do atendimento</p>
+      {d.horarioAjustado && !registroFeito && <Alerta tipo="aviso" titulo={`Horário ajustado para ${hora(d.horarioAjustado.para)}`}>O cliente pediu {d.horarioAjustado.de != null ? hora(d.horarioAjustado.de) : "um horário fora da janela"}, mas as retiradas são só dentro do horário de funcionamento. <b>Avise o cliente</b> — a mensagem de registro abaixo já traz esse aviso.</Alerta>}
+      <Item ok={registroFeito} titulo="Avisar o cliente do registro (com as pendências)" modelo="registro" template="registro" ajuda={naoPagou ? "Essa mensagem já cobra a entrada de 50% (ou o valor total, como o cliente preferir)." : undefined} />
+      <Item ok={producaoFeita} titulo="Avisar a produção" cliente={false} modelo="producao" template="producao" ajuda="Envie no grupo da produção. Só marque depois de avisar." />
+      {naoPagou && (
+        <Item ok={false} titulo="Cobrar o cliente: ainda não pagou" modelo="entrada" template="entrada" ajuda={cobrancaFeita ? "A cobrança já foi enviada antes. Envie de novo se o cliente ainda não pagou; se não quiser mais, marque a desistência." : "Cobre pelo menos a entrada de 50%; o cliente pode pagar o valor total se preferir."} extra={<Btn variante="perigo" onClick={onDesistiu}>Cliente desistiu</Btn>} />
+      )}
     </Card>
   );
 }

@@ -23,7 +23,7 @@ export const HORARIOS_PADRAO: HorarioDia[] = [
 export const CONFIG_PADRAO: ConfigRegras = {
   depositPercent: 50,
   fruitAddonCents: 4000,
-  minLeadDays: 3,
+  minLeadDays: 1,
   maxLeadDays: 180,
   slotStepMin: 30,
   preBookingHours: 48,
@@ -50,6 +50,33 @@ export function msgHorario(cfg: ConfigRegras): string {
   return `Horário indisponível. As retiradas de encomendas são realizadas ${descreverJanela(cfg)}.`;
 }
 
+export const msgDataBloqueada = (motivo?: string | null) => `Esta data está bloqueada — ${motivo?.trim() || "sem motivo informado"}. Escolha outra data.`;
+
+export type AjusteHorario = { minutos: number | null; ajustado: boolean; de: number | null };
+
+/** Horário fora da janela de retirada vira o limite mais próximo (ex.: 11h → 12h; 20h → 19h30). Quem registra é avisado e avisa o cliente. */
+export function ajustarHorario(cfg: ConfigRegras, data: Date, minutos: number | null): AjusteHorario {
+  if (minutos === null) return { minutos, ajustado: false, de: null };
+  const dia = cfg.horarios[diaDaSemana(data)];
+  if (!dia?.enabled) return { minutos, ajustado: false, de: null };
+  if (minutos < dia.openMin) return { minutos: dia.openMin, ajustado: true, de: minutos };
+  if (minutos > dia.closeMin) return { minutos: dia.closeMin, ajustado: true, de: minutos };
+  return { minutos, ajustado: false, de: null };
+}
+
+/** Próximas datas que a loja aceita (dia habilitado, fora das datas bloqueadas, respeitando a antecedência mínima). */
+export function proximasDatasLivres(cfg: ConfigRegras, hoje: Date, quantas = 4, depoisDe?: Date): Date[] {
+  const out: Date[] = [];
+  let d = somarDias(hoje, Math.max(cfg.minLeadDays, 0));
+  if (depoisDe && d.getTime() <= depoisDe.getTime()) d = somarDias(depoisDe, 1);
+  for (let i = 0; i < 400 && out.length < quantas; i++, d = somarDias(d, 1)) {
+    if (cfg.bloqueadas[isoDe(d)] !== undefined) continue;
+    if (!cfg.horarios[diaDaSemana(d)]?.enabled) continue;
+    out.push(d);
+  }
+  return out;
+}
+
 /** Valida data + horário de retirada. NÃO muda nada sozinha: devolve as regras violadas, e a tela oferece alterar, copiar a mensagem ou pedir autorização. */
 export function validarAgendamento(
   cfg: ConfigRegras,
@@ -61,17 +88,16 @@ export function validarAgendamento(
   const iso = isoDe(p.data);
 
   if (cfg.bloqueadas[iso] !== undefined) {
-    v.push({ regra: "DATA_BLOQUEADA", mensagem: `Data bloqueada pela Administração (${cfg.bloqueadas[iso] || "sem motivo informado"}). Selecione outra data ou solicite autorização.` });
+    v.push({ regra: "DATA_BLOQUEADA", mensagem: msgDataBloqueada(cfg.bloqueadas[iso]) });
   }
   if (dow === 0 || !dia?.enabled) {
     v.push({ regra: "DOMINGO", mensagem: dow === 0 ? MSG_DOMINGO : `Não há retirada de encomendas neste dia da semana (${DIAS_SEMANA[dow]}). Selecione outra data ou solicite autorização administrativa.` });
-  } else if (p.minutos !== null && (p.minutos < dia.openMin || p.minutos > dia.closeMin)) {
-    v.push({ regra: "HORARIO", mensagem: msgHorario(cfg) });
   }
+  // Horário fora da janela NÃO gera autorização: é ajustado para o limite mais próximo (ver ajustarHorario) e o atendente avisa o cliente.
   if (!p.ignorarAntecedencia) {
     const dias = Math.round((p.data.getTime() - p.hoje.getTime()) / 86400000);
     if (dias < cfg.minLeadDays) {
-      v.push({ regra: "ANTECEDENCIA", mensagem: `A antecedência mínima é de ${cfg.minLeadDays} dias. Escolha uma data a partir de ${isoDe(somarDias(p.hoje, cfg.minLeadDays)).split("-").reverse().join("/")} ou solicite autorização.` });
+      v.push({ regra: "ANTECEDENCIA", mensagem: `A antecedência mínima é de ${cfg.minLeadDays} ${cfg.minLeadDays === 1 ? "dia" : "dias"}. Escolha uma data a partir de ${isoDe(somarDias(p.hoje, cfg.minLeadDays)).split("-").reverse().join("/")} ou solicite autorização.` });
     } else if (dias > cfg.maxLeadDays) {
       v.push({ regra: "ANTECEDENCIA", mensagem: `Só aceitamos encomendas com até ${Math.round(cfg.maxLeadDays / 30)} meses de antecedência. Solicite autorização para essa data.` });
     }
