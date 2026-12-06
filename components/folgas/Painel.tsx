@@ -61,6 +61,14 @@ function AbaEscala({ irEquipe }: { irEquipe: () => void }) {
     setMsg(semanas > 1 ? `Escala montada para ${semanas} semanas.` : "Escala da semana montada.");
     carregar();
   }
+  async function automatico() {
+    setBusy(true); setMsg(null); setErro(null);
+    const r = await postar<{ semanas: number; folgasCriadas: number }>("/api/folgas/escala/automatico", { dia: semana, semanas: 4 });
+    setBusy(false);
+    if (!r.ok) { setErro(r.erro); carregar(); return; }
+    setMsg(`Pronto: escala montada para ${r.dados.semanas} semanas a partir de ${curta(semana)}.`);
+    carregar();
+  }
   async function alternar(p: PessoaSemana, dia: string) {
     const tem = p.folgas.some((f) => f.data === dia);
     const r = await postar("/api/folgas/escala/folga", { staffId: p.id, dia, folga: !tem });
@@ -81,7 +89,8 @@ function AbaEscala({ irEquipe }: { irEquipe: () => void }) {
           <Btn variante="fantasma" onClick={() => setSemana(semanaPadrao())}>Semana de hoje</Btn>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Btn variante="primario" disabled={busy || !!semPessoas} onClick={() => gerar(1, true)}>{busy ? "Montando…" : "Montar esta semana"}</Btn>
+          <Btn variante="primario" disabled={busy || !!semPessoas} onClick={automatico}>{busy ? "Montando…" : "Montar tudo automático (4 semanas)"}</Btn>
+          <Btn disabled={busy || !!semPessoas} onClick={() => gerar(1, true)}>Montar só esta semana</Btn>
           <Btn disabled={busy || !!semPessoas} onClick={() => gerar(4, true)}>Montar 4 semanas</Btn>
           {e && <BotaoCopiar texto={e.texto} rotulo="Copiar texto para o WhatsApp" />}
         </div>

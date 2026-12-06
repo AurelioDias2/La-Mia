@@ -101,6 +101,20 @@ export async function gerarEscala(tx: Tx, p: { userId: string; dia: string; sema
   return { semanas: total, folgasCriadas: criadas };
 }
 
+/**
+ * Volta as regras ao essencial (máx. 6 dias seguidos, 1 domingo de folga por mês, folgas podem ser separadas,
+ * nenhum setor fecha em dia fixo, mínimo de presentes = metade do setor). Não mexe em pessoas nem em folgas já marcadas.
+ */
+export async function restaurarRegrasPadrao(tx: Tx, userId: string) {
+  const pessoas = await lerPessoas(tx);
+  const setores = await lerSetores(tx);
+  await salvarRegras(tx, {
+    userId,
+    regras: REGRAS_PADRAO,
+    setores: setores.map((s) => ({ key: s.key, minimo: Math.ceil(pessoas.filter((x) => x.setor === s.key && !x.coringa).length / 2), fechaDia: null })),
+  });
+}
+
 /** Ajuste manual: marca ou tira uma folga de uma pessoa num dia. */
 export async function marcarFolga(tx: Tx, p: { userId: string; staffId: string; dia: string; folga: boolean }) {
   if (!ISO.test(p.dia)) throw regra("DATA_INVALIDA", "Data inválida.");

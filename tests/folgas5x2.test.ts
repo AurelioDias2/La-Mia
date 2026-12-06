@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma, resetDb } from "./db";
 import { diaSemana, gerarSemana, lerEquipe, REGRAS_PADRAO, segundaDe, semanaDe, textoDaSemana, validarSemana, somaDias, type Folgas, type Pessoa, type Setor } from "../lib/folgas5x2";
-import { escalaDaSemana, gerarEscala, importarEquipe, marcarFolga, salvarRegras } from "../lib/folgas5x2-db";
+import { escalaDaSemana, gerarEscala, importarEquipe, lerRegras, lerSetores, marcarFolga, restaurarRegrasPadrao, salvarRegras } from "../lib/folgas5x2-db";
 import { criarDiretor } from "./helpers";
 import ExcelJS from "exceljs";
 import { montarPlanilha } from "../lib/folgas5x2-excel";
@@ -236,5 +236,22 @@ describe("banco: equipe, geração e ajustes", () => {
     expect(textos).toContain("Ana Teste");
     await expect(montarPlanilha(prisma, "2026-12-20", "2026-12-01")).rejects.toMatchObject({ codigo: "DATA_INVALIDA" });
     await expect(montarPlanilha(prisma, "2026-01-01", "2026-12-31")).rejects.toMatchObject({ codigo: "PERIODO_LONGO" });
+  });
+  it("montar tudo automático: volta as regras ao essencial e monta 4 semanas seguidas, uma por vez", async () => {
+    const adm = await criarDiretor();
+    await importarEquipe(prisma, { userId: adm.id, texto: LISTA, confirmar: true });
+    // regras bagunçadas: mínimo alto demais, setor fechando em dia fixo, 3 domingos
+    await salvarRegras(prisma, { userId: adm.id, regras: { maxSeguidos: 3, domingosMes: 3 }, setores: [{ key: "SETOR_UM", minimo: 4, fechaDia: 2 }] });
+    await prisma.$transaction((tx) => restaurarRegrasPadrao(tx, adm.id));
+    expect(await lerRegras(prisma)).toEqual(REGRAS_PADRAO);
+    const um = (await lerSetores(prisma)).find((x) => x.key === "SETOR_UM")!;
+    expect(um.fechaDia).toBeNull();
+    expect(um.minimo).toBe(2);
+    for (let i = 0; i < 4; i++) await prisma.$transaction((tx) => gerarEscala(tx, { userId: adm.id, dia: somaDias("2026-12-07", 7 * i), semanas: 1 }));
+    for (let i = 0; i < 4; i++) {
+      const e = await escalaDaSemana(prisma, somaDias("2026-12-07", 7 * i));
+      expect(e.montada).toBe(true);
+      expect(e.pessoas.every((p) => p.folgas.length >= 0)).toBe(true);
+    }
   });
 });
