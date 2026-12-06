@@ -53,6 +53,12 @@ export default async function ModulosPage() {
               <p className="text-sm text-carvao-500">Cookões, mini cookies e cookies de 65 g: cadastro, pagamentos, cronograma e retirada.</p>
             </Link>
           )}
+          {admin && (
+            <Link href="/folgas" className="card block transition hover:border-vinho-500">
+              <p className="font-display text-xl font-semibold text-vinho-500">Gestão de Folgas 5x2</p>
+              <p className="text-sm text-carvao-500">Escala da equipe: 5 dias de trabalho e 2 de folga, montada pelas regras. Só a Administração.</p>
+            </Link>
+          )}
           {temEstoque && (
             <Link href="/estoque" className="card block transition hover:border-vinho-500">
               <p className="font-display text-xl font-semibold text-vinho-500">Estoque</p>
@@ -61,11 +67,6 @@ export default async function ModulosPage() {
           )}
         </div>
 
-        {admin && (
-          <p className="mt-4 text-center text-xs text-carvao-500">
-            <Link href={folgasHref} className="hover:underline">Gestão de Folgas (versão antiga, será refeita)</Link>
-          </p>
-        )}
 
         <div className="mt-6">
           <SignOutButton />

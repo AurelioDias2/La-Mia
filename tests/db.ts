@@ -5,6 +5,10 @@ export const prisma = new PrismaClient();
 
 /** Limpa todas as tabelas entre testes, respeitando as FKs. */
 export async function resetDb() {
+  await prisma.rosterDayOff.deleteMany();
+  await prisma.rosterStaff.deleteMany();
+  await prisma.rosterSector.deleteMany();
+  await prisma.rosterSetting.deleteMany();
   await prisma.orderAgendaSend.deleteMany();
   await prisma.orderAgendaClosure.deleteMany();
   await prisma.orderDayRecipient.deleteMany();

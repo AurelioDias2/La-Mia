@@ -2502,3 +2502,60 @@ model OrderSchedule {
   @@unique([date, version])
   @@map("order_schedules")
 }
+
+// ---------------------------------------------------------------------------
+// GESTÃO DE FOLGAS 5x2 (módulo novo, só da Administração; independente do sistema antigo de folgas)
+// Cada pessoa trabalha 5 dias e folga 2 por semana (segunda a domingo). O site monta a escala pelas regras;
+// a Administração ajusta à mão. Nada aqui mexe em Employee/LeaveRequest (o sistema antigo fica guardado).
+// ---------------------------------------------------------------------------
+
+model RosterSector {
+  key           String  @id // ex: ATENDIMENTO
+  label         String // como aparece na tela
+  minPresent    Int     @default(1) // mínimo de pessoas trabalhando por dia
+  closedWeekday Int? // 0=domingo … 6=sábado: dia em que o setor todo folga
+  sortOrder     Int     @default(0)
+
+  @@map("roster_sectors")
+}
+
+model RosterSetting {
+  id                 Int     @id
+  maxConsecutiveWork Int     @default(6) // máximo de dias seguidos trabalhando
+  daysOffTogether    Boolean @default(false) // true = as 2 folgas da semana devem ser em dias seguidos
+  sundaysOffPerMonth Int     @default(1) // folgas de domingo mínimas por pessoa no mês
+
+  @@map("roster_settings")
+}
+
+model RosterStaff {
+  id          String    @id @default(cuid())
+  name        String
+  sectorKey   String
+  note        String? // ex: "extra – forno"
+  wildcard    Boolean   @default(false) // coringa: cobre faltas de qualquer setor
+  active      Boolean   @default(true)
+  activeFrom  DateTime? @db.Date
+  activeUntil DateTime? @db.Date // ex: permanece até 17/12
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  daysOff RosterDayOff[]
+
+  @@unique([name, sectorKey])
+  @@map("roster_staff")
+}
+
+model RosterDayOff {
+  id          String      @id @default(cuid())
+  staffId     String
+  staff       RosterStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date        DateTime    @db.Date
+  source      String // AUTO (montada pelo site) | MANUAL (ajustada pela Administração)
+  createdById String?
+  createdAt   DateTime    @default(now())
+
+  @@unique([staffId, date])
+  @@index([date])
+  @@map("roster_days_off")
+}

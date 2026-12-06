@@ -12,6 +12,11 @@ export default withAuth(
       return NextResponse.redirect(new URL("/funcionario?erro=ACESSO_NAO_AUTORIZADO", req.url));
     }
 
+    // Gestão de Folgas 5x2: só a Administração (a API também confere no servidor).
+    if (pathname.startsWith("/folgas") && role !== "DIRETOR_ADMIN") {
+      return NextResponse.redirect(new URL("/modulos", req.url));
+    }
+
     // Diretor não tem uma área "/funcionario" própria de solicitação — mas
     // não há mal em deixar navegar; a UI dele vive em /admin.
     if (pathname.startsWith("/funcionario") && role !== "FUNCIONARIO") {
@@ -28,5 +33,5 @@ export default withAuth(
 );
 
 export const config = {
-  matcher: ["/admin/:path*", "/funcionario/:path*", "/delivery/:path*", "/encomendas/:path*", "/pendencias/:path*", "/estoque/:path*", "/trocar-senha", "/api/admin/:path*"],
+  matcher: ["/admin/:path*", "/funcionario/:path*", "/delivery/:path*", "/encomendas/:path*", "/pendencias/:path*", "/estoque/:path*", "/folgas/:path*", "/trocar-senha", "/api/admin/:path*"],
 };
