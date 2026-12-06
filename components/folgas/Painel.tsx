@@ -63,10 +63,10 @@ function AbaEscala({ irEquipe }: { irEquipe: () => void }) {
   }
   async function automatico() {
     setBusy(true); setMsg(null); setErro(null);
-    const r = await postar<{ semanas: number; folgasCriadas: number }>("/api/folgas/escala/automatico", { dia: semana, semanas: 4 });
+    const r = await postar<{ semanas: number; folgasCriadas: number; gravadas: number; pessoas: number }>("/api/folgas/escala/automatico", { dia: semana, semanas: 4 });
     setBusy(false);
     if (!r.ok) { setErro(r.erro); carregar(); return; }
-    setMsg(`Pronto: escala montada para ${r.dados.semanas} semanas a partir de ${curta(semana)}.`);
+    setMsg(`Pronto: ${r.dados.semanas} semanas montadas a partir de ${curta(semana)} (${r.dados.gravadas} folgas gravadas para ${r.dados.pessoas} pessoas).`);
     carregar();
   }
   async function alternar(p: PessoaSemana, dia: string) {

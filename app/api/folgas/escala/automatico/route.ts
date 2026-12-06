@@ -27,7 +27,15 @@ export async function POST(req: Request) {
       const r = await prisma.$transaction((tx) => gerarEscala(tx, { userId: g.userId, dia: somaDias(inicio, 7 * i), semanas: 1, manterAjustes: true }), { maxWait: 10000, timeout: 20000 });
       feitas++; folgas += r.folgasCriadas;
     }
-    return NextResponse.json({ semanas: feitas, folgasCriadas: folgas });
+    // conferência: lê de volta o que ficou gravado, para a tela mostrar números reais
+    const [pessoas, gravadas] = await Promise.all([
+      prisma.rosterStaff.count({ where: { active: true } }),
+      prisma.rosterDayOff.count({ where: { date: { gte: new Date(`${inicio}T00:00:00.000Z`), lte: new Date(`${somaDias(inicio, 7 * total - 1)}T00:00:00.000Z`) } } }),
+    ]);
+    if (gravadas === 0) {
+      return NextResponse.json({ error: "NADA_GRAVADO", message: `Não foi gravada nenhuma folga (pessoas ativas na equipe: ${pessoas}). Veja se a equipe está cadastrada e se as datas de entrada/saída estão certas.` }, { status: 409 });
+    }
+    return NextResponse.json({ semanas: feitas, folgasCriadas: folgas, gravadas, pessoas });
   } catch (e) {
     if (e instanceof RegraDeliveryError) return NextResponse.json({ error: e.codigo, message: e.message }, { status: 409 });
     console.error("[folgas] erro ao montar automático", e);
