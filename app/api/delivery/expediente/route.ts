@@ -7,6 +7,7 @@ import { abrirExpediente } from "@/lib/delivery-shift";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { parseBRL } from "@/lib/money";
 import { fecharAgendaDoDia } from "@/lib/enc-dia";
+import { encomendasAtivo } from "@/lib/modulos";
 
 const motoboysDoExpediente = {
   include: { motoboy: { select: { id: true, fullName: true, nickname: true, modality: true } } },
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
         divergenceNote: parsed.data.divergenceNote,
       });
       // Abrir o caixa fecha a agenda do próximo dia de retirada: a lista dessas encomendas vai para a Amanda e o Aurelio.
-      const agenda = await fecharAgendaDoDia(tx, { businessDate, userId: session!.user.id, atendente: parsed.data.openedByName, shiftId: shift.id });
+      const agenda = encomendasAtivo() ? await fecharAgendaDoDia(tx, { businessDate, userId: session!.user.id, atendente: parsed.data.openedByName, shiftId: shift.id }) : { dataIso: null };
       return { shift, agenda };
     });
     const shift = { ...resultado.shift, agendaFechada: resultado.agenda.dataIso };

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { CAMPOS_COMANDA, ROTULO_CAMPO, type CampoComanda } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
+import { confirmarAcao } from "@/lib/dialogo";
 
 type Leitura = {
   status: "LIDO" | "PARCIAL" | "FALHOU";
@@ -103,6 +104,7 @@ export function PedidoForm({
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     if (enviando) return;
+    if (!(await confirmarAcao(`A entrega${f.customerName ? ` de ${f.customerName}` : ""}${bairroTexto.trim() ? ` (${bairroTexto.trim()})` : ""} é realmente para ${motoboy.nome}?`, { titulo: "Confirmar motoboy", botao: `Sim, é para ${motoboy.nome}` }))) return;
     setEnviando(true);
     setErro(null);
     const res = await fetch("/api/delivery/pedidos", {

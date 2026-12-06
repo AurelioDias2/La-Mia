@@ -1144,7 +1144,7 @@ enum ChangeRequestStatus {
 
 model DeliveryChangeRequest {
   id             String  @id @default(cuid())
-  kind           String // CANCELAR_PEDIDO | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | ADICIONAL_MOTOBOY | OUTRO
+  kind           String // CANCELAR_PEDIDO | TROCAR_MOTOBOY | ALTERAR_TAXA | ESTORNAR_MOVIMENTO | CANCELAR_REENVIO | CANCELAR_RETORNO | CANCELAR_TAXA_EXTRA | ADICIONAL_MOTOBOY | OUTRO
   targetType     String // DeliveryOrder | CashMovement | WrongOrderIncident | MotoboyReturn | ExtraFee | OUTRO
   targetId       String
   summary        String // descrição do lançamento na hora do pedido (a Administração entende sem abrir)
@@ -1157,6 +1157,8 @@ model DeliveryChangeRequest {
   // Só em ADICIONAL_MOTOBOY (a equipe pede, só a Administração libera): motivo (ExtraFeeReason) e pedido relacionado. targetId = motoboy.
   extraReason    String?
   orderRef       String?
+  // Só em TROCAR_MOTOBOY: motoboy certo pra onde a entrega (targetId) vai se a Administração aprovar.
+  newMotoboyId   String?
 
   status         ChangeRequestStatus @default(PENDENTE)
   requestedById  String

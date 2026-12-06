@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { ExtraFeeReason, Prisma, PrismaClient } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 import { RegraDeliveryError } from "@/lib/delivery-errors";
-import { cancelarPedido, alterarValorEntrega } from "@/lib/delivery-pedidos";
+import { cancelarPedido, alterarValorEntrega, trocarMotoboyDaEntrega } from "@/lib/delivery-pedidos";
 import { estornarMovimento } from "@/lib/delivery-caixa";
 import { corrigirSiteDoFechamento } from "@/lib/delivery-fechamento";
 import type { LeituraRelatorioSite } from "@/lib/relatorio-site-ia";
@@ -17,6 +17,7 @@ type Tx = PrismaClient | Prisma.TransactionClient;
 
 export const TIPOS_SOLICITACAO = {
   CANCELAR_PEDIDO: { alvo: "DeliveryOrder", rotulo: "Cancelar entrega" },
+  TROCAR_MOTOBOY: { alvo: "DeliveryOrder", rotulo: "Trocar o motoboy da entrega" },
   ALTERAR_TAXA: { alvo: "DeliveryOrder", rotulo: "Alterar valor da entrega" },
   ESTORNAR_MOVIMENTO: { alvo: "CashMovement", rotulo: "Estornar lançamento do caixa" },
   CORRIGIR_SITE: { alvo: "MotoboyClosing", rotulo: "Corrigir valor do site próprio (foto do relatório)" },
@@ -40,6 +41,7 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
   };
   switch (kind) {
     case "CANCELAR_PEDIDO":
+    case "TROCAR_MOTOBOY":
     case "ALTERAR_TAXA": {
       const o = await tx.deliveryOrder.findUnique({ where: { id } });
       if (!o) throw naoAchou();
@@ -89,9 +91,9 @@ async function descrever(tx: Tx, kind: TipoSolicitacao, id: string): Promise<str
 }
 
 /** Qualquer pessoa com acesso ao Delivery pede; quem decide é só a Administração. */
-export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null; requestedCount?: number | null; evidenceId?: string | null; extraReason?: string | null; orderRef?: string | null }) {
+export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSolicitacao; targetId?: string | null; message: string; summary?: string | null; requestedCents?: number | null; requestedCount?: number | null; evidenceId?: string | null; extraReason?: string | null; orderRef?: string | null; newMotoboyId?: string | null }) {
   if (!(p.kind in TIPOS_SOLICITACAO)) throw new RegraDeliveryError("TIPO_INVALIDO", "Tipo de pedido inválido.");
-  const message = p.message.trim();
+  const message = p.message.trim() || (p.kind === "TROCAR_MOTOBOY" ? "Entrega lançada no motoboy errado." : "");
   if (message.length < 5) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Explique o que está errado (mínimo de 5 letras).");
 
   let summary: string;
@@ -134,6 +136,18 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
     summary = `${summary} · o motoboy diz que o valor certo é ${formatBRL(p.requestedCents)}`;
   }
 
+  let novoMotoboyId: string | null = null;
+  if (p.kind === "TROCAR_MOTOBOY") {
+    const o = await tx.deliveryOrder.findUnique({ where: { id: targetId } });
+    if (!o || o.status !== "ATIVO") throw new RegraDeliveryError("NAO_ENCONTRADO", "Entrega não encontrada ou já cancelada.");
+    if (!p.newMotoboyId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Escolha o motoboy que vai fazer essa entrega.");
+    if (p.newMotoboyId === o.motoboyId) throw new RegraDeliveryError("SEM_MUDANCA", "A entrega já está nesse motoboy.");
+    const novo = await tx.motoboy.findUnique({ where: { id: p.newMotoboyId } });
+    if (!novo || !novo.active) throw new RegraDeliveryError("MOTOBOY_INVALIDO", "Motoboy inativo ou inexistente.");
+    novoMotoboyId = novo.id;
+    summary = `${summary} · passar para ${novo.nickname || novo.fullName}`;
+  }
+
   if (p.kind === "CORRIGIR_SITE") {
     const c = await tx.motoboyClosing.findUnique({ where: { id: targetId } });
     if (!c || c.status !== "ATIVO") throw new RegraDeliveryError("NAO_ENCONTRADO", "Fechamento não encontrado ou anulado.");
@@ -146,7 +160,7 @@ export async function criarSolicitacao(tx: Tx, p: { userId: string; kind: TipoSo
 
   if (p.kind === "ADICIONAL_MOTOBOY") extra = { requestedCents: p.requestedCents, evidenceId: p.evidenceId };
   const s = await tx.deliveryChangeRequest.create({
-    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId, ...extra, ...(p.kind === "ADICIONAL_MOTOBOY" ? { extraReason: p.extraReason, orderRef: p.orderRef?.trim() || null } : {}) },
+    data: { kind: p.kind, targetType: TIPOS_SOLICITACAO[p.kind].alvo, targetId, summary, message, requestedById: p.userId, ...extra, newMotoboyId: novoMotoboyId, ...(p.kind === "ADICIONAL_MOTOBOY" ? { extraReason: p.extraReason, orderRef: p.orderRef?.trim() || null } : {}) },
   });
   await logAudit(tx, { actorId: p.userId, action: "DELIVERY_CHANGE_REQUESTED", targetType: "DeliveryChangeRequest", targetId: s.id, metadata: { kind: p.kind, alvo: targetId } });
   return s;
@@ -169,6 +183,10 @@ export async function resolverSolicitacao(tx: Tx, p: { adminId: string; id: stri
     const dados = { userId: p.adminId, reason: motivo };
     switch (s.kind as TipoSolicitacao) {
       case "CANCELAR_PEDIDO": await cancelarPedido(tx, { ...dados, orderId: s.targetId }); break;
+      case "TROCAR_MOTOBOY":
+        if (!s.newMotoboyId) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o motoboy novo.");
+        await trocarMotoboyDaEntrega(tx, { userId: p.adminId, orderId: s.targetId, motoboyId: s.newMotoboyId, reason: motivo });
+        break;
       case "ALTERAR_TAXA":
         if (s.requestedCents == null) throw new RegraDeliveryError("DADOS_INCOMPLETOS", "Pedido sem o valor novo.");
         await alterarValorEntrega(tx, { userId: p.adminId, orderId: s.targetId, valueCents: s.requestedCents, reason: motivo });

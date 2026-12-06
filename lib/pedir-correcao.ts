@@ -1,6 +1,6 @@
 import { pedirTexto, avisar } from "@/lib/dialogo";
 // Só no navegador. Quem só registra não cancela/estorna: pede à Administração.
-export type TipoPedido = "CANCELAR_PEDIDO" | "ALTERAR_TAXA" | "CORRIGIR_SITE" | "ESTORNAR_MOVIMENTO" | "CANCELAR_REENVIO" | "CANCELAR_RETORNO" | "CANCELAR_TAXA_EXTRA" | "CANCELAR_RECLAMACAO" | "ADICIONAL_MOTOBOY" | "OUTRO";
+export type TipoPedido = "CANCELAR_PEDIDO" | "TROCAR_MOTOBOY" | "ALTERAR_TAXA" | "CORRIGIR_SITE" | "ESTORNAR_MOVIMENTO" | "CANCELAR_REENVIO" | "CANCELAR_RETORNO" | "CANCELAR_TAXA_EXTRA" | "CANCELAR_RECLAMACAO" | "ADICIONAL_MOTOBOY" | "OUTRO";
 
 export async function pedirCorrecao(kind: TipoPedido, targetId: string | null, texto: string, summary?: string): Promise<boolean> {
   const mensagem = await pedirTexto(`${texto}\n\nExplique o que está errado — a Administração vai ver e responder:`);
@@ -14,6 +14,28 @@ export async function pedirCorrecao(kind: TipoPedido, targetId: string | null, t
     return false;
   }
   void avisar("Pedido enviado para a Administração. Você acompanha em “Solicitações”.");
+  return true;
+}
+
+/** Equipe pede pra Administração passar a entrega pro motoboy certo (foi lançada no errado). A equipe escolhe qual motoboy. */
+export async function pedirTrocaMotoboy(orderId: string, descricao: string, motoboyAtualId: string, motoboys: { id: string; nome: string }[]): Promise<boolean> {
+  const outros = motoboys.filter((m) => m.id !== motoboyAtualId);
+  if (outros.length === 0) { void avisar("Não há outro motoboy cadastrado."); return false; }
+  const resp = await pedirTexto(`${descricao}\n\nPra qual motoboy essa entrega deve ir? Digite o número:\n${outros.map((m, i) => `${i + 1} - ${m.nome}`).join("\n")}`);
+  if (!resp) return false;
+  const novo = outros[Number.parseInt(resp, 10) - 1];
+  if (!novo) { void avisar("Número inválido."); return false; }
+  const mensagem = await pedirTexto(`Pedir à Administração para passar essa entrega para ${novo.nome}. Explique (opcional):`, { opcional: true, botao: "Enviar pedido" });
+  if (mensagem === null) return false;
+  const res = await fetch("/api/delivery/solicitacoes", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "TROCAR_MOTOBOY", targetId: orderId, message: mensagem, newMotoboyId: novo.id }),
+  });
+  if (!res.ok) {
+    void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível enviar o pedido.");
+    return false;
+  }
+  void avisar(`Pedido enviado para a Administração: passar para ${novo.nome}. Você acompanha em “Solicitações”.`);
   return true;
 }
 

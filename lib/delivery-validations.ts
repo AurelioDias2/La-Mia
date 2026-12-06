@@ -168,7 +168,7 @@ export const pagamentoSchema = z.object({
 });
 
 export const solicitacaoSchema = z.object({
-  kind: z.enum(["CANCELAR_PEDIDO", "ALTERAR_TAXA", "CORRIGIR_SITE", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "CANCELAR_RECLAMACAO", "ADICIONAL_MOTOBOY", "OUTRO"]),
+  kind: z.enum(["CANCELAR_PEDIDO", "TROCAR_MOTOBOY", "ALTERAR_TAXA", "CORRIGIR_SITE", "ESTORNAR_MOVIMENTO", "CANCELAR_REENVIO", "CANCELAR_RETORNO", "CANCELAR_TAXA_EXTRA", "CANCELAR_RECLAMACAO", "ADICIONAL_MOTOBOY", "OUTRO"]),
   targetId: z.string().optional().nullable(),
   message: z.string().default(""),
   summary: z.string().optional().nullable(),
@@ -177,6 +177,7 @@ export const solicitacaoSchema = z.object({
   evidenceId: z.string().optional().nullable(), // ADICIONAL_MOTOBOY: foto/comprovante
   extraReason: z.string().optional().nullable(), // ADICIONAL_MOTOBOY: motivo
   orderRef: z.string().optional().nullable(), // ADICIONAL_MOTOBOY: pedido relacionado
+  newMotoboyId: z.string().optional().nullable(), // TROCAR_MOTOBOY: motoboy certo
 });
 export const extraDirecaoSchema = z.object({
   motoboyId: z.string().min(1, "Escolha o motoboy."),

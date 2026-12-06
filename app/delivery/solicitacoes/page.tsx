@@ -37,7 +37,7 @@ export default function SolicitacoesPage() {
     } else if (decisao === "RECUSAR") {
       note = await pedirTexto("Por que está recusando? (a pessoa vai ver)") ?? "";
       if (!note.trim()) return;
-    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}${s.kind === "CORRIGIR_SITE" ? `\n\nO valor do site do motoboy muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "—"} para ${formatBRL(s.requestedCents ?? 0)}${s.requestedCount != null ? ` (${s.requestedCount} entregas)` : ""} e o total dele no dia é refeito. O valor antigo fica no histórico.` : s.kind === "ADICIONAL_MOTOBOY" ? `\n\nO adicional de ${formatBRL(s.requestedCents ?? 0)} passa a contar no pagamento desse motoboy.` : s.kind === "ALTERAR_TAXA" ? `\n\nO valor muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "sem valor"} para ${formatBRL(s.requestedCents ?? 0)}. O valor antigo fica no histórico.` : "\n\nO lançamento continua guardado, marcado como cancelado/estornado."}`)) return;
+    } else if (!await confirmarAcao(`Aprovar e executar agora?\n\n${s.rotulo}\n${s.summary}${s.kind === "CORRIGIR_SITE" ? `\n\nO valor do site do motoboy muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "—"} para ${formatBRL(s.requestedCents ?? 0)}${s.requestedCount != null ? ` (${s.requestedCount} entregas)` : ""} e o total dele no dia é refeito. O valor antigo fica no histórico.` : s.kind === "ADICIONAL_MOTOBOY" ? `\n\nO adicional de ${formatBRL(s.requestedCents ?? 0)} passa a contar no pagamento desse motoboy.` : s.kind === "TROCAR_MOTOBOY" ? "\n\nA entrega passa para o motoboy pedido. O valor e a foto continuam os mesmos e o fechamento dos dois motoboys é refeito." : s.kind === "ALTERAR_TAXA" ? `\n\nO valor muda de ${s.currentCents != null ? formatBRL(s.currentCents) : "sem valor"} para ${formatBRL(s.requestedCents ?? 0)}. O valor antigo fica no histórico.` : "\n\nO lançamento continua guardado, marcado como cancelado/estornado."}`)) return;
     const res = await fetch(`/api/delivery/solicitacoes/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisao, note, value }) });
     if (!res.ok) void avisar((await res.json().catch(() => null))?.message ?? "Não foi possível concluir.");
     load();
@@ -99,7 +99,7 @@ export default function SolicitacoesPage() {
             <p className="text-xs text-carvao-500">{s.solicitante} · {quando(s.createdAt)}</p>
             {admin && (
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : s.kind === "CORRIGIR_SITE" ? "Aprovar e corrigir o valor" : s.kind === "ALTERAR_TAXA" ? "Aprovar e mudar o valor" : s.kind === "ADICIONAL_MOTOBOY" ? "Liberar adicional" : "Aprovar e executar"}</button>
+                <button onClick={() => decidir(s, "APROVAR")} className="btn-primary text-sm">{s.rotulo === "Outro pedido" ? "Marcar como resolvido" : s.kind === "CORRIGIR_SITE" ? "Aprovar e corrigir o valor" : s.kind === "TROCAR_MOTOBOY" ? "Aprovar e trocar o motoboy" : s.kind === "ALTERAR_TAXA" ? "Aprovar e mudar o valor" : s.kind === "ADICIONAL_MOTOBOY" ? "Liberar adicional" : "Aprovar e executar"}</button>
                 <button onClick={() => decidir(s, "RECUSAR")} className="btn-secondary text-sm">Recusar</button>
               </div>
             )}

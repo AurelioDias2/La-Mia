@@ -1,3 +1,4 @@
+import { encomendasAtivo } from "@/lib/modulos";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireDelivery } from "@/lib/session";
@@ -31,7 +32,7 @@ export default async function DeliveryLayout({ children }: { children: React.Rea
 
   // Delivery e Encomendas compartilham a sessão: quem tem acesso às Encomendas ganha o atalho no cabeçalho.
   const eu = level === "ADMIN" ? null : await prisma.user.findUnique({ where: { id: session!.user.id }, select: { ordersAccess: true } });
-  const temEncomendas = level === "ADMIN" || !!eu?.ordersAccess;
+  const temEncomendas = encomendasAtivo() && (level === "ADMIN" || !!eu?.ordersAccess);
 
   return (
     <div className="min-h-screen bg-crosta-50">

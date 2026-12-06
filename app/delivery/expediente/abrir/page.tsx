@@ -48,7 +48,8 @@ export default function AbrirExpediente() {
     });
     if (res.ok) {
       // Abrir o caixa fecha a agenda do dia seguinte: o atendente já segue para enviar a lista à Amanda e ao Aurelio.
-      router.push("/delivery/encomendas-amanha");
+      const aberto = await res.json().catch(() => null);
+      router.push(aberto?.agendaFechada ? "/delivery/encomendas-amanha" : "/delivery");
       router.refresh();
       return;
     }
@@ -69,7 +70,7 @@ export default function AbrirExpediente() {
       <div>
         <label className="field-label" htmlFor="atendente">Nome do atendente que está abrindo o caixa (obrigatório)</label>
         <input id="atendente" className="field-input" value={atendente} onChange={(e) => setAtendente(e.target.value)} maxLength={80} autoComplete="off" placeholder="Escreva o seu nome" required />
-        <p className="mt-1 text-xs text-carvao-500">Fica registrado no expediente. Depois de abrir, você envia a lista das encomendas de amanhã para a Amanda e o Aurelio.</p>
+        <p className="mt-1 text-xs text-carvao-500">Fica registrado no expediente.</p>
       </div>
 
       <div>

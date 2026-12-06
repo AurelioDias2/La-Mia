@@ -6,12 +6,14 @@ import { listarEncomendas, pendenciasEncomendas } from "@/lib/enc-agenda";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { isoDe, somarDias } from "@/lib/enc-tempo";
 import { envioPendente } from "@/lib/enc-dia";
+import { encomendasAtivo } from "@/lib/modulos";
 
 // Aviso para o Delivery (abertura do caixa): o que está marcado para hoje e amanhã e o que está pendente nas Encomendas.
 // Só leitura e dados mínimos; quem tem acesso às Encomendas recebe também os links.
 export async function GET() {
   const { error } = await requireDelivery();
   if (error) return naoAutorizado();
+  if (!encomendasAtivo()) return NextResponse.json(null);
   const enc = await requireEncomendas();
   const hoje = dataDoExpediente();
   const h = isoDe(hoje), a = isoDe(somarDias(hoje, 1));

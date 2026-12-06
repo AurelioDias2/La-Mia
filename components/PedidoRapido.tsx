@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PhotoCapture } from "@/components/PhotoCapture";
 import { formatBRL, parseBRL } from "@/lib/money";
+import { confirmarAcao } from "@/lib/dialogo";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null };
 type Bairro = { id: string; name: string; internalFeeCents: number };
@@ -108,6 +109,9 @@ export function PedidoRapido({
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     if (enviando || !pronto) return;
+    const escolhido = motoboys.find((x) => x.id === motoboyId);
+    const quem = escolhido ? nome(escolhido) : "esse motoboy";
+    if (!(await confirmarAcao(`A entrega de ${cliente.trim() || "cliente"}${bairroTexto.trim() ? ` (${bairroTexto.trim()})` : ""} é realmente para ${quem}?`, { titulo: "Confirmar motoboy", botao: `Sim, é para ${quem}` }))) return;
     setEnviando(true); setErro(null); setOk(null);
     try {
       const routeId = await obterRota(motoboyId);

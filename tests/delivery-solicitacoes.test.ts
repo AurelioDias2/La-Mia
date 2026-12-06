@@ -70,6 +70,31 @@ describe("pedido de correção (quem só registra não cancela)", () => {
     expect((await saldoDoCaixa(prisma, c.shift.id)).esperadoCents).toBe(3000);
   });
 
+  it("troca de motoboy: a equipe escolhe o motoboy certo; só a aprovação move a entrega", async () => {
+    const c = await cenario();
+    const joao = await criarMotoboy(prisma, c.adm.id, { fullName: "João", modality: "FIXO" });
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "TROCAR_MOTOBOY", targetId: c.pedido.id, message: "", newMotoboyId: null })).rejects.toMatchObject({ codigo: "DADOS_INCOMPLETOS" });
+    await expect(criarSolicitacao(prisma, { userId: c.atendente.id, kind: "TROCAR_MOTOBOY", targetId: c.pedido.id, message: "", newMotoboyId: c.ze.id })).rejects.toMatchObject({ codigo: "SEM_MUDANCA" });
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "TROCAR_MOTOBOY", targetId: c.pedido.id, message: "", newMotoboyId: joao.id });
+    expect(s).toMatchObject({ status: "PENDENTE", newMotoboyId: joao.id });
+    expect(s.summary).toContain("João");
+    // ainda não mexeu
+    expect((await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: c.pedido.id } })).motoboyId).toBe(c.ze.id);
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "APROVAR" });
+    const p = await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: c.pedido.id } });
+    expect(p.motoboyId).toBe(joao.id);
+    expect(p.internalFeeCents).toBe(800);
+    expect((await prisma.deliveryChangeRequest.findUniqueOrThrow({ where: { id: s.id } })).status).toBe("APROVADA");
+  });
+
+  it("troca de motoboy recusada não mexe na entrega", async () => {
+    const c = await cenario();
+    const joao = await criarMotoboy(prisma, c.adm.id, { fullName: "João", modality: "FIXO" });
+    const s = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "TROCAR_MOTOBOY", targetId: c.pedido.id, message: "Foi o João que levou", newMotoboyId: joao.id });
+    await resolverSolicitacao(prisma, { adminId: c.adm.id, id: s.id, decisao: "RECUSAR", note: "Quem levou foi o Zé" });
+    expect((await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: c.pedido.id } })).motoboyId).toBe(c.ze.id);
+  });
+
   it("pedido livre não tem alvo (vários permitidos) e a lista mostra quem pediu", async () => {
     const c = await cenario();
     const a = await criarSolicitacao(prisma, { userId: c.atendente.id, kind: "OUTRO", message: "Lancei o caixa errado hoje cedo" });

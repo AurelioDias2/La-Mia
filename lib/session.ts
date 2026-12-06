@@ -1,3 +1,4 @@
+import { encomendasAtivo } from "@/lib/modulos";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -53,6 +54,7 @@ export async function requireDelivery() {
  */
 export async function requireEncomendas() {
   const session = await getServerSession(authOptions);
+  if (!encomendasAtivo()) return { session: null, level: null, error: "ACESSO_NAO_AUTORIZADO" as const };
   if (!session) return { session: null, level: null, error: "ACESSO_NAO_AUTORIZADO" as const };
   if (session.user.role === "DIRETOR_ADMIN") return { session, level: "ADMIN" as const, error: null, trocarSenha: false, especial: true };
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, ordersAccess: true, mustChangePassword: true, ordersSpecial: true } });

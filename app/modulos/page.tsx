@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { SignOutButton } from "@/components/SignOutButton";
+import { encomendasAtivo } from "@/lib/modulos";
 
 // Depois do login: escolher o módulo. Quem só tem um, entra direto nele.
 export default async function ModulosPage() {
@@ -15,12 +16,13 @@ export default async function ModulosPage() {
 
   let temDelivery = admin;
   let temEstoque = admin;
-  let temEncomendas = admin;
+  const encAtivo = encomendasAtivo();
+  let temEncomendas = admin && encAtivo;
   if (!admin) {
     const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { deliveryAccess: true, stockAccess: true, ordersAccess: true, status: true } });
     temDelivery = !!u && u.status === "ATIVO" && !!u.deliveryAccess;
     temEstoque = !!u && u.status === "ATIVO" && !!u.stockAccess;
-    temEncomendas = !!u && u.status === "ATIVO" && !!u.ordersAccess;
+    temEncomendas = encAtivo && !!u && u.status === "ATIVO" && !!u.ordersAccess;
   }
   if (!temDelivery && !temEstoque && !temEncomendas) redirect(folgasHref);
   // A Gestão de Folgas será refeita: por enquanto o foco é Delivery, Encomendas e Estoque. Quem tem um módulo só entra direto nele.

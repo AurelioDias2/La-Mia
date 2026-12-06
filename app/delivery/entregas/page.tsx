@@ -8,7 +8,7 @@ import { PedidoRapido } from "@/components/PedidoRapido";
 import { ReenvioRapidoForm } from "@/components/ReenvioRapidoForm";
 import { rotuloMotivo } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
-import { pedirCorrecao, pedirAlteracaoTaxa } from "@/lib/pedir-correcao";
+import { pedirCorrecao, pedirAlteracaoTaxa, pedirTrocaMotoboy } from "@/lib/pedir-correcao";
 
 type Motoboy = { id: string; fullName: string; nickname: string | null };
 type Rota = { id: string; motoboyId: string; departedAt: string; returnedAt: string | null };
@@ -197,7 +197,9 @@ export default function EntregasPage() {
               {p.status === "ATIVO" && (nivel === "ADMIN"
                 ? <button onClick={() => cancelar(p)} className="text-vinho-500 hover:underline">Cancelar</button>
                 : <button onClick={() => pedirCorrecao("CANCELAR_PEDIDO", p.id, `Pedir à Administração para cancelar o pedido ${p.orderNumber ?? ""} de ${p.customerName ?? "cliente"}.`)} className="text-vinho-500 hover:underline">Pedir correção</button>)}
-              {nivel === "ADMIN" && p.status === "ATIVO" && <button onClick={() => trocarMotoboy(p)} className="text-carvao-700 hover:underline">Passar pra outro motoboy</button>}
+              {p.status === "ATIVO" && (nivel === "ADMIN"
+                ? <button onClick={() => trocarMotoboy(p)} className="text-carvao-700 hover:underline">Passar pra outro motoboy</button>
+                : <button onClick={() => pedirTrocaMotoboy(p.id, `Entrega ${p.orderNumber ? `#${p.orderNumber} ` : ""}de ${p.customerName ?? "cliente"}. Hoje está com ${nome(noDia(p.motoboyId) ?? { id: "", fullName: "—", nickname: null })}.`, p.motoboyId, todos.map((m) => ({ id: m.id, nome: nome(m) })))} className="text-carvao-700 hover:underline">Pedir troca de motoboy</button>)}
               {nivel === "ADMIN" && p.status === "ATIVO" && p.reviewStatus === "PENDENTE" && <button onClick={() => aprovar(p)} className="text-oliva-500 hover:underline">Aprovar</button>}
               {p.status === "ATIVO" && (nivel === "ADMIN"
                 ? <button onClick={() => alterarValor(p)} className="text-carvao-700 hover:underline">Alterar valor</button>
