@@ -61,7 +61,7 @@ export async function escalaDaSemana(tx: Tx, qualquerDiaDaSemana: string) {
   // Semana ainda sem escala: um aviso só (em vez de uma lista enorme de "faltam folgas")
   const avisos = montada
     ? validarSemana({ dias, pessoas, setores, regras, folgas, desde, feriados })
-    : [{ tipo: "SEM_ESCALA", gravidade: "info" as const, texto: "Essa semana ainda não foi montada. Toque em “Montar esta semana” para o site montar a escala pelas regras." }];
+    : [{ tipo: "SEM_ESCALA", gravidade: "info" as const, texto: "Essa semana ainda não foi montada. Toque em “Montar tudo automático” para o site montar a escala pelas regras." }];
   const ativosNaSemana = pessoas.filter((p) => dias.some((d) => (!p.de || p.de <= d) && (!p.ate || p.ate >= d)));
   return {
     dias, regras, setores, montada,
@@ -73,7 +73,7 @@ export async function escalaDaSemana(tx: Tx, qualquerDiaDaSemana: string) {
 
 // ---------------------------------------------------------------- montar a escala
 /** Monta a escala de `semanas` semanas seguidas a partir da semana que contém `dia`. Ajustes manuais são mantidos. */
-export async function gerarEscala(tx: Tx, p: { userId: string; dia: string; semanas?: number; manterAjustes?: boolean }) {
+export async function gerarEscala(tx: Tx, p: { userId: string; dia: string; semanas?: number; manterAjustes?: boolean; variacao?: number }) {
   if (!ISO.test(p.dia)) throw regra("DATA_INVALIDA", "Data inválida.");
   const total = Math.min(Math.max(p.semanas ?? 1, 1), 8);
   const [pessoas, setores, regras] = await Promise.all([lerPessoas(tx), lerSetores(tx), lerRegras(tx)]);
@@ -92,7 +92,7 @@ export async function gerarEscala(tx: Tx, p: { userId: string; dia: string; sema
     const inicioMes = `${dias[6].slice(0, 7)}-01`;
     const de = somaDias(dias[0], -35) < inicioMes ? somaDias(dias[0], -35) : inicioMes;
     const { folgas } = await folgasEntre(tx, de, dias[6]);
-    const novas = gerarSemana({ dias, pessoas, setores, regras, folgas, desde });
+    const novas = gerarSemana({ dias, pessoas, setores, regras, folgas, desde, variacao: p.variacao });
     const linhas = [...novas].flatMap(([staffId, ds]) => [...ds].map((d) => ({ staffId, date: data(d), source: "AUTO", createdById: p.userId })));
     if (linhas.length) await tx.rosterDayOff.createMany({ data: linhas, skipDuplicates: true });
     criadas += linhas.length;

@@ -7,7 +7,7 @@ import { gerarEscala, restaurarRegrasPadrao } from "@/lib/folgas5x2-db";
 import { segundaDe, somaDias } from "@/lib/folgas5x2";
 
 export const maxDuration = 60;
-const schema = z.object({ dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), semanas: z.number().int().min(1).max(8).optional() });
+const schema = z.object({ dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), semanas: z.number().int().min(1).max(8).optional(), variacao: z.number().int().min(0).max(100000).optional(), manterAjustes: z.boolean().optional() });
 
 /**
  * "Montar tudo automático": volta as regras ao essencial e monta as próximas semanas, uma de cada vez
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   try {
     await prisma.$transaction((tx) => restaurarRegrasPadrao(tx, g.userId));
     for (let i = 0; i < total; i++) {
-      const r = await prisma.$transaction((tx) => gerarEscala(tx, { userId: g.userId, dia: somaDias(inicio, 7 * i), semanas: 1, manterAjustes: true }), { maxWait: 10000, timeout: 20000 });
+      const r = await prisma.$transaction((tx) => gerarEscala(tx, { userId: g.userId, dia: somaDias(inicio, 7 * i), semanas: 1, manterAjustes: l.data.manterAjustes !== false, variacao: l.data.variacao }), { maxWait: 10000, timeout: 20000 });
       feitas++; folgas += r.folgasCriadas;
     }
     // conferência: lê de volta o que ficou gravado, para a tela mostrar números reais

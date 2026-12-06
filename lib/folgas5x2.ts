@@ -71,7 +71,16 @@ export type EntradaGerar = {
   folgas: Folgas;
   /** primeira data com histórico conhecido; antes dela não se sabe se a pessoa trabalhou */
   desde: string;
+  /** 0 = escala padrão (sempre a mesma); outro número = outra combinação válida (mesmas regras) */
+  variacao?: number;
 };
+
+/** Número estável (0 a 999) a partir de um texto e da variação: desempata sem quebrar nenhuma regra. */
+function sorteio(texto: string, variacao: number): number {
+  let h = 2166136261 ^ variacao;
+  for (let i = 0; i < texto.length; i++) { h ^= texto.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return Math.abs(h) % 1000;
+}
 
 /** Devolve só as folgas NOVAS (automáticas) desta semana: pessoaId -> datas. Determinístico. */
 export function gerarSemana(e: EntradaGerar): Folgas {
@@ -93,7 +102,9 @@ export function gerarSemana(e: EntradaGerar): Folgas {
       const mes = mesDe(dias[6]);
       const sa = dom(todas.get(a.id), mes) ? 1 : 0;
       const sb = dom(todas.get(b.id), mes) ? 1 : 0;
-      return sa - sb || a.nome.localeCompare(b.nome, "pt-BR") || a.id.localeCompare(b.id);
+      if (sa !== sb) return sa - sb;
+      if (e.variacao) return sorteio(a.id, e.variacao) - sorteio(b.id, e.variacao) || a.id.localeCompare(b.id);
+      return a.nome.localeCompare(b.nome, "pt-BR") || a.id.localeCompare(b.id);
     });
 
     for (const p of ordem) {
@@ -111,6 +122,7 @@ export function gerarSemana(e: EntradaGerar): Folgas {
         for (const d of combo) {
           if ((carga.get(d) ?? 0) + 1 > (capacidade.get(d) ?? 0)) custo += 10000; // deixaria o setor abaixo do mínimo
           custo += (carga.get(d) ?? 0) * 50; // espalha as folgas pela semana
+          if (e.variacao) custo += sorteio(`${p.id}${d}`, e.variacao) % 15; // só desempata (menor que qualquer regra)
           if (e.folgas.get(p.id)?.has(somaDias(d, -7))) custo += 20; // rodízio: evita repetir o dia da semana passada
           if (diaSemana(d) === 0) custo += dom(ja, mesDe(d)) ? 40 : -30; // domingo de folga: quem ainda não teve no mês tem prioridade
         }

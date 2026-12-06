@@ -92,6 +92,22 @@ describe("equipe do tamanho real (10, 3, 6 e 17 pessoas) por 6 semanas", () => {
   });
 });
 
+describe("outra escala (variação)", () => {
+  it("com variação sai uma combinação diferente, mas igualmente válida; sem variação continua igual", () => {
+    const setores = [setor("A", 5), setor("B", 2)];
+    const pessoas = [...equipe("A", 10), ...equipe("B", 3)];
+    const base = { dias: SEMANA, pessoas, setores, regras: REGRAS_PADRAO, folgas: new Map() as Folgas, desde: SEMANA[0] };
+    const texto = (f: Folgas) => JSON.stringify([...f].map(([k, v]) => [k, [...v].sort()]).sort());
+    const padrao = gerarSemana(base);
+    expect(texto(gerarSemana(base))).toBe(texto(padrao));
+    const outra = gerarSemana({ ...base, variacao: 7 });
+    expect(texto(outra)).not.toBe(texto(padrao));
+    const erros = validarSemana({ ...base, folgas: outra }).filter((a) => a.gravidade === "erro");
+    expect(erros).toEqual([]);
+    for (const p of pessoas) expect(contar(outra, p.id)).toBe(2);
+  });
+});
+
 describe("conferência das regras", () => {
   it("avisa cobertura abaixo do mínimo e sugere o coringa de outro setor", () => {
     const pessoas = [...equipe("D", 3), { id: "kayo", nome: "Kayo", setor: "A", coringa: true, de: null, ate: null } as Pessoa];
