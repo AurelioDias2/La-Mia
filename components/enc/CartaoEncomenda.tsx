@@ -5,7 +5,7 @@ import { R$, ROTULO_ATENDIMENTO, ROTULO_FINAL, ROTULO_PAGAMENTO, ROTULO_PRODUCAO
 export type Linha = {
   id: string; number: number; customerName: string | null; phone: string | null; pickupDate: string | null; pickupMin: number | null; modality: string;
   serviceStatus: string; productionStatus: string; fulfillmentStatus: string; totalCents: number; keyword: string | null; notes: string | null;
-  attendant: { nome: string } | null; attendantNote: string | null; historical: boolean;
+  attendant: { nome: string } | null; attendantNote: string | null; attendantName?: string | null; historical: boolean;
   items: { label: string; quantity: number; kind: string; flavor: string | null; fruits: boolean }[];
   fin: { situacao: string; confirmadoCents: number; saldoCents: number; quitado: boolean; temComprovanteEmConferencia: boolean; entradaFaltanteCents: number };
   violacoes: { regra: string }[]; faltando: string[];
@@ -47,7 +47,7 @@ export function CartaoEncomenda({ e, onAbrir, mostrarData }: { e: Linha; onAbrir
         {e.faltando.length > 0 && <Selo tom="ambar">Faltam dados</Selo>}
         {e.fin.temComprovanteEmConferencia && <Selo tom="azul">Comprovante em conferência</Selo>}
         {e.keyword && <Selo tom="bordo">🔑 {e.keyword}</Selo>}
-        <span className="ml-auto text-xs text-gray-500">{e.attendant?.nome ?? e.attendantNote ?? "sem responsável"}</span>
+        <span className="ml-auto text-xs text-gray-500">{e.attendantName ?? e.attendant?.nome ?? e.attendantNote ?? "sem atendente"}</span>
       </div>
     </button>
   );

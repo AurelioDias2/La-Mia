@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { exigir, lerCorpo, tratarErroEnc } from "@/lib/enc-api";
 import { carregarCatalogo, configDeRegras } from "@/lib/enc-catalogo-db";
+import { comAgendasFechadas } from "@/lib/enc-agenda-fechada";
 import { calcularItens } from "@/lib/enc-preco";
 import { entradaMinima, validarAgendamento } from "@/lib/enc-regras";
 import { dataDoExpediente } from "@/lib/delivery-date";
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
     const [cat, cfg] = await Promise.all([carregarCatalogo(prisma), configDeRegras(prisma)]);
     const r = calcularItens(cat, l.data.itens);
     const entrada = entradaMinima(r.totalCents, cfg.depositPercent);
-    const violacoes = l.data.dataIso ? validarAgendamento(cfg, { data: dataDeIso(l.data.dataIso), minutos: l.data.horario ?? null, hoje: dataDoExpediente() }) : [];
+    const violacoes = l.data.dataIso ? validarAgendamento(await comAgendasFechadas(prisma, cfg), { data: dataDeIso(l.data.dataIso), minutos: l.data.horario ?? null, hoje: dataDoExpediente() }) : [];
     return NextResponse.json({ ...r, entradaCents: entrada, restanteCents: r.totalCents - entrada, depositPercent: cfg.depositPercent, violacoes });
   } catch (e) { return tratarErroEnc(e); }
 }

@@ -6,6 +6,7 @@ import { abrirExpedienteSchema } from "@/lib/delivery-validations";
 import { abrirExpediente } from "@/lib/delivery-shift";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { parseBRL } from "@/lib/money";
+import { fecharAgendaDoDia } from "@/lib/enc-dia";
 
 const motoboysDoExpediente = {
   include: { motoboy: { select: { id: true, fullName: true, nickname: true, modality: true } } },
@@ -36,17 +37,23 @@ export async function POST(req: Request) {
   }
 
   try {
-    const shift = await prisma.$transaction((tx) =>
-      abrirExpediente(tx, {
+    const businessDate = dataDoExpediente();
+    const resultado = await prisma.$transaction(async (tx) => {
+      const shift = await abrirExpediente(tx, {
         userId: session!.user.id,
-        businessDate: dataDoExpediente(),
+        openedByName: parsed.data.openedByName,
+        businessDate,
         openingCashCents: cents,
         evidenceId: parsed.data.evidenceId,
         motoboyIds: parsed.data.motoboyIds,
         notes: parsed.data.notes,
         divergenceNote: parsed.data.divergenceNote,
-      })
-    );
+      });
+      // Abrir o caixa fecha a agenda do próximo dia de retirada: a lista dessas encomendas vai para a Amanda e o Aurelio.
+      const agenda = await fecharAgendaDoDia(tx, { businessDate, userId: session!.user.id, atendente: parsed.data.openedByName, shiftId: shift.id });
+      return { shift, agenda };
+    });
+    const shift = { ...resultado.shift, agendaFechada: resultado.agenda.dataIso };
     return NextResponse.json(shift, { status: 201 });
   } catch (e) {
     return tratarErroDelivery(e);

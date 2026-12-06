@@ -394,7 +394,7 @@ export async function listarDias(tx: Tx, limite = 20) {
   const us = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, employee: { select: { fullName: true } } } });
   const nome = new Map(us.map((u) => [u.id, u.employee?.fullName ?? u.username]));
   return shifts.map((s) => ({
-    id: s.id, data: s.businessDate.toISOString().slice(0, 10), status: s.status, abertoPor: nome.get(s.openedById) ?? "—",
+    id: s.id, data: s.businessDate.toISOString().slice(0, 10), status: s.status, abertoPor: s.openedByName ?? nome.get(s.openedById) ?? "—",
     encerradoPor: s.closedById ? nome.get(s.closedById) ?? "—" : null, encerradoEm: s.closedAt, nota: s.closingNote, pendencias: s.closingPendencies,
     caixa: s.closings[0] ? { contadoCents: s.closings[0].countedCents, divergenciaCents: s.closings[0].divergenceCents, motivo: s.closings[0].divergenceReason } : null,
     totalMotoboysCents: s.motoboyClosings.reduce((a, m) => a + m.calculatedCents, 0),
@@ -480,6 +480,7 @@ export async function apagarExpedienteDeTeste(tx: Tx, p: { userId: string; shift
 
   // Ordem respeita as chaves estrangeiras.
   const doDinheiro = await tx.cashMovement.findMany({ where: { shiftId: p.shiftId, pendencyId: { not: null } }, select: { pendencyId: true } });
+  await tx.orderAgendaClosure.deleteMany({ where: { shiftId: p.shiftId } });
   await tx.complaint.deleteMany({ where });
   await tx.motoboyClosing.deleteMany({ where });
   await tx.extraFee.deleteMany({ where });

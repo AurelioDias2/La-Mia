@@ -19,6 +19,8 @@ export async function abrirExpediente(
   tx: Tx,
   params: {
     userId: string;
+    /** nome de quem está abrindo o caixa (digitado; o login pode ser compartilhado) */
+    openedByName?: string | null;
     businessDate: Date;
     openingCashCents: number;
     evidenceId: string | null | undefined;
@@ -68,6 +70,7 @@ export async function abrirExpediente(
       openingDivergenceNote: expectedOpening !== null && expectedOpening !== params.openingCashCents ? justificativa : null,
       businessDate: params.businessDate,
       openedById: params.userId,
+      openedByName: params.openedByName?.trim() || null,
       openingCashCents: params.openingCashCents,
       openingEvidenceId: params.evidenceId,
       openingNotes: params.notes?.trim() || null,

@@ -97,7 +97,7 @@ export function DetalheEncomenda({ id, onMudou, onFechar, novo }: { id: string; 
       <Card className="space-y-2 text-sm">
         <Linha r="WhatsApp" v={<span className="flex flex-wrap items-center gap-2">{telBonito(v.phone)}{d.mensagens.whatsapp && <a className="font-semibold text-[#651D35] underline" href={d.mensagens.whatsapp} target="_blank" rel="noreferrer">Abrir WhatsApp</a>}</span>} />
         <Linha r="Retirada" v={`${v.pickupDate ? brData(v.pickupDate) : "sem data"} às ${hora(v.pickupMin)}${v.modality === "ENTREGA" ? " (entrega autorizada)" : ""}`} />
-        <Linha r="Atendimento" v={v.attendant?.nome ?? v.attendantNote ?? "—"} />
+        <Linha r="Atendente que pegou" v={v.attendantName ?? v.attendant?.nome ?? v.attendantNote ?? "—"} />
         <Linha r="Cadastrada por" v={`${v.createdBy} em ${new Date(v.createdAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`} />
         {v.confirmedBy && <Linha r="Confirmada por" v={`${v.confirmedBy} em ${new Date(v.confirmedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`} />}
         {v.keyword && <Linha r="Palavra-chave" v={<b className="tracking-wide">{v.keyword}</b>} />}
@@ -417,13 +417,12 @@ function Mensagens({ d, onContato }: { d: Detalhe; onContato: (t: string, r: str
 function EditarForm({ d, onFeito, onCancelar }: { d: Detalhe; onFeito: () => void; onCancelar: () => void }) {
   const v = d.view;
   const [cat, setCat] = useState<{ catalogo: Catalogo; regras: ConfigRegras } | null>(null);
-  const [equipe, setEquipe] = useState<{ id: string; nome: string }[]>([]);
   const [nome, setNome] = useState<string>(v.customerName ?? "");
   const [tel, setTel] = useState<string>(v.phone ?? "");
   const [data, setData] = useState<string>(v.pickupDate ?? "");
   const [min, setMin] = useState<number | null>(v.pickupMin);
   const [obs, setObs] = useState<string>(v.notes ?? "");
-  const [at, setAt] = useState<string>(v.attendant?.id ?? "");
+  const [at, setAt] = useState<string>(v.attendantName ?? v.attendant?.nome ?? "");
   const [itens, setItens] = useState<EntradaItem[] | null>(null);
   const [just, setJust] = useState("");
   const [informado, setInformado] = useState<boolean>(v.informedTotalCents !== null);
@@ -432,7 +431,6 @@ function EditarForm({ d, onFeito, onCancelar }: { d: Detalhe; onFeito: () => voi
 
   useEffect(() => {
     chamar("/api/encomendas/catalogo").then((r) => r.ok && setCat({ catalogo: r.dados.catalogo, regras: r.dados.regras }));
-    chamar("/api/encomendas/funcionarios").then((r) => r.ok && setEquipe(r.dados.itens));
   }, []);
   const orc = useOrcamento(itens ?? [], data || null, min);
   if (!cat) return <Carregando />;
@@ -440,7 +438,7 @@ function EditarForm({ d, onFeito, onCancelar }: { d: Detalhe; onFeito: () => voi
 
   async function salvar() {
     setOcupado(true); setErro(null);
-    const corpo: Record<string, unknown> = { versaoEsperada: v.version, justificativa: just || null, customerName: nome, phone: tel || null, dataIso: data || null, horario: min, notes: obs, attendantId: at || undefined };
+    const corpo: Record<string, unknown> = { versaoEsperada: v.version, justificativa: just || null, customerName: nome, phone: tel || null, dataIso: data || null, horario: min, notes: obs, attendantName: at.trim().length >= 2 && at.trim() !== (v.attendantName ?? "") ? at.trim() : undefined };
     if (itens) corpo.itens = itens;
     if (!informado && v.informedTotalCents !== null) corpo.informedTotalCents = null;
     const r = await editar(`/api/encomendas/${v.id}`, corpo);
@@ -457,7 +455,7 @@ function EditarForm({ d, onFeito, onCancelar }: { d: Detalhe; onFeito: () => voi
         <Campo rotulo="Telefone/WhatsApp"><input className={inputCls} value={tel} onChange={(e) => setTel(e.target.value)} inputMode="tel" /></Campo>
         <Campo rotulo="Data da retirada"><input className={inputCls} type="date" value={data} onChange={(e) => setData(e.target.value)} /></Campo>
         <Campo rotulo="Horário da retirada"><HorarioSelect regras={cat.regras} dataIso={data || null} valor={min} onChange={setMin} /></Campo>
-        <Campo rotulo="Funcionário responsável pelo atendimento"><select className={inputCls} value={at} onChange={(e) => setAt(e.target.value)}><option value="">{v.attendantNote ?? "Selecione…"}</option>{equipe.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></Campo>
+        <Campo rotulo="Atendente que pegou a encomenda"><input className={inputCls} value={at} onChange={(e) => setAt(e.target.value)} maxLength={80} /></Campo>
         <Campo rotulo="Observações"><input className={inputCls} value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
       </div>
       {v.informedTotalCents !== null && (

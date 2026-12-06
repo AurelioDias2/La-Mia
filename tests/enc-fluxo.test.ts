@@ -47,7 +47,7 @@ describe("encomendas: fluxo principal", () => {
     return { admin, ana, bia, resp };
   }
   const nova = async (userId: string, attendantId: string, extra: Partial<Parameters<typeof criarEncomenda>[1]> = {}) =>
-    criarEncomenda(prisma, { userId, attendantId, itens: [await cookao()], customerName: "Maria da Silva", phone: "5598991234567", dataIso: dataUtil(), minutos: 900, ...extra });
+    criarEncomenda(prisma, { userId, attendantId, attendantName: "Ana", itens: [await cookao()], customerName: "Maria da Silva", phone: "5598991234567", dataIso: dataUtil(), minutos: 900, ...extra });
 
   it("cadastra ANTES do pagamento, outro funcionário vincula o comprovante e a Administração confirma: entra uma única vez no cronograma", async () => {
     const { admin, ana, bia } = await cenario();
@@ -299,12 +299,12 @@ describe("encomendas: fluxo principal", () => {
 
   it("rascunho: faltando dado essencial salva como rascunho com pendência, sem inventar", async () => {
     const { ana } = await cenario();
-    const r = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, itens: [], customerName: "Fulana", originalForm: "Nome: Fulana\nQuero um cookão" });
+    const r = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, attendantName: "Ana", itens: [], customerName: "Fulana", originalForm: "Nome: Fulana\nQuero um cookão" });
     const v = await carregarView(prisma, r.id);
     expect(v.serviceStatus).toBe("RASCUNHO");
     expect(v.faltando).toEqual(expect.arrayContaining(["Telefone/WhatsApp", "Data da retirada", "Horário da retirada", "Produtos"]));
     expect((await pendenciasEncomendas(prisma)).some((p) => p.tipo === "RASCUNHO")).toBe(true);
-    await expect(criarEncomenda(prisma, { userId: ana.id, attendantId: null, itens: [] })).rejects.toThrow(/responsável/);
+    await expect(criarEncomenda(prisma, { userId: ana.id, attendantId: null, itens: [] })).rejects.toThrow(/nome do atendente/i);
   });
 
   it("cancelar mantém o histórico; operacional não cancela encomenda confirmada", async () => {
@@ -374,11 +374,11 @@ describe("encomendas: cardápio e preço congelado", () => {
     expect(cat.combos).toHaveLength(13);
     expect(cat.precosCookao).toHaveLength(4);
     const ana = await usuario("ana", "OPERACIONAL");
-    const { id } = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, itens: [await cookao()], customerName: "A", phone: "5598911111111", dataIso: dataUtil(), minutos: 900 });
+    const { id } = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, attendantName: "Ana", itens: [await cookao()], customerName: "A", phone: "5598911111111", dataIso: dataUtil(), minutos: 900 });
     const preco = await prisma.orderCookaoPrice.findFirstOrThrow({ where: { category: "TRADICIONAL", sizeCm: 20 } });
     await editarCatalogo(prisma, admin.id, { acao: "preco-cookao", id: preco.id, priceCents: 29000, active: true });
     expect((await carregarView(prisma, id)).totalCents).toBe(26000);
-    const nova2 = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, itens: [await cookao()], customerName: "B", phone: "5598922222222", dataIso: dataUtil(), minutos: 900 });
+    const nova2 = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, attendantName: "Ana", itens: [await cookao()], customerName: "B", phone: "5598922222222", dataIso: dataUtil(), minutos: 900 });
     expect((await carregarView(prisma, nova2.id)).totalCents).toBe(29000);
   });
   it("sabor desativado some do cálculo", async () => {
@@ -390,7 +390,7 @@ describe("encomendas: cardápio e preço congelado", () => {
   });
   it("candidatas do comprovante também acham por valor igual à entrada", async () => {
     const ana = await usuario("ana", "OPERACIONAL");
-    const { id } = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, itens: [await cookao()], customerName: "Zilda", phone: "5598933333333", dataIso: dataUtil(), minutos: 900 });
+    const { id } = await criarEncomenda(prisma, { userId: ana.id, attendantId: ana.id, attendantName: "Ana", itens: [await cookao()], customerName: "Zilda", phone: "5598933333333", dataIso: dataUtil(), minutos: 900 });
     const c = await candidatasDoComprovante(prisma, { amountCents: 13000 });
     expect(c.map((x) => x.id)).toContain(id);
   });

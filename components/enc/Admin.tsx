@@ -189,12 +189,48 @@ function Acessos() {
   );
 }
 
+function Destinatarios() {
+  const [itens, setItens] = useState<{ id: string; name: string; phone: string; active: boolean }[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [nome, setNome] = useState("");
+  const [fone, setFone] = useState("");
+  const carregar = useCallback(async () => { const r = await chamar("/api/encomendas/destinatarios"); if (!r.ok) setErro(r.erro); else setItens(r.dados.itens); }, []);
+  useEffect(() => { carregar(); }, [carregar]);
+  async function salvar(corpo: Record<string, unknown>) {
+    const r = await postar("/api/encomendas/destinatarios", corpo);
+    if (!r.ok) { setErro(r.erro); return false; }
+    setErro(null); setItens(r.dados.itens); return true;
+  }
+  if (!itens) return erro ? <Alerta tipo="erro">{erro}</Alerta> : <Carregando />;
+  return (
+    <div className="space-y-3">
+      {erro && <Alerta tipo="erro">{erro}</Alerta>}
+      <Alerta tipo="info" titulo="Lista das encomendas do dia seguinte">Quando o atendente abre o caixa do Delivery, a agenda do próximo dia de retirada é fechada e ele envia a lista (clientes, itens e quanto falta cobrar) por WhatsApp para as pessoas abaixo.</Alerta>
+      {itens.map((d) => (
+        <Card key={d.id} className="flex flex-wrap items-center justify-between gap-2">
+          <div><p className={cx("font-semibold", !d.active && "text-gray-400 line-through")}>{d.name}</p><p className="text-xs text-gray-500">{d.phone.length === 11 ? `(${d.phone.slice(0, 2)}) ${d.phone.slice(2, 7)}-${d.phone.slice(7)}` : d.phone}</p></div>
+          <Btn onClick={() => salvar({ id: d.id, nome: d.name, telefone: d.phone, ativo: !d.active })}>{d.active ? "Parar de enviar" : "Voltar a enviar"}</Btn>
+        </Card>
+      ))}
+      {itens.length === 0 && <Vazio titulo="Ninguém cadastrado">Cadastre quem deve receber a lista.</Vazio>}
+      <Card className="space-y-3">
+        <p className="text-sm font-semibold">Adicionar pessoa</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Campo rotulo="Nome"><input className={inputCls} value={nome} onChange={(e) => setNome(e.target.value)} /></Campo>
+          <Campo rotulo="WhatsApp com DDD"><input className={inputCls} value={fone} onChange={(e) => setFone(e.target.value)} inputMode="tel" placeholder="(98) 98888-7777" /></Campo>
+        </div>
+        <Btn variante="primario" disabled={nome.trim().length < 2 || fone.replace(/\D/g, "").length < 10} onClick={async () => { if (await salvar({ nome, telefone: fone })) { setNome(""); setFone(""); } }}>Adicionar</Btn>
+      </Card>
+    </div>
+  );
+}
+
 export function Admin() {
   const sp = useSearchParams();
   const router = useRouter();
   const aba = sp.get("aba") ?? "autorizacoes";
   const a = useAdmin();
-  const ABAS = [["autorizacoes", "Aprovações"], ["cardapio", "Cardápio e preços"], ["regras", "Regras e horários"], ["acessos", "Quem acessa"]] as const;
+  const ABAS = [["autorizacoes", "Aprovações"], ["cardapio", "Cardápio e preços"], ["regras", "Regras e horários"], ["acessos", "Quem acessa"], ["lista", "Lista do dia"]] as const;
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <h1 className="text-2xl font-semibold">Configurações das encomendas</h1>
@@ -205,6 +241,7 @@ export function Admin() {
       {a.ok && <Alerta tipo="ok">{a.ok}</Alerta>}
       {aba === "autorizacoes" && <Autorizacoes />}
       {aba === "acessos" && <Acessos />}
+      {aba === "lista" && <Destinatarios />}
       {(aba === "cardapio" || aba === "regras") && (!a.d ? <Carregando /> : aba === "cardapio" ? <CardapioAdmin a={a} /> : <Regras a={a} />)}
     </div>
   );

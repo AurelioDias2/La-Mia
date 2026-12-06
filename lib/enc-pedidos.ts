@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient, type CustomOrder, type CustomOrderItem, type OrderAuthRule, type OrderAuthorization, type OrderPayment } from "@prisma/client";
+import { agendaFechada, msgAgendaFechada } from "@/lib/enc-agenda-fechada";
 import { logAudit } from "@/lib/audit";
 import { carregarCatalogo, configDeRegras, RegraEncomendaError } from "@/lib/enc-catalogo-db";
 import { resumoFinanceiro, type ResumoFinanceiro } from "@/lib/enc-financeiro";
@@ -69,7 +70,7 @@ export type PedidoView = {
   id: string; number: number; customerName: string | null; phone: string | null; pickupDate: string | null; pickupMin: number | null;
   modality: CustomOrder["modality"]; serviceStatus: CustomOrder["serviceStatus"]; productionStatus: CustomOrder["productionStatus"]; fulfillmentStatus: CustomOrder["fulfillmentStatus"];
   totalCents: number; calculatedCents: number; informedTotalCents: number | null; shippingCents: number; keyword: string | null; notes: string | null;
-  attendant: { id: string; nome: string } | null; attendantNote: string | null; createdBy: string; createdAt: string; confirmedBy: string | null; confirmedAt: string | null;
+  attendant: { id: string; nome: string } | null; attendantNote: string | null; attendantName: string | null; createdBy: string; createdAt: string; confirmedBy: string | null; confirmedAt: string | null;
   historical: boolean; version: number; aiStatus: string | null; deliveryInfo: unknown;
   items: { id: string; kind: CustomOrderItem["kind"]; label: string; quantity: number; unitPriceCents: number; addonCents: number; totalCents: number; fruits: boolean; sizeCm: number | null; massa: string | null; recheio: string | null; flavor: string | null; category: CustomOrderItem["category"] }[];
   fin: ResumoFinanceiro;
@@ -87,7 +88,7 @@ export function montarView(o: PedidoCompleto, cfg: ConfigRegras, hoje: Date, nom
     id: o.id, number: o.number, customerName: o.customerName, phone: o.phone, pickupDate: o.pickupDate ? isoDe(o.pickupDate) : null, pickupMin: o.pickupMin,
     modality: o.modality, serviceStatus: o.serviceStatus, productionStatus: o.productionStatus, fulfillmentStatus: o.fulfillmentStatus,
     totalCents: o.totalCents, calculatedCents: o.calculatedCents, informedTotalCents: o.informedTotalCents, shippingCents: o.shippingCents, keyword: o.keyword, notes: o.notes,
-    attendant: o.attendantId ? { id: o.attendantId, nome: nomes.get(o.attendantId) ?? "—" } : null, attendantNote: o.attendantNote,
+    attendant: o.attendantId ? { id: o.attendantId, nome: nomes.get(o.attendantId) ?? "—" } : null, attendantNote: o.attendantNote, attendantName: o.attendantName,
     createdBy: nomes.get(o.createdById) ?? "—", createdAt: o.createdAt.toISOString(), confirmedBy: o.confirmedById ? nomes.get(o.confirmedById) ?? "—" : null, confirmedAt: o.confirmedAt?.toISOString() ?? null,
     historical: o.historical, version: o.version, aiStatus: o.aiStatus, deliveryInfo: o.deliveryInfo,
     items: o.items.map((i) => ({ id: i.id, kind: i.kind, label: i.label, quantity: i.quantity, unitPriceCents: i.unitPriceCents, addonCents: i.addonCents, totalCents: i.totalCents, fruits: i.fruits, sizeCm: i.sizeCm, massa: i.massa, recheio: i.recheio, flavor: i.flavor, category: i.category })),
@@ -100,7 +101,7 @@ export function montarView(o: PedidoCompleto, cfg: ConfigRegras, hoje: Date, nom
 
 export const paraMensagem = (v: PedidoView, extra?: { horarioPedidoMin?: number | null }): PedidoMsg => ({
   horarioPedidoMin: extra?.horarioPedidoMin ?? null, confirmada: v.serviceStatus === "CONFIRMADA",
-  number: v.number, customerName: v.customerName ?? "—", phone: v.phone ?? "", pickupDate: dataDeIso(v.pickupDate ?? "1970-01-01"), pickupMin: v.pickupMin ?? 0, modality: v.modality,
+  number: v.number, atendente: v.attendantName ?? v.attendant?.nome ?? v.attendantNote ?? null, customerName: v.customerName ?? "—", phone: v.phone ?? "", pickupDate: dataDeIso(v.pickupDate ?? "1970-01-01"), pickupMin: v.pickupMin ?? 0, modality: v.modality,
   keyword: v.keyword, notes: v.notes, totalCents: v.totalCents, fin: v.fin,
   items: v.items.map((i) => ({ kind: i.kind, label: i.label, sizeCm: i.sizeCm, category: i.category, massa: i.massa, recheio: i.recheio, flavor: i.flavor, quantity: i.quantity, fruits: i.fruits, unitPriceCents: i.unitPriceCents, totalCents: i.totalCents })),
 });
@@ -123,6 +124,8 @@ export type NovaEncomenda = {
   userId: string;
   attendantId: string | null;
   attendantNote?: string | null;
+  /** nome de quem pegou a encomenda, digitado (obrigatório ao registrar) */
+  attendantName?: string | null;
   itens: EntradaItem[];
   customerName?: string | null;
   phone?: string | null;
@@ -143,7 +146,8 @@ export type NovaEncomenda = {
 };
 
 export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: string; number: number; horarioAjustado: { de: number; para: number } | null }> {
-  if (!p.attendantId && !p.attendantNote) throw new RegraEncomendaError("ATENDENTE", "Selecione o funcionário responsável pelo atendimento.");
+  const nomeAtendente = p.attendantName?.trim() ?? "";
+  if (nomeAtendente.length < 2 && (!p.historical || (!p.attendantId && !p.attendantNote))) throw new RegraEncomendaError("ATENDENTE", "Escreva o nome do atendente que pegou a encomenda.");
   if (p.attendantId) {
     const u = await tx.user.findFirst({ where: { id: p.attendantId, status: "ATIVO" }, select: { id: true } });
     if (!u) throw new RegraEncomendaError("ATENDENTE", "O funcionário responsável selecionado não está ativo.");
@@ -153,6 +157,7 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
   const pickupDate = p.dataIso ? dataDeIso(p.dataIso) : null;
   const cfg = await configDeRegras(tx);
   if (p.dataIso && cfg.bloqueadas[p.dataIso] !== undefined && !p.ehAdmin && !p.historical) throw new RegraEncomendaError("DATA_BLOQUEADA", msgDataBloqueada(cfg.bloqueadas[p.dataIso]));
+  if (p.dataIso && !p.ehAdmin && !p.historical && (await agendaFechada(tx, p.dataIso))) throw new RegraEncomendaError("AGENDA_FECHADA", msgAgendaFechada(p.dataIso));
   // horário fora da janela vira o limite mais próximo; quem registra é avisado e avisa o cliente
   const aj = pickupDate && !p.historical ? ajustarHorario(cfg, pickupDate, p.minutos ?? null) : { minutos: p.minutos ?? null, ajustado: false, de: null };
   const base = { customerName: p.customerName?.trim() || null, phone: p.phone || null, pickupDate, pickupMin: aj.minutos };
@@ -168,13 +173,13 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
       ...base, modality: p.modality ?? "RETIRADA", serviceStatus: status,
       totalCents: preco.totalCents, calculatedCents: preco.totalCents, informedTotalCents: p.informedTotalCents ?? null, depositPercent: cfg.depositPercent,
       notes: p.notes?.trim() || null, originalForm: p.originalForm ?? null, aiExtraction: (p.aiExtraction ?? undefined) as Prisma.InputJsonValue | undefined, aiStatus: p.aiStatus ?? null,
-      attendantId: p.attendantId, attendantNote: p.attendantNote ?? null, createdById: p.userId, historical: p.historical ?? false,
+      attendantId: p.attendantId, attendantNote: p.attendantNote ?? null, attendantName: nomeAtendente || null, createdById: p.userId, historical: p.historical ?? false,
       keyword: p.keyword ? normalizarPalavraChave(p.keyword) : null,
       items: { create: preco.linhas.map((l, i) => ({ kind: l.kind, productName: l.productName, label: l.label, sizeCm: l.sizeCm, category: l.category, massa: l.massa, recheio: l.recheio, flavor: l.flavor, quantity: l.quantity, unitPriceCents: l.unitPriceCents, fruits: l.fruits, addonCents: l.addonCents, totalCents: l.totalCents, sortOrder: i })) },
     },
   });
   if (p.attachmentIds?.length) await tx.orderAttachment.updateMany({ where: { id: { in: p.attachmentIds } }, data: { orderId: o.id } });
-  await evento(tx, o.id, "CADASTRADA", p.userId, { after: { status, total: preco.totalCents, atendente: p.attendantId, erros: preco.erros }, note: status === "RASCUNHO" ? "Salva como rascunho (faltam dados ou há erro no cardápio)." : null });
+  await evento(tx, o.id, "CADASTRADA", p.userId, { after: { status, total: preco.totalCents, atendente: nomeAtendente || p.attendantId, erros: preco.erros }, note: status === "RASCUNHO" ? "Salva como rascunho (faltam dados ou há erro no cardápio)." : null });
   if (aj.ajustado) await evento(tx, o.id, "HORARIO_AJUSTADO", p.userId, { before: { hora: aj.de }, after: { hora: aj.minutos }, note: "Horário fora da janela de retirada: ajustado automaticamente. O atendente deve avisar o cliente." });
   await logAudit(tx, { actorId: p.userId, action: "ENCOMENDA_CRIADA", targetType: "CustomOrder", targetId: o.id, metadata: { numero: o.number, status } });
   return { id: o.id, number: o.number, horarioAjustado: aj.ajustado ? { de: aj.de!, para: aj.minutos! } : null };
@@ -209,7 +214,7 @@ export async function buscarDuplicidades(tx: Tx, p: { phone?: string | null; cus
 export type EdicaoEncomenda = {
   userId: string; id: string; versaoEsperada: number; justificativa?: string | null;
   customerName?: string | null; phone?: string | null; dataIso?: string | null; minutos?: number | null; notes?: string | null;
-  modality?: "RETIRADA" | "ENTREGA"; attendantId?: string | null; itens?: EntradaItem[]; informedTotalCents?: number | null; deliveryInfo?: unknown;
+  modality?: "RETIRADA" | "ENTREGA"; attendantId?: string | null; attendantName?: string | null; itens?: EntradaItem[]; informedTotalCents?: number | null; deliveryInfo?: unknown;
   ehAdmin?: boolean;
 };
 
@@ -219,10 +224,14 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
   if (o.serviceStatus === "CANCELADA") throw new RegraEncomendaError("CANCELADA", "Encomenda cancelada não pode ser alterada.");
   if (o.fulfillmentStatus === "RETIRADA" || o.fulfillmentStatus === "ENTREGUE") throw new RegraEncomendaError("FINALIZADA", "Encomenda já finalizada não pode ser alterada.");
   if (o.version !== p.versaoEsperada) throw new RegraEncomendaError("CONFLITO", "Outra pessoa alterou esta encomenda enquanto você editava. Recarregue a página para ver a versão mais recente.");
+  if (!p.ehAdmin && !o.historical) {
+    const atual = o.pickupDate ? isoDe(o.pickupDate) : null;
+    for (const iso of new Set([atual, p.dataIso ?? null])) if (iso && (await agendaFechada(tx, iso))) throw new RegraEncomendaError("AGENDA_FECHADA", msgAgendaFechada(iso));
+  }
   const confirmada = o.serviceStatus === "CONFIRMADA";
   if (confirmada && (p.justificativa ?? "").trim().length < 3) throw new RegraEncomendaError("JUSTIFICATIVA", "Informe a justificativa da alteração (a encomenda já está confirmada).");
 
-  const antes = { cliente: o.customerName, telefone: o.phone, data: o.pickupDate ? isoDe(o.pickupDate) : null, hora: o.pickupMin, obs: o.notes, modalidade: o.modality, atendente: o.attendantId, total: o.totalCents, itens: o.items.map((i) => i.label) };
+  const antes = { cliente: o.customerName, telefone: o.phone, data: o.pickupDate ? isoDe(o.pickupDate) : null, hora: o.pickupMin, obs: o.notes, modalidade: o.modality, atendente: o.attendantName ?? o.attendantId, total: o.totalCents, itens: o.items.map((i) => i.label) };
   const data: Prisma.CustomOrderUncheckedUpdateInput = { version: { increment: 1 } };
   if (p.customerName !== undefined) data.customerName = p.customerName?.trim() || null;
   if (p.phone !== undefined) data.phone = p.phone || null;
@@ -239,6 +248,11 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
   if (p.notes !== undefined) data.notes = p.notes?.trim() || null;
   if (p.modality !== undefined) data.modality = p.modality;
   if (p.deliveryInfo !== undefined) data.deliveryInfo = p.deliveryInfo as Prisma.InputJsonValue;
+  if (p.attendantName !== undefined) {
+    const nome = p.attendantName?.trim() ?? "";
+    if (nome.length < 2) throw new RegraEncomendaError("ATENDENTE", "O nome do atendente que pegou a encomenda é obrigatório.");
+    data.attendantName = nome;
+  }
   if (p.attendantId !== undefined) {
     if (!p.attendantId) throw new RegraEncomendaError("ATENDENTE", "O funcionário responsável é obrigatório.");
     data.attendantId = p.attendantId;
@@ -269,7 +283,7 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
     const v = violacoesDoPedido(novo, cfg, dataDoExpediente()).filter((x) => x.regra !== "PRECO" && x.regra !== "ENTREGA");
     if (v.length) throw new RegraEncomendaError("REGRA_VIOLADA", `${v[0].mensagem} (solicite a autorização antes de alterar uma encomenda confirmada)`);
   }
-  const depois = { cliente: novo.customerName, telefone: novo.phone, data: novo.pickupDate ? isoDe(novo.pickupDate) : null, hora: novo.pickupMin, obs: novo.notes, modalidade: novo.modality, atendente: novo.attendantId, total: novo.totalCents, itens: novo.items.map((i) => i.label) };
+  const depois = { cliente: novo.customerName, telefone: novo.phone, data: novo.pickupDate ? isoDe(novo.pickupDate) : null, hora: novo.pickupMin, obs: novo.notes, modalidade: novo.modality, atendente: novo.attendantName ?? novo.attendantId, total: novo.totalCents, itens: novo.items.map((i) => i.label) };
   const remarcou = antes.data !== depois.data || antes.hora !== depois.hora;
   await evento(tx, o.id, remarcou ? "REMARCADA" : "ALTERADA", p.userId, { before: antes, after: depois, note: p.justificativa ?? null });
   if (ajusteEd.ajustado) await evento(tx, o.id, "HORARIO_AJUSTADO", p.userId, { before: { hora: ajusteEd.de }, after: { hora: ajusteEd.minutos }, note: "Horário fora da janela de retirada: ajustado automaticamente. O atendente deve avisar o cliente." });

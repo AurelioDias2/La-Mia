@@ -143,6 +143,17 @@ export async function pendenciasEncomendas(tx: Tx, hojeEntrada?: Date): Promise<
     const c = await cronogramaDoDia(tx, iso);
     if (c.desatualizado) out.push({ chave: `cron:${iso}`, tipo: "CRONOGRAMA", prioridade: "MEDIA", titulo: `Cronograma de ${iso.split("-").reverse().join("/")} desatualizado`, detalhe: "Uma encomenda mudou depois que o cronograma foi copiado. Gere e envie de novo.", href: `/encomendas/cronograma?data=${iso}`, data: iso, atendente: null });
   }
+  // lista das encomendas do dia seguinte (agenda fechada ao abrir o caixa) que ainda não foi enviada a todos os destinatários
+  const [fechamentos, destinatarios] = await Promise.all([
+    tx.orderAgendaClosure.findMany({ where: { date: { gte: hoje } }, include: { sends: { select: { recipientId: true } } }, orderBy: { date: "asc" } }),
+    tx.orderDayRecipient.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { sortOrder: "asc" } }),
+  ]);
+  for (const f of fechamentos) {
+    const faltam = destinatarios.filter((r) => !f.sends.some((x) => x.recipientId === r.id));
+    if (faltam.length === 0) continue;
+    const iso = isoDe(f.date);
+    out.push({ chave: `lista:${iso}`, tipo: "ENVIAR_LISTA_DO_DIA", prioridade: "ALTA", titulo: `Enviar a lista de encomendas de ${iso.split("-").reverse().join("/")} para ${faltam.map((r) => r.name).join(" e ")}`, detalhe: `A agenda desse dia foi fechada na abertura do caixa (${f.closedByName}). Abra a lista, envie pelo WhatsApp e marque como enviada.`, href: "/delivery/encomendas-amanha", data: iso, atendente: f.closedByName });
+  }
   const peso = { ALTA: 0, MEDIA: 1, BAIXA: 2 } as const;
   return out.sort((a, b) => peso[a.prioridade] - peso[b.prioridade] || (a.data ?? "9").localeCompare(b.data ?? "9"));
 }

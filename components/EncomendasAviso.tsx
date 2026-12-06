@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { formatBRL } from "@/lib/money";
 
 type Linha = { id: string; numero: number; cliente: string; hora: number | null; resumo: string; confirmada: boolean; pago: boolean; saldoCents: number; aguardandoPagamento: boolean; pronta: boolean; retirada: boolean };
-type Dados = { podeAcessar: boolean; hoje: Linha[]; amanha: Linha[]; pendencias: { total: number; urgentes: number; itens: { chave: string; prioridade: string; titulo: string }[] } };
+type Dados = { podeAcessar: boolean; listaPendente: string | null; hoje: Linha[]; amanha: Linha[]; pendencias: { total: number; urgentes: number; itens: { chave: string; prioridade: string; titulo: string }[] } };
 
 const hora = (m: number | null) => (m == null ? "—" : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`);
 
@@ -44,6 +44,13 @@ export function EncomendasAviso({ destaque = false }: { destaque?: boolean }) {
         <p className="font-display text-base font-semibold text-vinho-500">🍪 Encomendas de hoje: {d.hoje.length}{d.amanha.length > 0 && ` · amanhã: ${d.amanha.length}`}</p>
         {d.podeAcessar && <Link href="/encomendas/nova" className="btn-primary px-3 py-1.5 text-sm">Registrar encomenda</Link>}
       </div>
+      {d.listaPendente && (
+        <div className="rounded-lg border-2 border-vinho-500 bg-white p-3">
+          <p className="text-sm font-bold text-vinho-500">📤 Falta enviar a lista das encomendas de {d.listaPendente.split("-").reverse().join("/")} para a Amanda e o Aurelio</p>
+          <p className="text-xs text-carvao-700">A agenda desse dia já está fechada. A lista leva tudo o que a produção precisa.</p>
+          <Link href="/delivery/encomendas-amanha" className="btn-primary mt-2 inline-block px-3 py-1.5 text-sm">Abrir a lista e enviar</Link>
+        </div>
+      )}
       {d.pendencias.total > 0 && (
         <div className="rounded-lg border border-crosta-300 bg-white p-2">
           <p className="text-sm font-semibold text-vinho-500">⚠ {d.pendencias.total} pendência{d.pendencias.total === 1 ? "" : "s"} nas encomendas{d.pendencias.urgentes > 0 && ` (${d.pendencias.urgentes} urgente${d.pendencias.urgentes === 1 ? "" : "s"})`}</p>

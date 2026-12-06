@@ -19,6 +19,8 @@ export type ItemMsg = {
 };
 export type PedidoMsg = {
   number: number;
+  /** atendente que pegou a encomenda (nome digitado) */
+  atendente?: string | null;
   customerName: string;
   phone: string;
   pickupDate: Date;
@@ -143,6 +145,53 @@ export function textoResumoProducao(data: Date, r: ResumoProducao): string {
   return l.join("\n");
 }
 
+
+// ---------------------------------------------------------------- lista das encomendas do dia seguinte (abertura do caixa → Amanda e Aurelio)
+
+/** Itens em linhas curtas e técnicas (sem valores). */
+function itensTecnicos(items: ItemMsg[]): string[] {
+  const out: string[] = [];
+  for (const i of items.filter((x) => x.kind === "COOKAO")) {
+    out.push(`${i.quantity} × Cookão ${i.category === "ESPECIAL" ? "especial" : "tradicional"} ${i.sizeCm} cm — massa ${i.massa}, recheio ${i.recheio}${i.fruits ? ", COM frutas" : ", sem frutas"}`);
+  }
+  for (const k of ["MINI", "COOKIE65"] as const) {
+    const grupo = items.filter((x) => x.kind === k);
+    if (!grupo.length) continue;
+    const total = grupo.reduce((a, x) => a + x.quantity, 0);
+    out.push(`${total} ${k === "MINI" ? "mini cookies de 10 g" : "cookies de 65 g"}: ${grupo.map((g) => `${g.quantity} ${g.flavor}`).join(", ")}`);
+  }
+  return out;
+}
+
+/** Texto técnico enviado a quem acompanha as encomendas: tudo o que a produção precisa e quanto falta cobrar de cada uma. */
+export function textoEncomendasDoDia(data: Date, pedidos: PedidoMsg[], p: { atendente: string; abertoEm?: Date | null }): string {
+  const ordenados = [...pedidos].sort((a, b) => a.pickupMin - b.pickupMin || a.number - b.number);
+  const dia = `${brDe(data)} (${DIAS_SEMANA[diaDaSemana(data)]})`;
+  const l: string[] = [`ENCOMENDAS DO DIA ${dia}`, `Caixa aberto por: ${p.atendente}`, ""];
+  if (ordenados.length === 0) {
+    l.push("Nenhuma encomenda registrada para este dia.", "", "Agenda deste dia fechada: novas encomendas só pela Administração.");
+    return l.join("\n");
+  }
+  const liberadas = ordenados.filter((x) => x.fin.entradaOk);
+  const aguardando = ordenados.filter((x) => !x.fin.entradaOk);
+  const aCobrar = ordenados.reduce((a, x) => a + x.fin.saldoCents, 0);
+  l.push(`Total: ${ordenados.length} encomenda${ordenados.length > 1 ? "s" : ""} — ${liberadas.length} liberada${liberadas.length === 1 ? "" : "s"} para a produção, ${aguardando.length} aguardando entrada.`, "");
+  ordenados.forEach((x, idx) => {
+    l.push(`${idx + 1}) ${horaCurta(x.pickupMin)} — nº ${x.number} — ${x.customerName} — ${telefoneBonito(x.phone)}`);
+    l.push(...itensTecnicos(x.items).map((t) => `   ${t}`));
+    if (x.modality === "ENTREGA") l.push("   Modalidade: entrega autorizada pela Administração");
+    if (x.notes?.trim()) l.push(`   Observações: ${x.notes.trim()}`);
+    l.push(`   Total ${formatBRL(x.totalCents)} · Pago ${formatBRL(x.fin.confirmadoCents)} · FALTA COBRAR ${formatBRL(x.fin.saldoCents)}`);
+    if (x.fin.entradaOk) l.push(x.fin.quitado ? "   Situação: PAGA — liberada para a produção." : "   Situação: ENTRADA CONFIRMADA — liberada para a produção (saldo na retirada).");
+    else if (x.fin.temComprovanteEmConferencia) l.push(`   Situação: NÃO ENVIAR À PRODUÇÃO — comprovante em conferência; falta confirmar a entrada de ${formatBRL(x.fin.entradaFaltanteCents)}.`);
+    else l.push(`   Situação: NÃO ENVIAR À PRODUÇÃO — falta a entrada de ${formatBRL(x.fin.entradaFaltanteCents)} (mínimo ${formatBRL(x.fin.entradaMinimaCents)}).`);
+    if (x.atendente?.trim()) l.push(`   Atendente: ${x.atendente.trim()}`);
+    l.push("");
+  });
+  l.push(`Falta cobrar no total: ${formatBRL(aCobrar)}.`, "Agenda deste dia fechada: novas encomendas e mudanças só pela Administração.");
+  return l.join("\n");
+}
+
 // ---------------------------------------------------------------- mensagens ao cliente (podem ter emoji)
 
 export function descricaoParaCliente(items: ItemMsg[]): { produto: string; tamanho: string; sabores: string; frutas: string | null } {
@@ -216,6 +265,7 @@ export function mensagemProducao(p: PedidoMsg): string {
   if (p.modality === "ENTREGA") l.push("Modalidade: entrega autorizada pela Administração");
   if (p.notes?.trim()) l.push(`Observações: ${p.notes.trim()}`);
   l.push(p.confirmada ? "Situação: confirmada." : "Situação: pré-reserva — entrada ainda não confirmada.");
+  if (p.atendente?.trim()) l.push(`Atendente: ${p.atendente.trim()}`);
   return l.join("\n");
 }
 

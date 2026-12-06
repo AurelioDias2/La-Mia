@@ -26,6 +26,7 @@ export const bairroEdicaoSchema = z.object({
 });
 
 export const abrirExpedienteSchema = z.object({
+  openedByName: z.string().trim().min(2, "Escreva o nome do atendente que está abrindo o caixa.").max(80),
   openingCash: z.string().min(1, "Informe o valor inicial do caixa."),
   evidenceId: z.string().min(1, "A foto do dinheiro do caixa é obrigatória."),
   motoboyIds: z.array(z.string()).default([]),

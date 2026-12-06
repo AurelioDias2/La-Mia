@@ -492,6 +492,7 @@ model DeliveryShift {
   status       ShiftStatus @default(ABERTO)
 
   openedById        String
+  openedByName      String? // atendente que abriu o caixa (nome digitado; o login pode ser compartilhado)
   openedAt          DateTime @default(now())
   openingCashCents  Int
   openingEvidenceId String   @unique
@@ -2130,6 +2131,50 @@ model OrderBlockedDate {
   @@map("order_blocked_dates")
 }
 
+// Quem recebe, ao abrir o caixa do Delivery, a lista das encomendas do dia seguinte (WhatsApp). Números ficam no banco, não no código.
+model OrderDayRecipient {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String // só dígitos, com DDD (sem o 55)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  sends OrderAgendaSend[]
+
+  @@map("order_day_recipients")
+}
+
+// Agenda de um dia fechada quando o caixa do dia anterior é aberto. Depois disso só a Administração registra ou muda encomendas nessa data.
+model OrderAgendaClosure {
+  id           String   @id @default(cuid())
+  date         DateTime @unique // dia fechado (meia-noite UTC da data local)
+  closedAt     DateTime @default(now())
+  closedById   String
+  closedByName String // atendente que abriu o caixa
+  shiftId      String? // expediente que fechou a agenda (se o dia de teste for apagado, o fechamento some junto)
+
+  sends OrderAgendaSend[]
+
+  @@map("order_agenda_closures")
+}
+
+// Registro de que a lista do dia foi mesmo enviada a cada destinatário (copiar não conta como enviado).
+model OrderAgendaSend {
+  id          String            @id @default(cuid())
+  closureId   String
+  closure     OrderAgendaClosure @relation(fields: [closureId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   OrderDayRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  sentById    String
+  sentByName  String
+  sentAt      DateTime          @default(now())
+  text        String // a mensagem exata que foi enviada
+
+  @@unique([closureId, recipientId])
+  @@map("order_agenda_sends")
+}
+
 model OrderProduct {
   id            String           @id @default(cuid())
   slug          String           @unique
@@ -2234,6 +2279,7 @@ model CustomOrder {
   // Quem fez cada coisa (identidade autenticada) e o funcionário responsável pelo atendimento (escolhido na tela).
   attendantId  String? // funcionário responsável pelo atendimento
   attendantNote String? // ex.: "Funcionário não identificado — pendente de conferência" (importação)
+  attendantName String? // nome de quem pegou a encomenda, digitado por quem registra (obrigatório ao registrar)
   createdById  String
   confirmedById String?
   confirmedAt  DateTime?

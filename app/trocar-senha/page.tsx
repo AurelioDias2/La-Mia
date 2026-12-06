@@ -25,7 +25,7 @@ export default function TrocarSenha() {
     setEnviando(false);
     if (!r.ok) { setErro(j.message ?? (r.status === 401 ? "Entre no site primeiro." : "Não foi possível trocar a senha.")); return; }
     setOk(true);
-    setTimeout(() => router.push("/estoque"), 1200);
+    setTimeout(() => router.push("/modulos"), 1200);
   }
 
   return (
@@ -42,7 +42,7 @@ export default function TrocarSenha() {
             <button className="btn-primary w-full" disabled={enviando || !atual || !nova || !repete}>{enviando ? "Salvando…" : "Trocar senha"}</button>
           </>
         )}
-        <div className="flex justify-between text-sm"><Link href="/estoque" className="font-semibold text-vinho-500 hover:underline">← Voltar</Link><button type="button" onClick={() => signOut({ callbackUrl: "/" })} className="text-carvao-500 hover:underline">Sair</button></div>
+        <div className="flex justify-between text-sm"><Link href="/modulos" className="font-semibold text-vinho-500 hover:underline">← Voltar</Link><button type="button" onClick={() => signOut({ callbackUrl: "/" })} className="text-carvao-500 hover:underline">Sair</button></div>
       </form>
     </main>
   );

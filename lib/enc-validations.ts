@@ -26,7 +26,7 @@ export const telefoneSchema = z.string().nullish().transform((v, ctx) => {
 export const dataIsoSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.").nullish();
 
 export const novaEncomendaSchema = z.object({
-  attendantId: z.string().min(1, "Selecione o funcionário responsável pelo atendimento."),
+  attendantName: z.string().trim().min(2, "Escreva o nome do atendente que pegou a encomenda.").max(80),
   itens: z.array(itemSchema).max(20),
   customerName: z.string().trim().max(120).nullish(),
   phone: telefoneSchema,
@@ -51,7 +51,7 @@ export const editarEncomendaSchema = z.object({
   horario: horarioSchema.optional(),
   notes: z.string().max(2000).nullish(),
   modality: z.enum(["RETIRADA", "ENTREGA"]).optional(),
-  attendantId: z.string().optional(),
+  attendantName: z.string().trim().min(2, "Escreva o nome do atendente que pegou a encomenda.").max(80).optional(),
   itens: z.array(itemSchema).max(20).optional(),
   informedTotalCents: inteiro.min(0).nullish(),
   deliveryInfo: z.unknown().optional(),

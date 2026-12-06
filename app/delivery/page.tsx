@@ -14,6 +14,7 @@ type Shift = {
   closedAt: string | null;
   closingPendencies: string[];
   openedAt: string;
+  openedByName: string | null;
   openingCashCents: number;
   openingEvidenceId: string;
   openingNotes: string | null;
@@ -90,7 +91,7 @@ export default function DeliveryPainel() {
                 <p className="font-display text-lg font-semibold text-vinho-500">
                   {new Date(shift.openedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}
                 </p>
-                <p className="text-xs text-carvao-500">Abertura</p>
+                <p className="text-xs text-carvao-500">Abertura{shift.openedByName ? ` por ${shift.openedByName}` : ""}</p>
               </div>
               <div>
                 <p className="font-display text-lg font-semibold text-vinho-500">{formatBRL(shift.openingCashCents)}</p>

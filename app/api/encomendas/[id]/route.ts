@@ -50,7 +50,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   try {
     await prisma.$transaction((tx) => editarEncomenda(tx, {
       id: params.id, userId: g.userId, versaoEsperada: d.versaoEsperada, justificativa: d.justificativa, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario,
-      ehAdmin: g.level === "ADMIN", notes: d.notes, modality: d.modality, attendantId: d.attendantId, itens: d.itens, informedTotalCents: d.informedTotalCents, deliveryInfo: d.deliveryInfo,
+      ehAdmin: g.level === "ADMIN", notes: d.notes, modality: d.modality, attendantName: d.attendantName, itens: d.itens, informedTotalCents: d.informedTotalCents, deliveryInfo: d.deliveryInfo,
     }));
     return NextResponse.json({ ok: true });
   } catch (e) { return tratarErroEnc(e); }

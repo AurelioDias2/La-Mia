@@ -5,6 +5,7 @@ import { naoAutorizado } from "@/lib/delivery-http";
 import { listarEncomendas, pendenciasEncomendas } from "@/lib/enc-agenda";
 import { dataDoExpediente } from "@/lib/delivery-date";
 import { isoDe, somarDias } from "@/lib/enc-tempo";
+import { envioPendente } from "@/lib/enc-dia";
 
 // Aviso para o Delivery (abertura do caixa): o que está marcado para hoje e amanhã e o que está pendente nas Encomendas.
 // Só leitura e dados mínimos; quem tem acesso às Encomendas recebe também os links.
@@ -14,7 +15,7 @@ export async function GET() {
   const enc = await requireEncomendas();
   const hoje = dataDoExpediente();
   const h = isoDe(hoje), a = isoDe(somarDias(hoje, 1));
-  const [dia, pend] = await Promise.all([listarEncomendas(prisma, { de: h, ate: a }), pendenciasEncomendas(prisma, hoje)]);
+  const [dia, pend, listaPendente] = await Promise.all([listarEncomendas(prisma, { de: h, ate: a }), pendenciasEncomendas(prisma, hoje), envioPendente(prisma, hoje)]);
   const linha = (v: (typeof dia)[number]) => ({
     id: v.id, numero: v.number, cliente: v.customerName ?? "Cliente sem nome", hora: v.pickupMin, data: v.pickupDate,
     resumo: v.items.map((i) => `${i.quantity > 1 ? `${i.quantity}× ` : ""}${i.label}`).join(" + ") || "Sem produtos",
@@ -24,6 +25,7 @@ export async function GET() {
   const ordenar = (x: ReturnType<typeof linha>[]) => x.sort((p, q) => (p.hora ?? 0) - (q.hora ?? 0));
   return NextResponse.json({
     podeAcessar: !enc.error,
+    listaPendente, // dia (YYYY-MM-DD) cuja lista ainda não foi enviada à Amanda e ao Aurelio
     hoje: ordenar(dia.filter((v) => v.pickupDate === h && v.serviceStatus !== "RASCUNHO").map(linha)),
     amanha: ordenar(dia.filter((v) => v.pickupDate === a && v.serviceStatus !== "RASCUNHO").map(linha)),
     pendencias: { total: pend.length, urgentes: pend.filter((p) => p.prioridade === "ALTA").length, itens: pend.slice(0, 6).map((p) => ({ chave: p.chave, prioridade: p.prioridade, titulo: p.titulo })) },

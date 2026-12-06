@@ -15,6 +15,7 @@ export default function AbrirExpediente() {
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set());
   const [valor, setValor] = useState("");
   const [fotoId, setFotoId] = useState<string | null>(null);
+  const [atendente, setAtendente] = useState("");
   const [obs, setObs] = useState("");
   const [anterior, setAnterior] = useState<{ countedCents: number } | null>(null);
   const [justificativa, setJustificativa] = useState("");
@@ -43,10 +44,11 @@ export default function AbrirExpediente() {
     const res = await fetch("/api/delivery/expediente", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ openingCash: valor, evidenceId: fotoId, motoboyIds: Array.from(escolhidos), notes: obs, divergenceNote: justificativa }),
+      body: JSON.stringify({ openedByName: atendente.trim(), openingCash: valor, evidenceId: fotoId, motoboyIds: Array.from(escolhidos), notes: obs, divergenceNote: justificativa }),
     });
     if (res.ok) {
-      router.push("/delivery");
+      // Abrir o caixa fecha a agenda do dia seguinte: o atendente já segue para enviar a lista à Amanda e ao Aurelio.
+      router.push("/delivery/encomendas-amanha");
       router.refresh();
       return;
     }
@@ -63,6 +65,12 @@ export default function AbrirExpediente() {
     <EncomendasAviso destaque />
     <form onSubmit={abrir} className="card space-y-4">
       <h1 className="font-display text-xl font-semibold text-vinho-500">Abrir expediente</h1>
+
+      <div>
+        <label className="field-label" htmlFor="atendente">Nome do atendente que está abrindo o caixa (obrigatório)</label>
+        <input id="atendente" className="field-input" value={atendente} onChange={(e) => setAtendente(e.target.value)} maxLength={80} autoComplete="off" placeholder="Escreva o seu nome" required />
+        <p className="mt-1 text-xs text-carvao-500">Fica registrado no expediente. Depois de abrir, você envia a lista das encomendas de amanhã para a Amanda e o Aurelio.</p>
+      </div>
 
       <div>
         <label className="field-label" htmlFor="valor">Dinheiro no caixa agora (R$)</label>
@@ -113,7 +121,7 @@ export default function AbrirExpediente() {
         </div>
       )}
 
-      <button type="submit" disabled={enviando || !fotoId || !valor.trim() || (diverge && justificativa.trim().length < 5)} className="btn-primary w-full">
+      <button type="submit" disabled={enviando || !fotoId || !valor.trim() || atendente.trim().length < 2 || (diverge && justificativa.trim().length < 5)} className="btn-primary w-full">
         {enviando ? "Abrindo…" : "Abrir expediente"}
       </button>
       {!fotoId && <p className="text-center text-xs text-carvao-500">Envie a foto do caixa pra liberar o botão.</p>}

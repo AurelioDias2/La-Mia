@@ -22,7 +22,6 @@ const paraCents = (v: string) => { const t = v.replace(/[^\d,.-]/g, "").replace(
 export function NovaEncomenda() {
   const router = useRouter();
   const [cat, setCat] = useState<{ catalogo: Catalogo; regras: ConfigRegras; janela: string; nivel: string } | null>(null);
-  const [equipe, setEquipe] = useState<{ id: string; nome: string }[]>([]);
   const [atendente, setAtendente] = useState("");
   const [texto, setTexto] = useState("");
   const [obs, setObs] = useState("");
@@ -51,7 +50,6 @@ export function NovaEncomenda() {
 
   useEffect(() => {
     chamar("/api/encomendas/catalogo").then((r) => (r.ok ? setCat(r.dados) : setErro(r.erro)));
-    chamar("/api/encomendas/funcionarios").then((r) => r.ok && setEquipe(r.dados.itens));
     try { const guardado = sessionStorage.getItem("enc:itens-rascunho"); if (guardado) { setItens(JSON.parse(guardado)); sessionStorage.removeItem("enc:itens-rascunho"); } } catch { /* ignora */ }
   }, []);
 
@@ -78,7 +76,7 @@ export function NovaEncomenda() {
 
   const faltando = useMemo(() => {
     const f: string[] = [];
-    if (!atendente) f.push("Funcionário responsável");
+    if (atendente.trim().length < 2) f.push("Nome do atendente");
     if (!nome.trim()) f.push("Nome completo");
     if (tel(fone).length < 10) f.push("Telefone/WhatsApp com DDD");
     if (!dataIso) f.push("Data da retirada");
@@ -91,7 +89,7 @@ export function NovaEncomenda() {
 
   async function analisar() {
     setErro(null);
-    if (!atendente) { setTentou(true); return setErro("Selecione o funcionário responsável pelo atendimento antes de continuar."); }
+    if (atendente.trim().length < 2) { setTentou(true); return setErro("Escreva o nome do atendente que pegou a encomenda antes de continuar."); }
     setAnalisando(true);
     const r = await postar("/api/encomendas/analisar", { texto });
     setAnalisando(false);
@@ -108,7 +106,7 @@ export function NovaEncomenda() {
 
   function manual() {
     setErro(null);
-    if (!atendente) { setTentou(true); return setErro("Selecione o funcionário responsável pelo atendimento antes de continuar."); }
+    if (atendente.trim().length < 2) { setTentou(true); return setErro("Escreva o nome do atendente que pegou a encomenda antes de continuar."); }
     setAnalise(null); setModo("editar");
   }
 
@@ -119,14 +117,14 @@ export function NovaEncomenda() {
 
   async function salvar(opcoes: { rascunho: boolean; ignorarDuplicidade?: boolean }) {
     setErro(null); setTentou(true);
-    if (!atendente) return setErro("Selecione o funcionário responsável pelo atendimento.");
+    if (atendente.trim().length < 2) return setErro("Escreva o nome do atendente que pegou a encomenda.");
     if (travaData) return setErro(`${bloqueada!.mensagem} Use “Alterar data”.`);
     if (!opcoes.rascunho && faltando.length) return setErro(`Faltam dados para cadastrar: ${faltando.join(", ")}. Se quiser guardar assim mesmo, use “Salvar pré-encomenda”.`);
     if (pagou && !(pagoCents && pagoCents > 0)) return setErro("Informe o valor que o cliente pagou (ou marque que ele ainda não pagou).");
     if (pedirAut && !justAut.trim()) return setErro("Explique o motivo do pedido de autorização.");
     setSalvando(true);
     const r = await postar("/api/encomendas", {
-      attendantId: atendente, itens, customerName: nome || null, phone: fone || null, dataIso, horario: minutosPedido, modality: modalidade, notes: obs || null,
+      attendantName: atendente.trim(), itens, customerName: nome || null, phone: fone || null, dataIso, horario: minutosPedido, modality: modalidade, notes: obs || null,
       originalForm: texto || null, aiExtraction: analise?.ia?.bruto ?? undefined, aiStatus: analise?.ia?.status ?? null, informedTotalCents: valorCents !== null && Number.isFinite(valorCents) ? valorCents : null,
       ignorarDuplicidade: opcoes.ignorarDuplicidade, forcarRascunho: opcoes.rascunho,
     });
@@ -151,7 +149,7 @@ export function NovaEncomenda() {
   }
 
   if (!cat) return erro ? <Alerta tipo="erro">{erro}</Alerta> : <Carregando />;
-  const nomeAt = equipe.find((e) => e.id === atendente)?.nome;
+  const nomeAt = atendente.trim();
   const msgHorario = ajuste.ajustado ? `Olá! As retiradas de encomendas são realizadas ${cat.janela}. Ajustamos o horário da sua encomenda para ${hora(ajuste.minutos)}. Tudo bem para você? 🍪` : "";
 
   return (
@@ -163,11 +161,8 @@ export function NovaEncomenda() {
       <Alerta tipo="info" titulo="Registre assim que o cliente pedir — mesmo sem pagamento">A encomenda entra no calendário na hora. Se ainda não foi paga, ela fica “aguardando pagamento” e o sistema lembra de cobrar. Depois de salvar você avisa o cliente e a produção.</Alerta>
 
       <Card className="space-y-3">
-        <Campo rotulo="Funcionário responsável pelo atendimento (obrigatório)" erro={tentou && !atendente}>
-          <select className={cx(inputCls, tentou && !atendente && "border-red-400")} value={atendente} onChange={(e) => setAtendente(e.target.value)} aria-required>
-            <option value="">Selecione…</option>
-            {equipe.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
-          </select>
+        <Campo rotulo="Nome do atendente que pegou a encomenda (obrigatório)" erro={tentou && atendente.trim().length < 2} dica="Escreva o seu nome. Ele fica registrado na encomenda e vai nas mensagens.">
+          <input className={cx(inputCls, tentou && atendente.trim().length < 2 && "border-red-400")} value={atendente} onChange={(e) => setAtendente(e.target.value)} maxLength={80} autoComplete="off" placeholder="Ex.: Leandra" aria-required />
         </Campo>
         {modo === "inicio" && (
           <>

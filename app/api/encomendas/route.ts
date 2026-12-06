@@ -36,7 +36,7 @@ export async function POST(req: Request) {
       if (dups.length) return NextResponse.json({ error: "DUPLICIDADE", message: "Já existe uma encomenda parecida. Escolha o que fazer antes de cadastrar outra.", candidatas: dups }, { status: 409 });
     }
     const r = await prisma.$transaction((tx) => criarEncomenda(tx, {
-      userId: g.userId, attendantId: d.attendantId, itens: d.itens, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario, modality: d.modality, notes: d.notes,
+      userId: g.userId, attendantId: g.userId, attendantName: d.attendantName, itens: d.itens, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario, modality: d.modality, notes: d.notes,
       ehAdmin: g.level === "ADMIN", originalForm: d.originalForm, aiExtraction: d.aiExtraction, aiStatus: d.aiStatus, informedTotalCents: d.informedTotalCents, forcarRascunho: d.forcarRascunho,
     }));
     return NextResponse.json(r, { status: 201 });
