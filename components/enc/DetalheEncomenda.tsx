@@ -6,6 +6,7 @@ import type { ConfigRegras } from "@/lib/enc-regras";
 import { Alerta, BotaoCopiar, Btn, Campo, Card, Carregando, R$, ROTULO_ATENDIMENTO, ROTULO_FINAL, ROTULO_PAGAMENTO, ROTULO_PRODUCAO, ROTULO_REGRA, Selo, brData, chamar, cx, editar, hora, inputCls, postar, telBonito } from "@/components/enc/ui";
 import { ConferirPagamento, ROTULO_ESTADO } from "@/components/enc/ConferirPagamento";
 import { HorarioSelect } from "@/components/enc/HorarioSelect";
+import { BlocoImpressao } from "@/components/enc/Impressao";
 import { ItensEditor, ResumoOrcamento, useOrcamento } from "@/components/enc/ItensEditor";
 
 type Detalhe = any;
@@ -15,6 +16,7 @@ const ROTULO_EVENTO: Record<string, string> = {
   AUTORIZACAO_PEDIDA: "Autorização solicitada", AUTORIZACAO_APROVADA: "Autorização aprovada", AUTORIZACAO_REJEITADA: "Autorização rejeitada", CONTATO: "Contato com o cliente",
   COMPROVANTE_RECEBIDO: "Comprovante recebido", COMPROVANTE_VINCULADO: "Comprovante vinculado", COMPROVANTE_EDITADO: "Comprovante corrigido", PAGAMENTO_REGISTRADO: "Pagamento registrado", PAGAMENTO_DINHEIRO: "Pagamento em dinheiro",
   PAGAMENTO_CONFIRMADO: "Pagamento confirmado no banco", PAGAMENTO_DIVERGENTE: "Pagamento marcado como divergente", PAGAMENTO_AGUARDANDO_BANCO: "Aguardando conferência do banco", PAGAMENTO_ANALISADO: "Comprovante analisado",
+  COMANDA_IMPRESSA: "Comanda enviada para a impressora", COMANDA_FALHA_IMPRESSAO: "Falha ao imprimir a comanda", IMPORTACAO_NOTA: "Observação da importação", VALOR_MANTIDO: "Valor combinado mantido", PAGAMENTO_IMPORTADO: "Pagamento informado na importação", PAGAMENTO_ESPECIAL: "Pagamento especial (patrocínio/parceria/direto à dona)", AUTORIZACAO_AUTOMATICA: "Exceções autorizadas automaticamente (dona/Administração)",
   HORARIO_AJUSTADO: "Horário ajustado automaticamente", PAGAMENTO_REJEITADO: "Pagamento rejeitado", PAGAMENTO_EXCESSO: "Pagou a mais (revisar)", PAGAMENTO_VALOR_DIFERENTE: "Valor creditado diferente do informado", ESTORNO: "Estorno",
 };
 
@@ -100,6 +102,8 @@ export function DetalheEncomenda({ id, onMudou, onFechar, novo }: { id: string; 
         <Linha r="Atendente que pegou" v={v.attendantName ?? v.attendant?.nome ?? v.attendantNote ?? "—"} />
         <Linha r="Cadastrada por" v={`${v.createdBy} em ${new Date(v.createdAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`} />
         {v.confirmedBy && <Linha r="Confirmada por" v={`${v.confirmedBy} em ${new Date(v.confirmedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`} />}
+        {v.specialType && <Linha r="Tipo" v={<b>{({ PATROCINIO: "Patrocínio da dona", PARCERIA: "Parceria da loja", PAGO_DIRETO_DONA: "Pago direto à dona" } as Record<string, string>)[v.specialType] ?? v.specialType}</b>} />}
+        {v.packaging && <Linha r="Embalagem" v={v.packaging} />}
         {v.keyword && <Linha r="Palavra-chave" v={<b className="tracking-wide">{v.keyword}</b>} />}
         {v.notes && <Linha r="Observações" v={v.notes} />}
         {d.pickedUpBy && <Linha r="Retirada por" v={`${d.pickedUpBy} em ${new Date(d.pickedUpAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`} />}
@@ -157,6 +161,7 @@ export function DetalheEncomenda({ id, onMudou, onFechar, novo }: { id: string; 
             {v.serviceStatus === "CONFIRMADA" && !finalizada && v.productionStatus === "AGUARDANDO" && <Btn onClick={() => acao({ acao: "producao", status: "EM_PRODUCAO" })}>Iniciar produção</Btn>}
             {v.serviceStatus === "CONFIRMADA" && !finalizada && v.productionStatus !== "PRONTA" && <Btn onClick={() => acao({ acao: "producao", status: "PRONTA" }, "Marcada como pronta.")}>Marcar como pronta</Btn>}
             {v.serviceStatus === "CONFIRMADA" && !finalizada && v.productionStatus === "PRONTA" && <Btn variante="primario" onClick={() => setAba("retirada")}>Registrar retirada</Btn>}
+            {d.especial && v.serviceStatus !== "RASCUNHO" && !finalizada && !(v.serviceStatus === "CONFIRMADA" && v.productionStatus === "PRONTA") && <Btn variante="primario" onClick={() => setAba("retirada")}>Dar baixa (entregue)</Btn>}
             {!finalizada && <Btn onClick={() => setAba(aba === "editar" ? "" : "editar")}>Editar / remarcar</Btn>}
             <Btn onClick={() => setAba("autorizar")}>Pedir autorização</Btn>
             {!finalizada && <Btn variante="perigo" onClick={() => setAba("cancelar")}>Cancelar encomenda</Btn>}
@@ -165,10 +170,12 @@ export function DetalheEncomenda({ id, onMudou, onFechar, novo }: { id: string; 
         </Card>
       )}
 
+      {v.serviceStatus !== "CANCELADA" && <BlocoImpressao id={v.id} impressao={d.impressao} onFeito={aposAcao} />}
+
       {aba === "editar" && <EditarForm d={d} onFeito={async () => { setAba(""); await aposAcao(); }} onCancelar={() => setAba("")} />}
       {aba === "autorizar" && <AutorizarForm violacoes={v.violacoes} total={v.totalCents} onEnviar={(rule, just, valor) => acao({ acao: "autorizacao", rule, justification: just, valueCents: valor }, "Pedido de autorização enviado à Administração.")} onCancelar={() => setAba("")} />}
       {aba === "cancelar" && <MotivoForm inicial={motivoInicial} titulo="Cancelar encomenda" rotulo="Motivo do cancelamento" botao="Confirmar cancelamento" onEnviar={(m) => acao({ acao: "cancelar", motivo: m }, "Encomenda cancelada. O histórico foi mantido.")} onCancelar={() => setAba("")} />}
-      {aba === "retirada" && <RetiradaForm saldo={v.fin.saldoCents} onEnviar={(q, k) => acao({ acao: "retirada", quemRetirou: q, palavraChave: k }, "Retirada registrada.")} onCancelar={() => setAba("")} />}
+      {aba === "retirada" && <RetiradaForm saldo={d.especial ? 0 : v.fin.saldoCents} onEnviar={(q, k) => acao({ acao: "retirada", quemRetirou: q, palavraChave: k }, "Retirada registrada.")} onCancelar={() => setAba("")} />}
 
       {/* autorizações */}
       {d.autorizacoes.length > 0 && (

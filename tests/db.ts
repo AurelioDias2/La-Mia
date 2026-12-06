@@ -8,6 +8,8 @@ export async function resetDb() {
   await prisma.orderAgendaSend.deleteMany();
   await prisma.orderAgendaClosure.deleteMany();
   await prisma.orderDayRecipient.deleteMany();
+  await prisma.orderPrint.deleteMany();
+  await prisma.orderPrinterConfig.deleteMany();
   await prisma.orderEvent.deleteMany();
   await prisma.orderAuthorization.deleteMany();
   await prisma.orderContact.deleteMany();

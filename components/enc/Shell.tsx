@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { signOut } from "next-auth/react";
-import { Bell, Bike, CakeSlice, ClipboardList, House, LogOut, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck } from "lucide-react";
+import { Bell, Bike, CakeSlice, ClipboardList, House, LogOut, PanelLeftClose, PanelLeftOpen, Printer, Settings, ShieldCheck } from "lucide-react";
 import { cx } from "@/components/enc/ui";
 
 type Item = { href: string; rotulo: string; icone: ReactNode; ativo: (p: string) => boolean };
@@ -26,8 +26,9 @@ export function Shell({ nome, nivel, temDelivery, children }: { nome: string; ni
   const itens: Item[] = [
     { href: "/encomendas/inicio", rotulo: "Início", icone: <House size={20} />, ativo: (p) => p === "/encomendas/inicio" },
     ...(temDelivery ? [{ href: nivel === "ADMIN" ? "/delivery/operacao" : "/delivery", rotulo: "Delivery", icone: <Bike size={20} />, ativo: () => false }] : []),
-    { href: "/encomendas", rotulo: "Encomendas", icone: <CakeSlice size={20} />, ativo: (p) => p === "/encomendas" || (p.startsWith("/encomendas/") && !["/encomendas/inicio", "/encomendas/pendencias", "/encomendas/admin"].some((x) => p.startsWith(x))) },
+    { href: "/encomendas", rotulo: "Encomendas", icone: <CakeSlice size={20} />, ativo: (p) => p === "/encomendas" || (p.startsWith("/encomendas/") && !["/encomendas/inicio", "/encomendas/pendencias", "/encomendas/admin", "/encomendas/impressao"].some((x) => p.startsWith(x))) },
     { href: "/encomendas/pendencias", rotulo: "Pendências", icone: <ClipboardList size={20} />, ativo: (p) => p.startsWith("/encomendas/pendencias") },
+    { href: "/encomendas/impressao", rotulo: "Imprimir comandas", icone: <Printer size={20} />, ativo: (p) => p.startsWith("/encomendas/impressao") },
   ];
   const adm: Item[] = nivel === "ADMIN" ? [
     { href: "/encomendas/admin?aba=autorizacoes", rotulo: "Aprovações", icone: <ShieldCheck size={20} />, ativo: () => false },

@@ -109,6 +109,8 @@ model User {
 
   // Acesso ao módulo Encomendas (nulo = sem acesso). Mesma sessão do Delivery; o Diretor/Admin sempre tem tudo.
   ordersAccess ModuleAccessLevel?
+  // Dona: além do acesso às Encomendas, registra patrocínio/parceria/pago direto e itens personalizados, em qualquer data.
+  ordersSpecial Boolean @default(false)
 
   // Senha temporária (criada pela Administração): enquanto for true, o Estoque só deixa trocar a senha.
   mustChangePassword Boolean @default(false)
@@ -2025,6 +2027,14 @@ enum OrderProductKind {
   COOKAO
   MINI
   COOKIE65
+  PERSONALIZADO // item livre (só a dona registra): descrição, quantidade e valor digitados
+}
+
+// Encomenda fora do fluxo normal de venda (só a dona/Administração registra).
+enum OrderSpecialType {
+  PATROCINIO // a dona patrocina (sem cobrança do cliente)
+  PARCERIA // parceria da loja (liga de faculdade, lojas parceiras…)
+  PAGO_DIRETO_DONA // o cliente pagou direto para a dona
 }
 
 enum OrderComponentRole {
@@ -2068,6 +2078,10 @@ enum OrderPaymentMethod {
   PIX
   CARTAO
   DINHEIRO
+  PATROCINIO
+  PARCERIA
+  DIRETO_DONA
+  NAO_INFORMADO // importação: o valor foi recebido, mas a forma não foi informada
 }
 
 enum OrderPaymentState {
@@ -2175,6 +2189,37 @@ model OrderAgendaSend {
   @@map("order_agenda_sends")
 }
 
+// Cada envio da comanda à impressora (nunca apagado). O estado "impressa/alterada" vem do último envio bem-sucedido comparado com o conteúdo atual.
+model OrderPrint {
+  id          String      @id @default(cuid())
+  orderId     String
+  order       CustomOrder @relation(fields: [orderId], references: [id])
+  contentHash String // fingerprint do que foi impresso (muda se a encomenda mudar depois)
+  status      String // ENVIADA | FALHA
+  error       String?
+  mode        String // QZ | NAVEGADOR
+  userId      String
+  userName    String
+  batchId     String? // impressão em lote
+  createdAt   DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+  @@map("order_prints")
+}
+
+// Impressora térmica da loja (uma configuração para o sistema todo; só a Administração muda).
+model OrderPrinterConfig {
+  id                Int      @id @default(1)
+  printerName       String?
+  connection        String   @default("USB") // USB | ETHERNET
+  paperWidthMm      Int      @default(80)
+  autoCut           Boolean  @default(true)
+  autoPrintOnCreate Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  @@map("order_printer_config")
+}
+
 model OrderProduct {
   id            String           @id @default(cuid())
   slug          String           @unique
@@ -2279,6 +2324,8 @@ model CustomOrder {
   // Quem fez cada coisa (identidade autenticada) e o funcionário responsável pelo atendimento (escolhido na tela).
   attendantId  String? // funcionário responsável pelo atendimento
   attendantNote String? // ex.: "Funcionário não identificado — pendente de conferência" (importação)
+  specialType   OrderSpecialType? // patrocínio / parceria / pago direto à dona
+  packaging     String? // embalagem (ex.: caixa da loja, saquinhos transparentes)
   attendantName String? // nome de quem pegou a encomenda, digitado por quem registra (obrigatório ao registrar)
   createdById  String
   confirmedById String?
@@ -2303,6 +2350,7 @@ model CustomOrder {
   payments       OrderPayment[]
   events         OrderEvent[]
   authorizations OrderAuthorization[]
+  prints         OrderPrint[]
   contacts       OrderContact[]
   attachments    OrderAttachment[]
 

@@ -3,6 +3,7 @@ import { lerHorario, normalizarTelefone } from "@/lib/enc-tempo";
 
 const inteiro = z.number().int();
 export const itemSchema = z.union([
+  z.object({ kind: z.literal("PERSONALIZADO"), descricao: z.string().trim().min(2, "Descreva o item personalizado.").max(160), quantity: inteiro.min(1).max(5000), unitPriceCents: inteiro.min(0).max(10_000_000) }),
   z.object({ kind: z.literal("COOKAO"), sizeCm: inteiro, comboId: z.string().nullish(), massaId: z.string().nullish(), recheioId: z.string().nullish(), fruits: z.boolean().optional(), quantity: inteiro.min(1).max(50).optional() }),
   z.object({ kind: z.enum(["MINI", "COOKIE65"]), sabores: z.array(z.object({ saborId: z.string(), quantity: inteiro.min(0).max(5000) })).max(40), quantidadeTotalInformada: inteiro.nullish() }),
 ]);
@@ -40,6 +41,13 @@ export const novaEncomendaSchema = z.object({
   informedTotalCents: inteiro.min(0).nullish(),
   ignorarDuplicidade: z.boolean().optional(),
   forcarRascunho: z.boolean().optional(),
+  embalagem: z.string().trim().max(120).nullish(),
+  /** só a dona/Administração: patrocínio, parceria ou pago direto à dona */
+  especial: z.enum(["PATROCINIO", "PARCERIA", "PAGO_DIRETO_DONA"]).nullish(),
+  /** no pago direto: quanto a dona recebeu (vazio = tudo) */
+  especialPagoCents: inteiro.min(0).nullish(),
+  /** a dona já entregou: dar baixa na hora (quem retirou) */
+  darBaixa: z.string().trim().max(80).nullish(),
 });
 
 export const editarEncomendaSchema = z.object({
@@ -52,6 +60,7 @@ export const editarEncomendaSchema = z.object({
   notes: z.string().max(2000).nullish(),
   modality: z.enum(["RETIRADA", "ENTREGA"]).optional(),
   attendantName: z.string().trim().min(2, "Escreva o nome do atendente que pegou a encomenda.").max(80).optional(),
+  embalagem: z.string().trim().max(120).nullish(),
   itens: z.array(itemSchema).max(20).optional(),
   informedTotalCents: inteiro.min(0).nullish(),
   deliveryInfo: z.unknown().optional(),

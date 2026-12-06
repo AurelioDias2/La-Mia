@@ -21,6 +21,8 @@ export type PedidoMsg = {
   number: number;
   /** atendente que pegou a encomenda (nome digitado) */
   atendente?: string | null;
+  embalagem?: string | null;
+  especial?: "PATROCINIO" | "PARCERIA" | "PAGO_DIRETO_DONA" | null;
   customerName: string;
   phone: string;
   pickupDate: Date;
@@ -82,6 +84,7 @@ export function linhasDeProduto(items: ItemMsg[]): string[] {
     out.push(`Produto: ${total} ${k === "MINI" ? "mini cookies de 10 g" : "cookies de 65 g"}`);
     for (const g of grupo) out.push(`${g.quantity} ${g.flavor}`);
   }
+  for (const i of items.filter((x) => x.kind === "PERSONALIZADO")) out.push(`Produto: ${i.quantity} × ${i.label}`);
   return out;
 }
 
@@ -113,6 +116,7 @@ export type ResumoProducao = {
   cookies65: { sabor: string; quantidade: number }[];
   cookoes: { descricao: string; quantidade: number }[];
   comFrutas: { numero: number; cliente: string; hora: string; descricao: string }[];
+  personalizados: { descricao: string; quantidade: number }[];
 };
 
 export function resumoDeProducao(pedidos: PedidoMsg[]): ResumoProducao {
@@ -120,10 +124,12 @@ export function resumoDeProducao(pedidos: PedidoMsg[]): ResumoProducao {
   const c65 = new Map<string, number>();
   const cook = new Map<string, number>();
   const frutas: ResumoProducao["comFrutas"] = [];
+  const pers = new Map<string, number>();
   for (const p of pedidos) {
     for (const i of p.items) {
       if (i.kind === "MINI") mini.set(i.flavor!, (mini.get(i.flavor!) ?? 0) + i.quantity);
       else if (i.kind === "COOKIE65") c65.set(i.flavor!, (c65.get(i.flavor!) ?? 0) + i.quantity);
+      else if (i.kind === "PERSONALIZADO") pers.set(i.label, (pers.get(i.label) ?? 0) + i.quantity);
       else {
         const k = `${i.category === "ESPECIAL" ? "Especiais" : "Tradicionais"} de ${i.sizeCm} cm`;
         cook.set(k, (cook.get(k) ?? 0) + i.quantity);
@@ -132,7 +138,7 @@ export function resumoDeProducao(pedidos: PedidoMsg[]): ResumoProducao {
     }
   }
   const lista = (m: Map<string, number>) => [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], "pt-BR")).map(([sabor, quantidade]) => ({ sabor, quantidade }));
-  return { mini: lista(mini), cookies65: lista(c65), cookoes: [...cook.entries()].sort().map(([descricao, quantidade]) => ({ descricao, quantidade })), comFrutas: frutas };
+  return { mini: lista(mini), cookies65: lista(c65), cookoes: [...cook.entries()].sort().map(([descricao, quantidade]) => ({ descricao, quantidade })), comFrutas: frutas, personalizados: [...pers.entries()].sort().map(([descricao, quantidade]) => ({ descricao, quantidade })) };
 }
 
 export function textoResumoProducao(data: Date, r: ResumoProducao): string {
@@ -140,6 +146,7 @@ export function textoResumoProducao(data: Date, r: ResumoProducao): string {
   if (r.mini.length) { l.push("", "Mini Cookies de 10 g:", ...r.mini.map((x) => `- ${x.sabor}: ${x.quantidade} unidades`)); }
   if (r.cookies65.length) { l.push("", "Cookies de 65 g:", ...r.cookies65.map((x) => `- ${x.sabor}: ${x.quantidade} unidades`)); }
   if (r.cookoes.length) { l.push("", "Cookões:", ...r.cookoes.map((x) => `- ${x.descricao}: ${x.quantidade}`)); }
+  if (r.personalizados.length) { l.push("", "Itens personalizados:", ...r.personalizados.map((x) => `- ${x.descricao}: ${x.quantidade}`)); }
   if (r.comFrutas.length) { l.push("", "Precisam de decoração com frutas:", ...r.comFrutas.map((x) => `- ${x.hora} — ${x.cliente}: ${x.descricao}`)); }
   if (l.length === 1) l.push("", "Nada para produzir neste dia.");
   return l.join("\n");
@@ -160,6 +167,7 @@ function itensTecnicos(items: ItemMsg[]): string[] {
     const total = grupo.reduce((a, x) => a + x.quantity, 0);
     out.push(`${total} ${k === "MINI" ? "mini cookies de 10 g" : "cookies de 65 g"}: ${grupo.map((g) => `${g.quantity} ${g.flavor}`).join(", ")}`);
   }
+  for (const i of items.filter((x) => x.kind === "PERSONALIZADO")) out.push(`${i.quantity} × ${i.label}`);
   return out;
 }
 
@@ -212,7 +220,8 @@ export function descricaoParaCliente(items: ItemMsg[]): { produto: string; taman
     tam.push(`${g.reduce((a, x) => a + x.quantity, 0)} unidades`);
     sab.push(g.map((x) => `${x.quantity} ${x.flavor}`).join(", "));
   }
-  return { produto: partes.join(" + "), tamanho: tam.join(" + "), sabores: sab.join("; "), frutas };
+  for (const i of items.filter((x) => x.kind === "PERSONALIZADO")) { partes.push(i.label); tam.push(`${i.quantity} unidade${i.quantity > 1 ? "s" : ""}`); }
+  return { produto: partes.join(" + "), tamanho: tam.join(" + "), sabores: sab.join("; ") || "—", frutas };
 }
 
 export function mensagemConfirmacao(p: PedidoMsg): string {

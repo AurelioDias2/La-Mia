@@ -4,6 +4,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Alerta, Btn, Campo, Card, Carregando, R$, ROTULO_REGRA, Vazio, brData, chamar, cx, inputCls, postar, editar, relogio } from "@/components/enc/ui";
 import Link from "next/link";
+import { ConfigImpressoraAdmin } from "@/components/enc/Impressao";
+import { Importar } from "@/components/enc/Importar";
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const paraCents = (v: string) => Math.round(Number(v.replace(/\./g, "").replace(",", ".")) * 100);
@@ -169,12 +171,13 @@ function NovoLogin({ onCriado }: { onCriado: () => void }) {
   const [usuario, setUsuario] = useState("");
   const [senha, setSenha] = useState("");
   const [nivel, setNivel] = useState("RESPONSAVEL");
+  const [dona, setDona] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   async function criar() {
     setOcupado(true); setErro(null); setOk(null);
-    const r = await postar("/api/encomendas/acessos", { usuario, senha, nivel });
+    const r = await postar("/api/encomendas/acessos", { usuario, senha, nivel, especial: dona });
     setOcupado(false);
     if (!r.ok) return setErro(r.erro);
     setOk(`Login “${usuario.trim()}” criado. No primeiro acesso a pessoa é obrigada a trocar a senha.`);
@@ -190,6 +193,7 @@ function NovoLogin({ onCriado }: { onCriado: () => void }) {
         <Campo rotulo="Senha temporária"><input className={inputCls} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="off" /></Campo>
         <Campo rotulo="Acesso"><select className={inputCls} value={nivel} onChange={(e) => setNivel(e.target.value)}><option value="OPERACIONAL">Operacional</option><option value="RESPONSAVEL">Responsável</option></select></Campo>
       </div>
+      <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" className="h-5 w-5 accent-[#651D35]" checked={dona} onChange={(e) => setDona(e.target.checked)} />É a dona: registra patrocínio, parceria e item personalizado, em qualquer data</label>
       <Btn variante="primario" disabled={ocupado || usuario.trim().length < 3 || senha.length < 6} onClick={criar}>{ocupado ? "Criando…" : "Criar login"}</Btn>
     </Card>
   );
@@ -200,8 +204,8 @@ function Acessos() {
   const [erro, setErro] = useState<string | null>(null);
   const carregar = useCallback(async () => { const r = await chamar("/api/encomendas/acessos"); if (!r.ok) setErro(r.erro); else setItens(r.dados.itens); }, []);
   useEffect(() => { carregar(); }, [carregar]);
-  async function mudar(userId: string, nivel: string) {
-    const r = await editar("/api/encomendas/acessos", { userId, nivel: nivel || null });
+  async function mudar(userId: string, nivel: string, especial?: boolean) {
+    const r = await editar("/api/encomendas/acessos", { userId, ...(especial === undefined ? { nivel: nivel || null } : { especial }) });
     if (!r.ok) setErro(r.erro); else { setErro(null); carregar(); }
   }
   if (!itens) return erro ? <Alerta tipo="erro">{erro}</Alerta> : <Carregando />;
@@ -214,6 +218,7 @@ function Acessos() {
         <Card key={u.id} className="flex flex-wrap items-center justify-between gap-2">
           <div><p className="font-semibold">{u.nome}</p><p className="text-xs text-gray-500">usuário {u.usuario}</p></div>
           <select className={cx(inputCls, "max-w-[14rem]")} value={u.ordersAccess ?? ""} onChange={(e) => mudar(u.id, e.target.value)} aria-label={`Acesso de ${u.nome}`}><option value="">Sem acesso</option><option value="OPERACIONAL">Operacional</option><option value="RESPONSAVEL">Responsável</option></select>
+          {u.ordersAccess && <label className="flex w-full items-center gap-2 text-xs text-gray-700"><input type="checkbox" className="h-5 w-5 accent-[#651D35]" checked={!!u.especial} onChange={(e) => mudar(u.id, "", e.target.checked)} />Dona: registra patrocínio, parceria e item personalizado, em qualquer data</label>}
         </Card>
       ))}
     </div>
@@ -261,7 +266,7 @@ export function Admin() {
   const router = useRouter();
   const aba = sp.get("aba") ?? "autorizacoes";
   const a = useAdmin();
-  const ABAS = [["autorizacoes", "Aprovações"], ["cardapio", "Cardápio e preços"], ["regras", "Regras e horários"], ["acessos", "Quem acessa"], ["lista", "Lista do dia"]] as const;
+  const ABAS = [["autorizacoes", "Aprovações"], ["cardapio", "Cardápio e preços"], ["regras", "Regras e horários"], ["acessos", "Quem acessa"], ["lista", "Lista do dia"], ["impressora", "Impressora"], ["importar", "Importar encomendas"]] as const;
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <h1 className="text-2xl font-semibold">Configurações das encomendas</h1>
@@ -273,6 +278,8 @@ export function Admin() {
       {aba === "autorizacoes" && <Autorizacoes />}
       {aba === "acessos" && <Acessos />}
       {aba === "lista" && <Destinatarios />}
+      {aba === "impressora" && <ConfigImpressoraAdmin />}
+      {aba === "importar" && <Importar />}
       {(aba === "cardapio" || aba === "regras") && (!a.d ? <Carregando /> : aba === "cardapio" ? <CardapioAdmin a={a} /> : <Regras a={a} />)}
     </div>
   );

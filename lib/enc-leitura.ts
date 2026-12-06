@@ -13,7 +13,7 @@ export type Leitura = {
   telefone: string | null;
   data: { dia: number; mes: number; ano: number | null } | null;
   minutos: number | null;
-  produto: OrderProductKind | null;
+  produto: Exclude<OrderProductKind, "PERSONALIZADO"> | null;
   tamanhoCm: number | null;
   massa: string | null;
   recheio: string | null;

@@ -54,9 +54,9 @@ export async function requireDelivery() {
 export async function requireEncomendas() {
   const session = await getServerSession(authOptions);
   if (!session) return { session: null, level: null, error: "ACESSO_NAO_AUTORIZADO" as const };
-  if (session.user.role === "DIRETOR_ADMIN") return { session, level: "ADMIN" as const, error: null, trocarSenha: false };
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, ordersAccess: true, mustChangePassword: true } });
+  if (session.user.role === "DIRETOR_ADMIN") return { session, level: "ADMIN" as const, error: null, trocarSenha: false, especial: true };
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { status: true, ordersAccess: true, mustChangePassword: true, ordersSpecial: true } });
   if (!user || user.status !== "ATIVO" || !user.ordersAccess) return { session: null, level: null, error: "ACESSO_NAO_AUTORIZADO" as const };
   // Senha temporária: só deixa trocar a senha até ela ser trocada (as telas levam a pessoa pra lá).
-  return { session, level: user.ordersAccess, error: null, trocarSenha: user.mustChangePassword };
+  return { session, level: user.ordersAccess, error: null, trocarSenha: user.mustChangePassword, especial: user.ordersSpecial };
 }

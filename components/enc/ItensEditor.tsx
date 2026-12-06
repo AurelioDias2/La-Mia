@@ -27,7 +27,7 @@ export function useOrcamento(itens: EntradaItem[], dataIso?: string | null, hora
   return o;
 }
 
-export function ItensEditor({ catalogo, itens, onChange, erroEm }: { catalogo: Catalogo; itens: EntradaItem[]; onChange: (i: EntradaItem[]) => void; erroEm?: boolean }) {
+export function ItensEditor({ catalogo, itens, onChange, erroEm, podeEspecial = false }: { catalogo: Catalogo; itens: EntradaItem[]; onChange: (i: EntradaItem[]) => void; erroEm?: boolean; podeEspecial?: boolean }) {
   const set = (i: number, novo: EntradaItem) => onChange(itens.map((x, k) => (k === i ? novo : x)));
   const remover = (i: number) => onChange(itens.filter((_, k) => k !== i));
   const tamanhos = [...new Set(catalogo.precosCookao.map((p) => p.sizeCm))].sort();
@@ -42,7 +42,7 @@ export function ItensEditor({ catalogo, itens, onChange, erroEm }: { catalogo: C
       {itens.map((it, i) => (
         <Card key={i} className="space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-semibold">{it.kind === "COOKAO" ? "Cookão" : it.kind === "MINI" ? "Mini cookies de 10 g" : "Cookies de 65 g"}</p>
+            <p className="text-sm font-semibold">{it.kind === "COOKAO" ? "Cookão" : it.kind === "MINI" ? "Mini cookies de 10 g" : it.kind === "PERSONALIZADO" ? "Item personalizado" : "Cookies de 65 g"}</p>
             <Btn variante="fantasma" onClick={() => remover(i)} aria-label="Remover produto">Remover</Btn>
           </div>
           {it.kind === "COOKAO" ? (
@@ -81,6 +81,19 @@ export function ItensEditor({ catalogo, itens, onChange, erroEm }: { catalogo: C
                 Decoração com frutas: <b>{it.fruits ? "Sim" : "Não"}</b> <span className="text-gray-500">(+ {R$(catalogo.fruitAddonCents)})</span>
               </label>
             </div>
+          ) : it.kind === "PERSONALIZADO" ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block text-xs font-semibold text-gray-600 sm:col-span-3">Descrição (ex.: cookies sem recheio, cookie da loja parceira)
+                <input className={cx(inputCls, "mt-1 font-normal")} value={it.descricao} onChange={(e) => set(i, { ...it, descricao: e.target.value })} maxLength={160} />
+              </label>
+              <label className="block text-xs font-semibold text-gray-600">Quantidade
+                <input className={cx(inputCls, "mt-1 font-normal")} type="number" min={1} value={it.quantity} onChange={(e) => set(i, { ...it, quantity: Math.max(1, Number(e.target.value) || 1) })} />
+              </label>
+              <label className="block text-xs font-semibold text-gray-600">Valor de cada (R$, pode ser 0)
+                <input className={cx(inputCls, "mt-1 font-normal")} inputMode="decimal" defaultValue={(it.unitPriceCents / 100).toFixed(2).replace(".", ",")} onBlur={(e) => { const n = Number(e.target.value.replace(/\./g, "").replace(",", ".")); set(i, { ...it, unitPriceCents: Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : 0 }); }} />
+              </label>
+              <p className="self-end text-sm text-gray-600">Total: <b>{R$(it.quantity * it.unitPriceCents)}</b></p>
+            </div>
           ) : (
             <div className="space-y-2">
               {it.sabores.map((s, k) => (
@@ -107,6 +120,7 @@ export function ItensEditor({ catalogo, itens, onChange, erroEm }: { catalogo: C
       <div className="flex flex-wrap gap-2">
         {catalogo.precosCookao.length > 0 && <Btn onClick={() => onChange([...itens, { kind: "COOKAO", sizeCm: tamanhos[0] ?? 20, comboId: null, massaId: null, recheioId: null, fruits: false, quantity: 1 }])}>+ Cookão</Btn>}
         {temMini && <Btn onClick={() => onChange([...itens, { kind: "MINI", sabores: [{ saborId: "", quantity: 10 }, { saborId: "", quantity: 10 }, { saborId: "", quantity: 10 }] }])}>+ Mini cookies 10 g</Btn>}
+        {podeEspecial && <Btn onClick={() => onChange([...itens, { kind: "PERSONALIZADO", descricao: "", quantity: 1, unitPriceCents: 0 }])}>+ Item personalizado</Btn>}
         {temC65 && <Btn onClick={() => onChange([...itens, { kind: "COOKIE65", sabores: [{ saborId: "", quantity: 10 }, { saborId: "", quantity: 10 }, { saborId: "", quantity: 10 }] }])}>+ Cookies 65 g</Btn>}
       </div>
     </div>

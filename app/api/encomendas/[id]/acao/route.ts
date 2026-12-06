@@ -18,7 +18,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       case "confirmar": return NextResponse.json(await prisma.$transaction((tx) => confirmarEncomenda(tx, { id, userId: g.userId, conferiuDisponibilidade: a.conferiuDisponibilidade })));
       case "cancelar": await prisma.$transaction((tx) => cancelarEncomenda(tx, { id, userId: g.userId, nivel: g.level, motivo: a.motivo })); break;
       case "producao": await prisma.$transaction((tx) => mudarProducao(tx, { id, userId: g.userId, status: a.status })); break;
-      case "retirada": await prisma.$transaction((tx) => registrarRetirada(tx, { id, userId: g.userId, quemRetirou: a.quemRetirou, palavraChave: a.palavraChave })); break;
+      case "retirada": await prisma.$transaction((tx) => registrarRetirada(tx, { id, userId: g.userId, quemRetirou: a.quemRetirou, palavraChave: a.palavraChave, forcar: g.especial })); break;
       case "autorizacao": await prisma.$transaction((tx) => pedirAutorizacao(tx, { orderId: id, userId: g.userId, rule: a.rule, justification: a.justification, valueCents: a.valueCents })); break;
       case "contato": await prisma.$transaction((tx) => registrarContato(tx, { orderId: id, userId: g.userId, template: a.template, result: a.result, note: a.note })); break;
       case "pagamento": return NextResponse.json(await prisma.$transaction((tx) => registrarPagamentoManual(tx, { orderId: id, userId: g.userId, method: a.method, amountCents: a.amountCents, note: a.note })));

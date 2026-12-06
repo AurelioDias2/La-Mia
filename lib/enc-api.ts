@@ -13,5 +13,5 @@ export async function exigir(minimo: NivelEnc = "OPERACIONAL") {
   const level = r.level as NivelEnc;
   if (minimo === "ADMIN" && level !== "ADMIN") return { resposta: NextResponse.json({ error: "SO_ADMINISTRACAO", message: "Só a Administração pode fazer isso." }, { status: 403 }) } as const;
   if (minimo === "RESPONSAVEL" && level === "OPERACIONAL") return { resposta: NextResponse.json({ error: "SEM_PERMISSAO", message: "Só a Administração ou o responsável pode fazer isso." }, { status: 403 }) } as const;
-  return { userId: r.session!.user.id, level, nome: r.session!.user.name ?? "" } as const;
+  return { userId: r.session!.user.id, level, nome: r.session!.user.name ?? "", especial: r.especial === true } as const;
 }

@@ -53,8 +53,10 @@ export function resumoFinanceiro(p: { totalCents: number; depositPercent: number
   const saldoCents = Math.max(0, p.totalCents - confirmadoCents);
   const excessoCents = Math.max(0, confirmadoCents - p.totalCents);
   const entradaFaltanteCents = Math.max(0, entradaMinimaCents - confirmadoCents);
-  const quitado = p.totalCents > 0 && confirmadoCents >= p.totalCents;
-  const entradaOk = confirmadoCents > 0 && confirmadoCents >= entradaMinimaCents;
+  // Encomenda sem valor (patrocínio de itens sem preço): conta como quitada quando há o registro confirmado do patrocínio/parceria.
+  const semValorQuitado = p.totalCents === 0 && confirmados.length > 0;
+  const quitado = (p.totalCents > 0 && confirmadoCents >= p.totalCents) || semValorQuitado;
+  const entradaOk = (confirmadoCents > 0 && confirmadoCents >= entradaMinimaCents) || semValorQuitado;
   let situacao: SituacaoPagamento = "NAO_PAGO";
   if (quitado) situacao = "INTEGRALMENTE_PAGO";
   else if (entradaOk) situacao = "ENTRADA_CONFIRMADA";

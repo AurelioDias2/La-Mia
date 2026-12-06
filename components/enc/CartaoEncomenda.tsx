@@ -1,5 +1,6 @@
 "use client";
 
+import { SeloImpressao, type ResumoImp } from "@/components/enc/Impressao";
 import { R$, ROTULO_ATENDIMENTO, ROTULO_FINAL, ROTULO_PAGAMENTO, ROTULO_PRODUCAO, Selo, brData, cx, hora, telBonito } from "@/components/enc/ui";
 
 export type Linha = {
@@ -8,17 +9,17 @@ export type Linha = {
   attendant: { nome: string } | null; attendantNote: string | null; attendantName?: string | null; historical: boolean;
   items: { label: string; quantity: number; kind: string; flavor: string | null; fruits: boolean }[];
   fin: { situacao: string; confirmadoCents: number; saldoCents: number; quitado: boolean; temComprovanteEmConferencia: boolean; entradaFaltanteCents: number };
-  violacoes: { regra: string }[]; faltando: string[];
+  violacoes: { regra: string }[]; faltando: string[]; impressao?: ResumoImp;
 };
 
 export function resumoProdutos(i: Linha["items"]) {
   const cook = i.filter((x) => x.kind === "COOKAO");
   const un = (k: string) => i.filter((x) => x.kind === k);
-  const partes = [...cook.map((c) => c.label.replace(/ — .*$/, "")), ...(un("MINI").length ? [`${un("MINI").reduce((a, x) => a + x.quantity, 0)} mini cookies`] : []), ...(un("COOKIE65").length ? [`${un("COOKIE65").reduce((a, x) => a + x.quantity, 0)} cookies 65 g`] : [])];
+  const partes = [...cook.map((c) => c.label.replace(/ — .*$/, "")), ...(un("MINI").length ? [`${un("MINI").reduce((a, x) => a + x.quantity, 0)} mini cookies`] : []), ...(un("COOKIE65").length ? [`${un("COOKIE65").reduce((a, x) => a + x.quantity, 0)} cookies 65 g`] : []), ...un("PERSONALIZADO").map((x) => `${x.quantity} × ${x.label}`)];
   return partes.join(" + ") || "Sem produtos";
 }
 export function resumoSabores(i: Linha["items"]) {
-  return i.map((x) => (x.kind === "COOKAO" ? x.label.replace(/^.*? — /, "") : `${x.quantity} ${x.flavor}`)).join(" · ");
+  return i.map((x) => (x.kind === "COOKAO" ? x.label.replace(/^.*? — /, "") : x.kind === "PERSONALIZADO" ? x.label : `${x.quantity} ${x.flavor}`)).join(" · ");
 }
 
 export function CartaoEncomenda({ e, onAbrir, mostrarData }: { e: Linha; onAbrir: () => void; mostrarData?: boolean }) {
@@ -43,6 +44,7 @@ export function CartaoEncomenda({ e, onAbrir, mostrarData }: { e: Linha; onAbrir
         <Selo tom={tomPg}>{rotPg}</Selo>
         {e.serviceStatus === "CONFIRMADA" && <Selo tom={e.productionStatus === "PRONTA" ? "verde" : "cinza"}>{ROTULO_PRODUCAO[e.productionStatus]}</Selo>}
         {e.serviceStatus === "CONFIRMADA" && (e.fulfillmentStatus === "RETIRADA" || e.fulfillmentStatus === "ENTREGUE") && <Selo tom="verde">{ROTULO_FINAL[e.fulfillmentStatus]}</Selo>}
+        {e.impressao !== undefined && e.serviceStatus !== "CANCELADA" && e.serviceStatus !== "RASCUNHO" && <SeloImpressao r={e.impressao} />}
         {e.violacoes.length > 0 && <Selo tom="ambar">Precisa de autorização</Selo>}
         {e.faltando.length > 0 && <Selo tom="ambar">Faltam dados</Selo>}
         {e.fin.temComprovanteEmConferencia && <Selo tom="azul">Comprovante em conferência</Selo>}

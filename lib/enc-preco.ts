@@ -16,7 +16,9 @@ export type Catalogo = {
 
 export type EntradaCookao = { kind: "COOKAO"; sizeCm: number; comboId?: string | null; massaId?: string | null; recheioId?: string | null; fruits?: boolean; quantity?: number };
 export type EntradaUnit = { kind: "MINI" | "COOKIE65"; sabores: { saborId: string; quantity: number }[]; quantidadeTotalInformada?: number | null };
-export type EntradaItem = EntradaCookao | EntradaUnit;
+/** Item livre (só a dona registra): ex.: "Cookies sem recheio" — descrição, quantidade e valor unitário digitados. */
+export type EntradaPersonalizado = { kind: "PERSONALIZADO"; descricao: string; quantity: number; unitPriceCents: number };
+export type EntradaItem = EntradaCookao | EntradaUnit | EntradaPersonalizado;
 
 export type LinhaItem = {
   kind: OrderProductKind;
@@ -45,6 +47,14 @@ export function calcularItens(cat: Catalogo, itens: EntradaItem[]): ResultadoPre
   if (itens.length === 0) erros.push("Nenhum item no pedido.");
 
   for (const it of itens) {
+    if (it.kind === "PERSONALIZADO") {
+      const desc = it.descricao.trim();
+      if (desc.length < 2) { erros.push("Descreva o item personalizado."); continue; }
+      if (!Number.isInteger(it.quantity) || it.quantity < 1) { erros.push(`Quantidade inválida em “${desc}”.`); continue; }
+      if (!Number.isInteger(it.unitPriceCents) || it.unitPriceCents < 0) { erros.push(`Valor inválido em “${desc}”.`); continue; }
+      linhas.push({ kind: "PERSONALIZADO", productName: "Personalizado", sizeCm: null, category: null, massa: null, recheio: null, flavor: null, label: desc, quantity: it.quantity, unitPriceCents: it.unitPriceCents, fruits: false, addonCents: 0, totalCents: it.quantity * it.unitPriceCents });
+      continue;
+    }
     if (it.kind === "COOKAO") {
       const qtd = it.quantity ?? 1;
       if (!Number.isInteger(qtd) || qtd < 1) { erros.push("Quantidade de cookões inválida."); continue; }

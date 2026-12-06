@@ -5,6 +5,7 @@ import { carregarView, editarEncomenda, nomesDeUsuarios, paraMensagem } from "@/
 import { MODELOS_MENSAGEM, linkWhatsapp, mensagemConfirmacao } from "@/lib/enc-mensagens";
 import { editarEncomendaSchema } from "@/lib/enc-validations";
 import { isoDe } from "@/lib/enc-tempo";
+import { comandasDe, historicoDeImpressao } from "@/lib/enc-impressao-db";
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   const g = await exigir();
@@ -23,8 +24,11 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     const horarioPedidoMin = typeof (ultimoAjuste?.before as any)?.hora === "number" ? (ultimoAjuste!.before as any).hora : null;
     const msg = paraMensagem(view, { horarioPedidoMin });
     const pedido = await prisma.customOrder.findUniqueOrThrow({ where: { id: params.id }, select: { originalForm: true, aiExtraction: true, cancelReason: true, pickedUpBy: true, pickedUpAt: true } });
+    const [comanda] = await comandasDe(prisma, [params.id]);
+    const historicoImpressao = await historicoDeImpressao(prisma, params.id);
     return NextResponse.json({
-      view, nivel: g.level, originalForm: pedido.originalForm, cancelReason: pedido.cancelReason, pickedUpBy: pedido.pickedUpBy, pickedUpAt: pedido.pickedUpAt,
+      impressao: comanda ? { ...comanda.impressao, historico: historicoImpressao } : null,
+      view, nivel: g.level, especial: g.especial, originalForm: pedido.originalForm, cancelReason: pedido.cancelReason, pickedUpBy: pedido.pickedUpBy, pickedUpAt: pedido.pickedUpAt,
       eventos: eventos.map((e) => ({ id: e.id, action: e.action, por: e.userId ? nomes.get(e.userId) ?? "—" : "sistema", em: e.at.toISOString(), antes: e.before, depois: e.after, nota: e.note })),
       contatos: contatos.map((c) => ({ id: c.id, template: c.template, result: c.result, note: c.note, por: nomes.get(c.userId) ?? "—", em: c.at.toISOString() })),
       autorizacoes: autorizacoes.map((a) => ({ id: a.id, rule: a.rule, status: a.status, justification: a.justification, valueCents: a.valueCents, pedidoPor: nomes.get(a.requestedById) ?? "—", em: a.requestedAt.toISOString(), decididoPor: a.decidedById ? nomes.get(a.decidedById) ?? "—" : null, decisao: a.decisionNote })),
@@ -50,7 +54,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   try {
     await prisma.$transaction((tx) => editarEncomenda(tx, {
       id: params.id, userId: g.userId, versaoEsperada: d.versaoEsperada, justificativa: d.justificativa, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario,
-      ehAdmin: g.level === "ADMIN", notes: d.notes, modality: d.modality, attendantName: d.attendantName, itens: d.itens, informedTotalCents: d.informedTotalCents, deliveryInfo: d.deliveryInfo,
+      ehAdmin: g.level === "ADMIN" || g.especial, podeEspecial: g.especial, embalagem: d.embalagem, notes: d.notes, modality: d.modality, attendantName: d.attendantName, itens: d.itens, informedTotalCents: d.informedTotalCents, deliveryInfo: d.deliveryInfo,
     }));
     return NextResponse.json({ ok: true });
   } catch (e) { return tratarErroEnc(e); }

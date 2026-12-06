@@ -6,6 +6,7 @@ import { listarEncomendas } from "@/lib/enc-agenda";
 import { calcularItens } from "@/lib/enc-preco";
 import { carregarCatalogo } from "@/lib/enc-catalogo-db";
 import { novaEncomendaSchema } from "@/lib/enc-validations";
+import { resumoImpressaoDe } from "@/lib/enc-impressao-db";
 
 export async function GET(req: Request) {
   const g = await exigir();
@@ -18,7 +19,8 @@ export async function GET(req: Request) {
       pagamento: (u.get("pagamento") as any) ?? undefined, producao: u.get("producao") ?? undefined, finalizacao: u.get("finalizacao") ?? undefined, produto: (u.get("produto") as any) ?? undefined,
       incluirCanceladas: u.get("canceladas") === "1",
     });
-    return NextResponse.json({ itens });
+    const imp = await resumoImpressaoDe(prisma, itens.map((v) => v.id));
+    return NextResponse.json({ itens: itens.map((v) => ({ ...v, impressao: imp[v.id] ?? null })) });
   } catch (e) { return tratarErroEnc(e); }
 }
 
@@ -37,7 +39,7 @@ export async function POST(req: Request) {
     }
     const r = await prisma.$transaction((tx) => criarEncomenda(tx, {
       userId: g.userId, attendantId: g.userId, attendantName: d.attendantName, itens: d.itens, customerName: d.customerName, phone: d.phone, dataIso: d.dataIso, minutos: d.horario, modality: d.modality, notes: d.notes,
-      ehAdmin: g.level === "ADMIN", originalForm: d.originalForm, aiExtraction: d.aiExtraction, aiStatus: d.aiStatus, informedTotalCents: d.informedTotalCents, forcarRascunho: d.forcarRascunho,
+      ehAdmin: g.level === "ADMIN" || g.especial, podeEspecial: g.especial, especial: d.especial, especialPagoCents: d.especialPagoCents, embalagem: d.embalagem, darBaixa: d.darBaixa, originalForm: d.originalForm, aiExtraction: d.aiExtraction, aiStatus: d.aiStatus, informedTotalCents: d.informedTotalCents, forcarRascunho: d.forcarRascunho,
     }));
     return NextResponse.json(r, { status: 201 });
   } catch (e) { return tratarErroEnc(e); }

@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient, type CustomOrder, type CustomOrderItem, type OrderAuthRule, type OrderAuthorization, type OrderPayment } from "@prisma/client";
+import { Prisma, PrismaClient, type CustomOrder, type CustomOrderItem, type OrderAuthRule, type OrderSpecialType, type OrderAuthorization, type OrderPayment } from "@prisma/client";
 import { agendaFechada, msgAgendaFechada } from "@/lib/enc-agenda-fechada";
 import { logAudit } from "@/lib/audit";
 import { carregarCatalogo, configDeRegras, RegraEncomendaError } from "@/lib/enc-catalogo-db";
@@ -41,10 +41,10 @@ export type PedidoCompleto = CustomOrder & { items: CustomOrderItem[]; payments:
 export const incluirTudo = { items: { orderBy: { sortOrder: "asc" as const } }, payments: true, authorizations: true };
 
 export type CampoFaltante = string;
-export function camposFaltantes(o: Pick<CustomOrder, "customerName" | "phone" | "pickupDate" | "pickupMin"> & { items: unknown[] }): CampoFaltante[] {
+export function camposFaltantes(o: Pick<CustomOrder, "customerName" | "phone" | "pickupDate" | "pickupMin"> & { items: unknown[]; specialType?: OrderSpecialType | null; historical?: boolean }): CampoFaltante[] {
   const f: string[] = [];
   if (!o.customerName?.trim()) f.push("Nome do cliente");
-  if (!o.phone) f.push("Telefone/WhatsApp");
+  if (!o.phone && !o.specialType && !o.historical) f.push("Telefone/WhatsApp"); // patrocínio/parceria e registros históricos (ex.: loja parceira) podem não ter telefone
   if (!o.pickupDate) f.push("Data da retirada");
   if (o.pickupMin === null) f.push("Horário da retirada");
   if (o.items.length === 0) f.push("Produtos");
@@ -70,7 +70,7 @@ export type PedidoView = {
   id: string; number: number; customerName: string | null; phone: string | null; pickupDate: string | null; pickupMin: number | null;
   modality: CustomOrder["modality"]; serviceStatus: CustomOrder["serviceStatus"]; productionStatus: CustomOrder["productionStatus"]; fulfillmentStatus: CustomOrder["fulfillmentStatus"];
   totalCents: number; calculatedCents: number; informedTotalCents: number | null; shippingCents: number; keyword: string | null; notes: string | null;
-  attendant: { id: string; nome: string } | null; attendantNote: string | null; attendantName: string | null; createdBy: string; createdAt: string; confirmedBy: string | null; confirmedAt: string | null;
+  attendant: { id: string; nome: string } | null; attendantNote: string | null; attendantName: string | null; specialType: OrderSpecialType | null; packaging: string | null; createdBy: string; createdAt: string; confirmedBy: string | null; confirmedAt: string | null;
   historical: boolean; version: number; aiStatus: string | null; deliveryInfo: unknown;
   items: { id: string; kind: CustomOrderItem["kind"]; label: string; quantity: number; unitPriceCents: number; addonCents: number; totalCents: number; fruits: boolean; sizeCm: number | null; massa: string | null; recheio: string | null; flavor: string | null; category: CustomOrderItem["category"] }[];
   fin: ResumoFinanceiro;
@@ -88,7 +88,7 @@ export function montarView(o: PedidoCompleto, cfg: ConfigRegras, hoje: Date, nom
     id: o.id, number: o.number, customerName: o.customerName, phone: o.phone, pickupDate: o.pickupDate ? isoDe(o.pickupDate) : null, pickupMin: o.pickupMin,
     modality: o.modality, serviceStatus: o.serviceStatus, productionStatus: o.productionStatus, fulfillmentStatus: o.fulfillmentStatus,
     totalCents: o.totalCents, calculatedCents: o.calculatedCents, informedTotalCents: o.informedTotalCents, shippingCents: o.shippingCents, keyword: o.keyword, notes: o.notes,
-    attendant: o.attendantId ? { id: o.attendantId, nome: nomes.get(o.attendantId) ?? "—" } : null, attendantNote: o.attendantNote, attendantName: o.attendantName,
+    attendant: o.attendantId ? { id: o.attendantId, nome: nomes.get(o.attendantId) ?? "—" } : null, attendantNote: o.attendantNote, attendantName: o.attendantName, specialType: o.specialType, packaging: o.packaging,
     createdBy: nomes.get(o.createdById) ?? "—", createdAt: o.createdAt.toISOString(), confirmedBy: o.confirmedById ? nomes.get(o.confirmedById) ?? "—" : null, confirmedAt: o.confirmedAt?.toISOString() ?? null,
     historical: o.historical, version: o.version, aiStatus: o.aiStatus, deliveryInfo: o.deliveryInfo,
     items: o.items.map((i) => ({ id: i.id, kind: i.kind, label: i.label, quantity: i.quantity, unitPriceCents: i.unitPriceCents, addonCents: i.addonCents, totalCents: i.totalCents, fruits: i.fruits, sizeCm: i.sizeCm, massa: i.massa, recheio: i.recheio, flavor: i.flavor, category: i.category })),
@@ -101,7 +101,7 @@ export function montarView(o: PedidoCompleto, cfg: ConfigRegras, hoje: Date, nom
 
 export const paraMensagem = (v: PedidoView, extra?: { horarioPedidoMin?: number | null }): PedidoMsg => ({
   horarioPedidoMin: extra?.horarioPedidoMin ?? null, confirmada: v.serviceStatus === "CONFIRMADA",
-  number: v.number, atendente: v.attendantName ?? v.attendant?.nome ?? v.attendantNote ?? null, customerName: v.customerName ?? "—", phone: v.phone ?? "", pickupDate: dataDeIso(v.pickupDate ?? "1970-01-01"), pickupMin: v.pickupMin ?? 0, modality: v.modality,
+  number: v.number, embalagem: v.packaging, especial: v.specialType, atendente: v.attendantName ?? v.attendant?.nome ?? v.attendantNote ?? null, customerName: v.customerName ?? "—", phone: v.phone ?? "", pickupDate: dataDeIso(v.pickupDate ?? "1970-01-01"), pickupMin: v.pickupMin ?? 0, modality: v.modality,
   keyword: v.keyword, notes: v.notes, totalCents: v.totalCents, fin: v.fin,
   items: v.items.map((i) => ({ kind: i.kind, label: i.label, sizeCm: i.sizeCm, category: i.category, massa: i.massa, recheio: i.recheio, flavor: i.flavor, quantity: i.quantity, fruits: i.fruits, unitPriceCents: i.unitPriceCents, totalCents: i.totalCents })),
 });
@@ -143,9 +143,29 @@ export type NovaEncomenda = {
   attachmentIds?: string[];
   /** só a Administração registra em data bloqueada (ex.: encomendas de Natal) */
   ehAdmin?: boolean;
+  embalagem?: string | null;
+  /** dona/Administração: patrocínio, parceria, pago direto, item personalizado e qualquer data/horário */
+  podeEspecial?: boolean;
+  especial?: OrderSpecialType | null;
+  /** pago direto à dona: quanto ela recebeu (vazio = tudo) */
+  especialPagoCents?: number | null;
+  /** a dona já entregou: dá baixa na hora (nome de quem retirou) */
+  darBaixa?: string | null;
 };
 
+const SO_DONA = "Só a dona ou a Administração registra patrocínio, parceria ou item personalizado.";
+
+/** Dona/Administração registra em qualquer data: o que seria exceção já nasce autorizado (fica no histórico). */
+export async function autorizarViolacoes(tx: Tx, orderId: string, userId: string, nota: string) {
+  const o = await tx.customOrder.findUnique({ where: { id: orderId }, include: incluirTudo });
+  if (!o) return;
+  const v = violacoesDoPedido(o, await configDeRegras(tx), dataDoExpediente());
+  for (const x of v) await tx.orderAuthorization.create({ data: { orderId, rule: x.regra, justification: nota, requestedById: userId, status: "APROVADA", decidedById: userId, decidedAt: new Date(), decisionNote: nota } });
+  if (v.length) await evento(tx, orderId, "AUTORIZACAO_AUTOMATICA", userId, { after: { regras: v.map((x) => x.regra) }, note: nota });
+}
+
 export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: string; number: number; horarioAjustado: { de: number; para: number } | null }> {
+  if ((p.especial || p.itens.some((i) => i.kind === "PERSONALIZADO")) && !p.podeEspecial) throw new RegraEncomendaError("SO_DONA", SO_DONA);
   const nomeAtendente = p.attendantName?.trim() ?? "";
   if (nomeAtendente.length < 2 && (!p.historical || (!p.attendantId && !p.attendantNote))) throw new RegraEncomendaError("ATENDENTE", "Escreva o nome do atendente que pegou a encomenda.");
   if (p.attendantId) {
@@ -159,9 +179,9 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
   if (p.dataIso && cfg.bloqueadas[p.dataIso] !== undefined && !p.ehAdmin && !p.historical) throw new RegraEncomendaError("DATA_BLOQUEADA", msgDataBloqueada(cfg.bloqueadas[p.dataIso]));
   if (p.dataIso && !p.ehAdmin && !p.historical && (await agendaFechada(tx, p.dataIso))) throw new RegraEncomendaError("AGENDA_FECHADA", msgAgendaFechada(p.dataIso));
   // horário fora da janela vira o limite mais próximo; quem registra é avisado e avisa o cliente
-  const aj = pickupDate && !p.historical ? ajustarHorario(cfg, pickupDate, p.minutos ?? null) : { minutos: p.minutos ?? null, ajustado: false, de: null };
+  const aj = pickupDate && !p.historical && !p.podeEspecial ? ajustarHorario(cfg, pickupDate, p.minutos ?? null) : { minutos: p.minutos ?? null, ajustado: false, de: null };
   const base = { customerName: p.customerName?.trim() || null, phone: p.phone || null, pickupDate, pickupMin: aj.minutos };
-  const completo = camposFaltantes({ ...base, items: preco.linhas }).length === 0 && preco.erros.length === 0;
+  const completo = camposFaltantes({ ...base, items: preco.linhas, historical: p.historical, specialType: p.especial }).length === 0 && preco.erros.length === 0;
   const status = !p.forcarRascunho && completo ? "AGUARDANDO_PAGAMENTO" : "RASCUNHO";
 
   if (p.keyword) {
@@ -173,7 +193,7 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
       ...base, modality: p.modality ?? "RETIRADA", serviceStatus: status,
       totalCents: preco.totalCents, calculatedCents: preco.totalCents, informedTotalCents: p.informedTotalCents ?? null, depositPercent: cfg.depositPercent,
       notes: p.notes?.trim() || null, originalForm: p.originalForm ?? null, aiExtraction: (p.aiExtraction ?? undefined) as Prisma.InputJsonValue | undefined, aiStatus: p.aiStatus ?? null,
-      attendantId: p.attendantId, attendantNote: p.attendantNote ?? null, attendantName: nomeAtendente || null, createdById: p.userId, historical: p.historical ?? false,
+      attendantId: p.attendantId, attendantNote: p.attendantNote ?? null, attendantName: nomeAtendente || null, specialType: p.especial ?? null, packaging: p.embalagem?.trim() || null, createdById: p.userId, historical: p.historical ?? false,
       keyword: p.keyword ? normalizarPalavraChave(p.keyword) : null,
       items: { create: preco.linhas.map((l, i) => ({ kind: l.kind, productName: l.productName, label: l.label, sizeCm: l.sizeCm, category: l.category, massa: l.massa, recheio: l.recheio, flavor: l.flavor, quantity: l.quantity, unitPriceCents: l.unitPriceCents, fruits: l.fruits, addonCents: l.addonCents, totalCents: l.totalCents, sortOrder: i })) },
     },
@@ -181,7 +201,19 @@ export async function criarEncomenda(tx: Tx, p: NovaEncomenda): Promise<{ id: st
   if (p.attachmentIds?.length) await tx.orderAttachment.updateMany({ where: { id: { in: p.attachmentIds } }, data: { orderId: o.id } });
   await evento(tx, o.id, "CADASTRADA", p.userId, { after: { status, total: preco.totalCents, atendente: nomeAtendente || p.attendantId, erros: preco.erros }, note: status === "RASCUNHO" ? "Salva como rascunho (faltam dados ou há erro no cardápio)." : null });
   if (aj.ajustado) await evento(tx, o.id, "HORARIO_AJUSTADO", p.userId, { before: { hora: aj.de }, after: { hora: aj.minutos }, note: "Horário fora da janela de retirada: ajustado automaticamente. O atendente deve avisar o cliente." });
-  await logAudit(tx, { actorId: p.userId, action: "ENCOMENDA_CRIADA", targetType: "CustomOrder", targetId: o.id, metadata: { numero: o.number, status } });
+  await logAudit(tx, { actorId: p.userId, action: "ENCOMENDA_CRIADA", targetType: "CustomOrder", targetId: o.id, metadata: { numero: o.number, status, especial: p.especial ?? null } });
+  if (p.podeEspecial && !p.historical) await autorizarViolacoes(tx, o.id, p.userId, "Registrada pela dona/Administração.");
+  if (p.especial && status !== "RASCUNHO") {
+    // patrocínio e parceria não cobram o cliente; no pago direto, a dona recebeu (tudo ou parte). Ficam registrados como pagamento confirmado.
+    const valor = p.especial === "PAGO_DIRETO_DONA" ? Math.min(p.especialPagoCents ?? preco.totalCents, preco.totalCents) : preco.totalCents;
+    const metodo = p.especial === "PATROCINIO" ? "PATROCINIO" : p.especial === "PARCERIA" ? "PARCERIA" : "DIRETO_DONA";
+    if (p.especial !== "PAGO_DIRETO_DONA" || valor > 0) {
+      const pg = await tx.orderPayment.create({ data: { orderId: o.id, method: metodo, amountCents: valor, state: "CONFIRMADO", confirmedCents: valor, confirmedById: p.userId, confirmedAt: new Date(), receivedById: p.userId, note: p.especial === "PATROCINIO" ? "Patrocínio da dona" : p.especial === "PARCERIA" ? "Parceria da loja" : "Cliente pagou direto à dona" } });
+      await evento(tx, o.id, "PAGAMENTO_ESPECIAL", p.userId, { after: { pagamento: pg.id, tipo: p.especial, valor } });
+    }
+    await confirmarEncomenda(tx, { id: o.id, userId: p.userId, automatica: true });
+    if (p.darBaixa?.trim()) await baixaDaDona(tx, { id: o.id, userId: p.userId, quemRetirou: p.darBaixa });
+  }
   return { id: o.id, number: o.number, horarioAjustado: aj.ajustado ? { de: aj.de!, para: aj.minutos! } : null };
 }
 
@@ -216,9 +248,13 @@ export type EdicaoEncomenda = {
   customerName?: string | null; phone?: string | null; dataIso?: string | null; minutos?: number | null; notes?: string | null;
   modality?: "RETIRADA" | "ENTREGA"; attendantId?: string | null; attendantName?: string | null; itens?: EntradaItem[]; informedTotalCents?: number | null; deliveryInfo?: unknown;
   ehAdmin?: boolean;
+  embalagem?: string | null;
+  /** dona/Administração: edita em qualquer data e já autoriza as exceções */
+  podeEspecial?: boolean;
 };
 
 export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void> {
+  if (p.itens?.some((i) => i.kind === "PERSONALIZADO") && !p.podeEspecial) throw new RegraEncomendaError("SO_DONA", SO_DONA);
   const o = await tx.customOrder.findUnique({ where: { id: p.id }, include: incluirTudo });
   if (!o) throw new RegraEncomendaError("NAO_ENCONTRADA", "Encomenda não encontrada.");
   if (o.serviceStatus === "CANCELADA") throw new RegraEncomendaError("CANCELADA", "Encomenda cancelada não pode ser alterada.");
@@ -242,10 +278,11 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
   let ajusteEd: ReturnType<typeof ajustarHorario> = { minutos: null, ajustado: false, de: null };
   if (p.minutos !== undefined || p.dataIso !== undefined) {
     const alvo = p.minutos !== undefined ? p.minutos : o.pickupMin;
-    ajusteEd = dataNova && !o.historical ? ajustarHorario(cfgEd, dataDeIso(dataNova), alvo) : { minutos: alvo, ajustado: false, de: null };
+    ajusteEd = dataNova && !o.historical && !p.podeEspecial ? ajustarHorario(cfgEd, dataDeIso(dataNova), alvo) : { minutos: alvo, ajustado: false, de: null };
     data.pickupMin = ajusteEd.minutos;
   }
   if (p.notes !== undefined) data.notes = p.notes?.trim() || null;
+  if (p.embalagem !== undefined) data.packaging = p.embalagem?.trim() || null;
   if (p.modality !== undefined) data.modality = p.modality;
   if (p.deliveryInfo !== undefined) data.deliveryInfo = p.deliveryInfo as Prisma.InputJsonValue;
   if (p.attendantName !== undefined) {
@@ -278,9 +315,11 @@ export async function editarEncomenda(tx: Tx, p: EdicaoEncomenda): Promise<void>
   const novo = await tx.customOrder.findUniqueOrThrow({ where: { id: o.id }, include: incluirTudo });
   // volta a um rascunho se perdeu dado essencial; pré-encomenda completa sai do rascunho
   if (novo.serviceStatus === "RASCUNHO" && camposFaltantes(novo).length === 0) await tx.customOrder.update({ where: { id: o.id }, data: { serviceStatus: "AGUARDANDO_PAGAMENTO" } });
+  if (p.podeEspecial) await autorizarViolacoes(tx, o.id, p.userId, "Alterada pela dona/Administração.");
   if (confirmada) {
     const cfg = await configDeRegras(tx);
-    const v = violacoesDoPedido(novo, cfg, dataDoExpediente()).filter((x) => x.regra !== "PRECO" && x.regra !== "ENTREGA");
+    const novoAut = await tx.customOrder.findUniqueOrThrow({ where: { id: o.id }, include: incluirTudo });
+    const v = violacoesDoPedido(novoAut, cfg, dataDoExpediente()).filter((x) => x.regra !== "PRECO" && x.regra !== "ENTREGA");
     if (v.length) throw new RegraEncomendaError("REGRA_VIOLADA", `${v[0].mensagem} (solicite a autorização antes de alterar uma encomenda confirmada)`);
   }
   const depois = { cliente: novo.customerName, telefone: novo.phone, data: novo.pickupDate ? isoDe(novo.pickupDate) : null, hora: novo.pickupMin, obs: novo.notes, modalidade: novo.modality, atendente: novo.attendantName ?? novo.attendantId, total: novo.totalCents, itens: novo.items.map((i) => i.label) };
@@ -303,7 +342,7 @@ export function motivosParaNaoConfirmar(o: PedidoCompleto, cfg: ConfigRegras, ho
   return m;
 }
 
-async function gerarPalavraChave(tx: Tx): Promise<string> {
+export async function gerarPalavraChave(tx: Tx): Promise<string> {
   for (let i = 0; i < 200; i++) {
     const k = sortearPalavraChave();
     if (!(await tx.customOrder.findFirst({ where: { keyword: normalizarPalavraChave(k) }, select: { id: true } }))) return normalizarPalavraChave(k);
@@ -357,24 +396,27 @@ export async function mudarProducao(tx: Tx, p: { id: string; userId: string; sta
   await evento(tx, o.id, "PRODUCAO", p.userId, { before: o.productionStatus, after: p.status });
 }
 
-export async function registrarRetirada(tx: Tx, p: { id: string; userId: string; quemRetirou: string; palavraChave?: string | null }) {
+/** Dona/Administração dá baixa sem as travas do balcão (pronta, saldo e palavra-chave): ela responde pela entrega. */
+export const baixaDaDona = (tx: Tx, p: { id: string; userId: string; quemRetirou: string }) => registrarRetirada(tx, { ...p, forcar: true });
+
+export async function registrarRetirada(tx: Tx, p: { id: string; userId: string; quemRetirou: string; palavraChave?: string | null; forcar?: boolean }) {
   const o = await tx.customOrder.findUnique({ where: { id: p.id }, include: incluirTudo });
   if (!o) throw new RegraEncomendaError("NAO_ENCONTRADA", "Encomenda não encontrada.");
   if (o.serviceStatus !== "CONFIRMADA") throw new RegraEncomendaError("NAO_CONFIRMADA", "Só encomendas confirmadas podem ser entregues ao cliente.");
   if (o.fulfillmentStatus === "RETIRADA" || o.fulfillmentStatus === "ENTREGUE") return; // idempotente
-  if (o.productionStatus !== "PRONTA") throw new RegraEncomendaError("NAO_PRONTA", "A encomenda ainda não está marcada como pronta.");
+  if (o.productionStatus !== "PRONTA" && !p.forcar) throw new RegraEncomendaError("NAO_PRONTA", "A encomenda ainda não está marcada como pronta.");
   if (p.quemRetirou.trim().length < 2) throw new RegraEncomendaError("RECEBEDOR", "Informe quem retirou a encomenda.");
   const fin = resumoFinanceiro({ totalCents: o.totalCents, depositPercent: o.depositPercent }, o.payments.map((x) => ({ state: x.state, isRefund: x.isRefund, amountCents: x.amountCents, confirmedCents: x.confirmedCents })));
   const aprovadas = regrasAutorizadas(o);
-  if (fin.saldoCents > 0 && !aprovadas.includes("SALDO_RETIRADA")) {
+  if (fin.saldoCents > 0 && !aprovadas.includes("SALDO_RETIRADA") && !p.forcar) {
     throw new RegraEncomendaError("SALDO_PENDENTE", "Há saldo a receber. Registre o pagamento ou solicite autorização da Administração para entregar com saldo.");
   }
   const chaveOk = !!o.keyword && !!p.palavraChave && normalizarPalavraChave(p.palavraChave) === o.keyword;
-  if (!chaveOk && !aprovadas.includes("OUTRA")) {
+  if (!chaveOk && !aprovadas.includes("OUTRA") && !p.forcar) {
     throw new RegraEncomendaError("PALAVRA_CHAVE", "A palavra-chave não confere (ou não foi informada). Confira com o cliente ou solicite autorização da Administração.");
   }
-  await tx.customOrder.update({ where: { id: o.id }, data: { fulfillmentStatus: o.modality === "ENTREGA" ? "ENTREGUE" : "RETIRADA", pickedUpBy: p.quemRetirou.trim(), pickedUpAt: new Date(), finalizedById: p.userId, finalizedAt: new Date(), version: { increment: 1 } } });
-  await evento(tx, o.id, "FINALIZADA", p.userId, { after: { recebedor: p.quemRetirou.trim(), saldo: fin.saldoCents, palavraChaveConferida: chaveOk } });
+  await tx.customOrder.update({ where: { id: o.id }, data: { ...(p.forcar ? { productionStatus: "PRONTA" as const } : {}), fulfillmentStatus: o.modality === "ENTREGA" ? "ENTREGUE" : "RETIRADA", pickedUpBy: p.quemRetirou.trim(), pickedUpAt: new Date(), finalizedById: p.userId, finalizedAt: new Date(), version: { increment: 1 } } });
+  await evento(tx, o.id, "FINALIZADA", p.userId, { after: { recebedor: p.quemRetirou.trim(), saldo: fin.saldoCents, palavraChaveConferida: chaveOk, baixaDaDona: p.forcar === true } });
   await logAudit(tx, { actorId: p.userId, action: "ENCOMENDA_FINALIZADA", targetType: "CustomOrder", targetId: o.id });
 }
 

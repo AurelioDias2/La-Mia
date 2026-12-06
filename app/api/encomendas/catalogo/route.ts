@@ -13,6 +13,6 @@ export async function GET() {
   try {
     const [catalogo, regrasBase, produtos] = await Promise.all([carregarCatalogo(prisma), configDeRegras(prisma), prisma.orderProduct.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } })]);
     const regras = await comAgendasFechadas(prisma, regrasBase); // dia com a agenda fechada aparece como data indisponível
-    return NextResponse.json({ catalogo, regras, janela: descreverJanela(regras), produtos: produtos.map((p) => ({ slug: p.slug, name: p.name, kind: p.kind, description: p.description, minUnits: p.minUnits, minPerFlavor: p.minPerFlavor })), formularios: { cookao: FORMULARIO_COOKAO, unitarios: FORMULARIO_UNITARIOS }, nivel: g.level });
+    return NextResponse.json({ catalogo, regras, janela: descreverJanela(regras), produtos: produtos.map((p) => ({ slug: p.slug, name: p.name, kind: p.kind, description: p.description, minUnits: p.minUnits, minPerFlavor: p.minPerFlavor })), formularios: { cookao: FORMULARIO_COOKAO, unitarios: FORMULARIO_UNITARIOS }, nivel: g.level, especial: g.especial });
   } catch (e) { return tratarErroEnc(e); }
 }
