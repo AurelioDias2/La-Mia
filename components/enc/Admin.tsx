@@ -165,6 +165,36 @@ function Autorizacoes() {
   );
 }
 
+function NovoLogin({ onCriado }: { onCriado: () => void }) {
+  const [usuario, setUsuario] = useState("");
+  const [senha, setSenha] = useState("");
+  const [nivel, setNivel] = useState("RESPONSAVEL");
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  async function criar() {
+    setOcupado(true); setErro(null); setOk(null);
+    const r = await postar("/api/encomendas/acessos", { usuario, senha, nivel });
+    setOcupado(false);
+    if (!r.ok) return setErro(r.erro);
+    setOk(`Login “${usuario.trim()}” criado. No primeiro acesso a pessoa é obrigada a trocar a senha.`);
+    setUsuario(""); setSenha(""); onCriado();
+  }
+  return (
+    <Card className="space-y-3">
+      <p className="text-sm font-semibold">Criar login novo</p>
+      {erro && <Alerta tipo="erro">{erro}</Alerta>}
+      {ok && <Alerta tipo="ok">{ok}</Alerta>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Campo rotulo="Usuário"><input className={inputCls} value={usuario} onChange={(e) => setUsuario(e.target.value)} autoCapitalize="none" autoComplete="off" /></Campo>
+        <Campo rotulo="Senha temporária"><input className={inputCls} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="off" /></Campo>
+        <Campo rotulo="Acesso"><select className={inputCls} value={nivel} onChange={(e) => setNivel(e.target.value)}><option value="OPERACIONAL">Operacional</option><option value="RESPONSAVEL">Responsável</option></select></Campo>
+      </div>
+      <Btn variante="primario" disabled={ocupado || usuario.trim().length < 3 || senha.length < 6} onClick={criar}>{ocupado ? "Criando…" : "Criar login"}</Btn>
+    </Card>
+  );
+}
+
 function Acessos() {
   const [itens, setItens] = useState<any[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -179,6 +209,7 @@ function Acessos() {
     <div className="space-y-3">
       {erro && <Alerta tipo="erro">{erro}</Alerta>}
       <Alerta tipo="info">“Operacional” cadastra encomendas e recebe comprovantes. “Responsável” também confere o crédito no banco. O Estoque continua separado e não aparece aqui.</Alerta>
+      <NovoLogin onCriado={carregar} />
       {itens.map((u) => (
         <Card key={u.id} className="flex flex-wrap items-center justify-between gap-2">
           <div><p className="font-semibold">{u.nome}</p><p className="text-xs text-gray-500">usuário {u.usuario}</p></div>

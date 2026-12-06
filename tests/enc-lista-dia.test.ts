@@ -8,6 +8,7 @@ import { cancelarEncomenda, criarEncomenda, editarEncomenda } from "../lib/enc-p
 import { registrarPagamentoManual } from "../lib/enc-pagamentos";
 import { pendenciasEncomendas } from "../lib/enc-agenda";
 import { desfazerFechamentoDoExpediente, envioPendente, fecharAgendaDoDia, limparTelefone, proximoDiaDeRetirada, registrarEnvioDoDia, salvarDestinatario, statusDoDia } from "../lib/enc-dia";
+import { criarAcessoEncomendas } from "../lib/enc-acessos";
 import { textoEncomendasDoDia } from "../lib/enc-mensagens";
 import { HORARIOS_PADRAO } from "../lib/enc-regras";
 import { dataDeIso, isoDe, somarDias } from "../lib/enc-tempo";
@@ -158,5 +159,19 @@ describe("lista das encomendas do dia seguinte", () => {
     const t = textoEncomendasDoDia(dataDeIso("2026-12-14"), [], { atendente: "Leandra" });
     expect(t).toContain("ENCOMENDAS DO DIA 14/12/2026 (segunda-feira)");
     expect(t).toContain("Nenhuma encomenda registrada");
+  });
+});
+
+describe("login novo das Encomendas", () => {
+  beforeEach(resetDb);
+  it("cria com senha temporária (obrigada a trocar), não repete usuário e valida os dados", async () => {
+    const admin = await criarDiretor();
+    const r = await criarAcessoEncomendas(prisma, { adminId: admin.id, usuario: "maria.teste", senha: "temp1234", nivel: "RESPONSAVEL" });
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: r.id } });
+    expect(u).toMatchObject({ role: "FUNCIONARIO", status: "ATIVO", ordersAccess: "RESPONSAVEL", mustChangePassword: true });
+    expect(u.passwordHash).not.toContain("temp1234");
+    await expect(criarAcessoEncomendas(prisma, { adminId: admin.id, usuario: "MARIA.TESTE", senha: "temp1234", nivel: "OPERACIONAL" })).rejects.toThrow(/já existe/);
+    await expect(criarAcessoEncomendas(prisma, { adminId: admin.id, usuario: "a b", senha: "temp1234", nivel: "OPERACIONAL" })).rejects.toThrow(/usuário deve ter/);
+    await expect(criarAcessoEncomendas(prisma, { adminId: admin.id, usuario: "outra", senha: "123", nivel: "OPERACIONAL" })).rejects.toThrow(/pelo menos 6/);
   });
 });

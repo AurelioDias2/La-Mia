@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { exigir, lerCorpo, tratarErroEnc } from "@/lib/enc-api";
 import { logAudit } from "@/lib/audit";
+import { criarAcessoEncomendas } from "@/lib/enc-acessos";
 
 // Quem usa as Encomendas (mesma sessão do Delivery). Só a Administração libera ou tira acesso; vale na hora.
 export async function GET() {
@@ -26,5 +27,18 @@ export async function PATCH(req: Request) {
       await logAudit(tx, { actorId: g.userId, action: "ENCOMENDAS_ACESSO_ALTERADO", targetType: "User", targetId: u.id, metadata: { nivel: l.data.nivel } });
     });
     return NextResponse.json({ ok: true });
+  } catch (e) { return tratarErroEnc(e); }
+}
+
+const criarSchema = z.object({ usuario: z.string().min(1, "Escreva o usuário."), senha: z.string().min(1, "Escreva a senha temporária."), nivel: z.enum(["OPERACIONAL", "RESPONSAVEL"]) });
+// Cria um login novo (senha temporária; a pessoa troca no primeiro acesso).
+export async function POST(req: Request) {
+  const g = await exigir("ADMIN");
+  if ("resposta" in g) return g.resposta;
+  const l = await lerCorpo(req, criarSchema);
+  if (l.resposta) return l.resposta;
+  try {
+    const r = await prisma.$transaction((tx) => criarAcessoEncomendas(tx, { adminId: g.userId, usuario: l.data.usuario, senha: l.data.senha, nivel: l.data.nivel }));
+    return NextResponse.json(r, { status: 201 });
   } catch (e) { return tratarErroEnc(e); }
 }
