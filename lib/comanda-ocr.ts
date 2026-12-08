@@ -28,6 +28,35 @@ const soLetras = (s: string | null, minimo = 3, razao = 0.75) => {
   return s;
 };
 
+/** Comanda do iFood: o nome vem SEM rótulo, sozinho na linha logo acima da linha do telefone ("0800 200 5011 ID: 123…"). */
+const nomeAcimaDoTelefone = (texto: string): string | null => {
+  const linhas = texto.split("\n").map(limpa);
+  const ehLinhaTelefone = (l: string) => /\bID\s*[:;.]\s*\d/i.test(l) || /^[^\p{L}\d]{0,3}\(?\d{2,4}\)?[\s.-]?\d{3,5}[\s.-]?\d{3,4}\b/u.test(l);
+  for (let i = 1; i < linhas.length; i++) {
+    if (!ehLinhaTelefone(linhas[i])) continue;
+    const cand = linhas[i - 1].replace(/^[^\p{L}]+/u, "").trim();
+    if (!cand || /[\d!?:;@#$%]/.test(cand) || /pedido|localizador|entrega|previst|data|cliente|itens|pagamento/i.test(cand)) return null;
+    if (cand.split(" ").length > 5) return null;
+    return soLetras(cand);
+  }
+  return null;
+};
+/** Conserta erros típicos do OCR num endereço: letra solta com acento ("À"→"A"), "O" no lugar do número zero, sobra de sujeira no fim. */
+const arrumaEndereco = (s: string | null): string | null => {
+  if (!s) return null;
+  let t = s.split(" ").map((w) => (/^\p{L}[,.;]?$/u.test(w) ? w.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : w)).join(" ");
+  t = t.replace(/,\s*[Oo]\b/g, ", 0");
+  if (t.includes(",")) t = t.replace(/(?:\s+\p{L})+$/u, "");
+  return limpa(t);
+};
+/** Complemento ("Comp: Ed. Florenca ap 401"): tira a sujeira solta que sobra no fim da linha depois do número do apartamento. */
+const complemento = (texto: string): string | null => {
+  const c = campo(texto, /\bcomp(?:lemento)?\b/i);
+  if (!c) return null;
+  const t = limpa(c.replace(/((?:^|\s)\S*\d{2,}\S*)(?:\s+\S)+$/u, "$1"));
+  return soLetras(t, 3, 0.5);
+};
+
 /** Devolve no mesmo formato que a IA devolvia, para passar por `interpretarResposta` (que valida tudo de novo). */
 export function extrairDoTexto(textoBruto: string): Record<string, string | null> {
   const texto = textoBruto.replace(/\r/g, "");
@@ -36,7 +65,7 @@ export function extrairDoTexto(textoBruto: string): Record<string, string | null
 
   let nome = campo(texto, /\b(?:cliente|nome)\b/i);
   if (nome) nome = limpa(nome.replace(/\(?\d[\d\s().\-]{6,}\)?/g, "")); // tira telefone grudado no nome
-  nome = soLetras(nome);
+  nome = soLetras(nome) ?? nomeAcimaDoTelefone(texto);
 
   let endereco = campo(texto, /\bendere[cç]o\b/i);
   let bairro = campo(texto, /\bbairro\b/i);
@@ -45,7 +74,9 @@ export function extrairDoTexto(textoBruto: string): Record<string, string | null
     const partes = endereco.split(",").map(limpa).filter(Boolean);
     if (partes.length >= 3) { bairro = partes[partes.length - 2]; endereco = partes.slice(0, -2).join(", "); }
   }
-  endereco = soLetras(endereco, 4, 0.55); // endereço tem número e pontuação
+  endereco = soLetras(arrumaEndereco(endereco), 4, 0.55); // endereço tem número e pontuação
+  const comp = endereco ? complemento(texto) : null;
+  if (endereco && comp) endereco = `${endereco} – ${comp}`;
   bairro = soLetras(bairro);
 
   const quando = texto.match(/(?:aberto\s+em|data|realizado\s+em|pedido\s+em)\s*[:;.\-]?\s*(\d{2}\/\d{2}\/\d{2,4}(?:\s+(?:[àa]s\s+)?\d{1,2}[:h]\d{2})?)/i)?.[1] ?? null;

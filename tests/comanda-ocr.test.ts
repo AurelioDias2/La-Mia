@@ -52,4 +52,38 @@ describe("leitura gratuita da comanda (OCR → campos)", () => {
     expect(extrairDoTexto("Cliente\nEndereco\nRua A").customerName).toBeNull();
     expect(extrairDoTexto("1x Bolo sem nome ann\nNome do produto: Bolo").customerName).toBeNull();
   });
+  it("iFood real (modelo novo): nome sem rótulo acima do telefone, bairro e data; endereço com sujeira do OCR é arrumado", () => {
+    // Texto no formato que o OCR devolveu de uma foto real (dados do cliente trocados por fictícios).
+    const texto = [
+      "NTREGAM *POR FAVOR, CONFIRME , !",
+      "| Data: 08/12/2026 14:31:28",
+      "Entrega prevista; 16:01",
+      "Localizador: 26882 2132",
+      "' Primeiro pedido!",
+      "Maria S",
+      "0800 200 5011 ID; 11122233",
+      "Endereco; Alameda À, O É",
+      "Comp: Ed, Exemplo ap 401 V 4",
+      "Bairro: Centro",
+      "Ref: Perto da praça",
+      "Cidade: Sao Luis - MA - CEP: 65000000",
+      "ITENS DO PEDIDO (2)",
+      "Taxa de entrega;",
+      "R$ 18,00",
+      "Pagamento via iFood:",
+    ].join("\n");
+    const r = extrairDoTexto(texto);
+    expect(r.customerName).toBe("Maria S");
+    expect(r.neighborhood).toBe("Centro");
+    expect(r.address).toBe("Alameda A, 0 – Ed, Exemplo ap 401");
+    expect(r.dateTime).toBe("08/12/2026 14:31");
+    expect(r.channel).toBe("iFood");
+    expect(r.ifoodFee).toBeNull();
+    expect(r.orderNumber).toBeNull(); // esse modelo não tem "Pedido N." — digita
+  });
+
+  it("nome sem rótulo: não aceita 'Primeiro pedido!' nem linha com número", () => {
+    expect(extrairDoTexto("Primeiro pedido!\n0800 200 5011 ID: 1234\nBairro: Centro").customerName).toBeNull();
+    expect(extrairDoTexto("Localizador: 2882 2132\n0800 200 5011 ID: 1234").customerName).toBeNull();
+  });
 });
