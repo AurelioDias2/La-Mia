@@ -44,4 +44,12 @@ describe("leitura gratuita da comanda (OCR → campos)", () => {
     expect(r).toMatchObject({ orderNumber: null, customerName: null, address: null, neighborhood: null, dateTime: null, photoQuality: "ruim" });
     expect(interpretarResposta(r).status).toBe("FALHOU");
   });
+
+  it("lixo no lugar do nome (ex.: \"ann\") não vira nome; nome na linha de baixo é aceito; rótulo no meio da frase é ignorado", () => {
+    expect(extrairDoTexto("Pedido N.: 12345\nCliente: ann\nEndereco: Rua A, 10").customerName).toBeNull();
+    expect(extrairDoTexto("Cliente: a1 ;;").customerName).toBeNull();
+    expect(extrairDoTexto("Cliente\nMaria Souza\nTel: (98) 99999-1234").customerName).toBe("Maria Souza");
+    expect(extrairDoTexto("Cliente\nEndereco\nRua A").customerName).toBeNull();
+    expect(extrairDoTexto("1x Bolo sem nome ann\nNome do produto: Bolo").customerName).toBeNull();
+  });
 });

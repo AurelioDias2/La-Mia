@@ -4,11 +4,29 @@
  * A taxa de entrega NÃO é lida aqui (o OCR erra dígito de papel térmico; ela é sempre digitada).
  */
 const limpa = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s:;.\-–—]+|[\s|_]+$/g, "").trim();
+/** O rótulo tem que abrir a linha (com no máximo 3 sinais de ruído antes); o valor pode vir na mesma linha ou na seguinte. */
 const campo = (texto: string, rotulos: RegExp): string | null => {
-  const m = texto.match(new RegExp(`^.*?(?:${rotulos.source})\\s*[:;.\\-]?\\s*(.+)$`, "im"));
-  return m ? limpa(m[1]) : null;
+  const linhas = texto.split("\n");
+  const re = new RegExp(`^[^\\p{L}\\d]{0,3}(?:${rotulos.source})\\s*[:;.\\-]?\\s*(.*)$`, "iu");
+  for (let i = 0; i < linhas.length; i++) {
+    const m = linhas[i].match(re);
+    if (!m) continue;
+    const mesma = limpa(m[1]);
+    if (mesma) return mesma;
+    const proxima = limpa(linhas[i + 1] ?? "");
+    if (proxima && !/[:;]/.test(proxima) && !/^[^\p{L}]*(?:tel|fone|cel|endere|bairro|cidade|pedido|total|subtotal|data|item|qtd|obs|pagamento|cpf|entrega|compl|ref)/iu.test(proxima)) return proxima; // valor na linha de baixo (não pode ser outro rótulo)
+  }
+  return null;
 };
-const soLetras = (s: string | null) => (s && (s.match(/\p{L}/gu) ?? []).length >= 2 ? s : null);
+/** Só aceita texto que parece nome/endereço de verdade: começa com maiúscula e tem letras suficientes (lixo do OCR como "ann" fica de fora). */
+const soLetras = (s: string | null, minimo = 3, razao = 0.75) => {
+  if (!s) return null;
+  const letras = (s.match(/\p{L}/gu) ?? []).length;
+  const semEspacos = s.replace(/\s/g, "").length;
+  if (letras < minimo || letras / Math.max(semEspacos, 1) < razao) return null;
+  if (!/^\p{Lu}/u.test(s)) return null;
+  return s;
+};
 
 /** Devolve no mesmo formato que a IA devolvia, para passar por `interpretarResposta` (que valida tudo de novo). */
 export function extrairDoTexto(textoBruto: string): Record<string, string | null> {
@@ -27,7 +45,7 @@ export function extrairDoTexto(textoBruto: string): Record<string, string | null
     const partes = endereco.split(",").map(limpa).filter(Boolean);
     if (partes.length >= 3) { bairro = partes[partes.length - 2]; endereco = partes.slice(0, -2).join(", "); }
   }
-  endereco = soLetras(endereco);
+  endereco = soLetras(endereco, 4, 0.55); // endereço tem número e pontuação
   bairro = soLetras(bairro);
 
   const quando = texto.match(/(?:aberto\s+em|data|realizado\s+em|pedido\s+em)\s*[:;.\-]?\s*(\d{2}\/\d{2}\/\d{2,4}(?:\s+(?:[àa]s\s+)?\d{1,2}[:h]\d{2})?)/i)?.[1] ?? null;
