@@ -4,7 +4,8 @@ import { requireDelivery } from "@/lib/session";
 import { iaLigada } from "@/lib/ia-config";
 import { lerCorpo, naoAutorizado } from "@/lib/delivery-http";
 import { lerComandaSchema } from "@/lib/delivery-validations";
-import { lerComanda } from "@/lib/comanda-ia";
+import { lerComanda, interpretarResposta } from "@/lib/comanda-ia";
+import { extrairDoTexto } from "@/lib/comanda-ocr";
 import { buscarBairros, bairroExato } from "@/lib/bairros";
 
 const LIMITE_POR_HORA = 150; // trava de custo: leitura é paga por foto
@@ -15,11 +16,11 @@ const LIMITE_POR_HORA = 150; // trava de custo: leitura é paga por foto
 export async function POST(req: Request) {
   const { session, error } = await requireDelivery();
   if (error) return naoAutorizado();
-  // IA desligada: a tela segue 100% manual (a foto continua obrigatória).
-  if (!iaLigada()) { console.warn("[leitura-ia] desligada: LEITURA_IA_ATIVA não está como true neste ambiente"); return NextResponse.json({ desligada: true, leitura: null }); }
-  if (!process.env.ANTHROPIC_API_KEY) console.warn("[leitura-ia] ANTHROPIC_API_KEY ausente neste ambiente");
   const { data, resposta } = await lerCorpo(req, lerComandaSchema);
   if (resposta) return resposta;
+  // IA desligada (ou que falhou): a tela tenta a leitura GRATUITA no próprio aparelho (OCR) e volta aqui com o texto.
+  if (!iaLigada() && !data.texto) return NextResponse.json({ desligada: true, leitura: null });
+  if (iaLigada() && !process.env.ANTHROPIC_API_KEY) console.warn("[leitura-ia] ANTHROPIC_API_KEY ausente neste ambiente");
 
   const ev = await prisma.evidence.findUnique({ where: { id: data.evidenceId }, include: { deliveryOrder: { select: { id: true } } } });
   if (!ev || ev.kind !== "COMANDA" || ev.uploadedById !== session!.user.id || ev.deliveryOrder) {
@@ -27,7 +28,10 @@ export async function POST(req: Request) {
   }
 
   let leitura = ev.aiRead as any;
-  if (!leitura) {
+  if (data.texto) {
+    // leitura gratuita: só interpreta o texto que o aparelho tirou da foto (nada é pago nem guardado como "leitura da IA")
+    leitura = interpretarResposta(extrairDoTexto(data.texto ?? ""));
+  } else if (!leitura) {
     const recentes = await prisma.evidence.count({
       where: { uploadedById: session!.user.id, aiReadAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
     });

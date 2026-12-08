@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PhotoCapture } from "@/components/PhotoCapture";
+import { lerComandaGratis } from "@/lib/ocr-cliente";
 import { CAMPOS_COMANDA, ROTULO_CAMPO, type CampoComanda } from "@/lib/comanda-campos";
 import { formatBRL } from "@/lib/money";
 import { confirmarAcao } from "@/lib/dialogo";
@@ -51,9 +52,14 @@ export function PedidoForm({
       setLendo(true);
       try {
         const res = await fetch("/api/delivery/comandas/ler", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evidenceId: fotoId }) });
-        const d = await res.json();
+        let d = await res.json();
         if (cancelado) return;
-        if (d.desligada) return; // IA desligada: tudo manual
+        // IA desligada ou sem resposta: tenta a leitura GRATUITA no aparelho (OCR). Se também não der, segue manual.
+        if (d.desligada || d.leitura?.status === "FALHOU") {
+          const g = await lerComandaGratis(fotoId);
+          if (cancelado) return;
+          if (!g) { if (d.desligada) return; } else d = g;
+        }
         if (!res.ok) throw new Error(d?.message);
         const l: Leitura = d.leitura;
         setLeitura(l);

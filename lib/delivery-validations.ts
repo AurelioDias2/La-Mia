@@ -78,7 +78,7 @@ export const pedidoSchema = z.object({
   alreadyInOwnSite: z.boolean().optional(),
   notes: z.string().optional().nullable(),
 });
-export const lerComandaSchema = z.object({ evidenceId: z.string().min(1) });
+export const lerComandaSchema = z.object({ evidenceId: z.string().min(1), texto: z.string().max(20000).optional() });
 export const novaRotaSchema = z.object({ motoboyId: z.string().min(1, "Escolha o motoboy.") });
 export const aprovarSchema = z.object({ note: z.string().optional().nullable() });
 
