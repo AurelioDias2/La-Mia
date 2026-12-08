@@ -1,5 +1,5 @@
 import { parseBRL } from "@/lib/money";
-import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA, type ImagemParaIA } from "@/lib/claude-visao";
+import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA, type ImagemParaIA, registrarFalhaIA } from "@/lib/claude-visao";
 
 /** O que a IA enxergou na foto do relatório do site próprio (Consumer/Menudino) que o motoboy mostra no fechamento. */
 export type LeituraRelatorioSite = {
@@ -58,7 +58,8 @@ export async function lerRelatorioSite(imagem: ImagemParaIA, executor: ExecutorI
   if (executor === chamarClaude && !process.env.ANTHROPIC_API_KEY) return { ...FALHA, motivoFalha: "Leitura automática indisponível no momento." };
   try {
     return interpretarRelatorioSite(await executor(imagem));
-  } catch {
+  } catch (e) {
+    registrarFalhaIA("relatorio-site", e);
     return FALHA;
   }
 }

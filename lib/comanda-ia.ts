@@ -1,4 +1,4 @@
-import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA } from "@/lib/claude-visao";
+import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA, registrarFalhaIA } from "@/lib/claude-visao";
 import { parseBRL } from "@/lib/money";
 import { CAMPOS_COMANDA, ROTULO_CAMPO, type CampoComanda } from "@/lib/comanda-campos";
 
@@ -123,7 +123,8 @@ export async function lerComanda(
   }
   try {
     return interpretarResposta(await executor(imagem));
-  } catch {
+  } catch (e) {
+    registrarFalhaIA("comanda", e);
     return FALHA;
   }
 }

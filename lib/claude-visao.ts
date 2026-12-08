@@ -49,3 +49,10 @@ export async function chamarClaudeComArquivo(p: { schema: object; prompt: string
   if (!texto || texto.type !== "text") throw new Error("sem resposta");
   return JSON.parse(texto.text);
 }
+
+/** Anota no registro do servidor POR QUE a leitura por IA falhou (nunca a chave nem a foto). A tela segue manual. */
+export function registrarFalhaIA(onde: string, e: unknown) {
+  const x = e as { status?: number; name?: string; message?: string; error?: { error?: { type?: string; message?: string } } };
+  const detalhe = x?.error?.error?.message ?? x?.message ?? String(e);
+  console.error(`[leitura-ia] falhou em ${onde}: ${x?.name ?? "Erro"} status=${x?.status ?? "-"} tipo=${x?.error?.error?.type ?? "-"} ${String(detalhe).slice(0, 300)}`);
+}

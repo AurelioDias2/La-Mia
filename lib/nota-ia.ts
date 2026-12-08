@@ -1,4 +1,4 @@
-import { chamarClaudeComArquivo, textoOuNulo, type ArquivoParaIA } from "@/lib/claude-visao";
+import { chamarClaudeComArquivo, textoOuNulo, type ArquivoParaIA, registrarFalhaIA } from "@/lib/claude-visao";
 import { iaLigada } from "@/lib/ia-config";
 import { lerQuantidade } from "@/lib/estoque-unidades";
 import { parseBRL } from "@/lib/money";
@@ -51,7 +51,8 @@ export async function lerNotaComIA(arquivo: ArquivoParaIA, executor?: ExecutorNo
   let bruto: any;
   try {
     bruto = executor ? await executor(arquivo) : await chamarClaudeComArquivo({ schema: SCHEMA, prompt: PROMPT, arquivo });
-  } catch {
+  } catch (e) {
+    registrarFalhaIA("nota", e);
     return { lida: null, readStatus: "FALHOU", mensagem: MSG_FALHA_LEITURA };
   }
   const linhas = (Array.isArray(bruto?.lines) ? bruto.lines : []).filter((l: any) => l?.description?.trim());

@@ -1,6 +1,6 @@
 import { parseBRL } from "@/lib/money";
 import { origemDoCanal } from "@/lib/comanda-ia";
-import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA, type ImagemParaIA } from "@/lib/claude-visao";
+import { chamarClaudeComImagem, textoOuNulo, type ExecutorIA, type ImagemParaIA, registrarFalhaIA } from "@/lib/claude-visao";
 
 export type ItemComanda = {
   nome: string;
@@ -116,7 +116,8 @@ export async function lerProdutosComanda(imagem: ImagemParaIA, executor: Executo
   }
   try {
     return interpretarProdutos(await executor(imagem));
-  } catch {
+  } catch (e) {
+    registrarFalhaIA("comanda-produtos", e);
     return FALHA;
   }
 }

@@ -16,7 +16,8 @@ export async function POST(req: Request) {
   const { session, error } = await requireDelivery();
   if (error) return naoAutorizado();
   // IA desligada: a tela segue 100% manual (a foto continua obrigatória).
-  if (!iaLigada()) return NextResponse.json({ desligada: true, leitura: null });
+  if (!iaLigada()) { console.warn("[leitura-ia] desligada: LEITURA_IA_ATIVA não está como true neste ambiente"); return NextResponse.json({ desligada: true, leitura: null }); }
+  if (!process.env.ANTHROPIC_API_KEY) console.warn("[leitura-ia] ANTHROPIC_API_KEY ausente neste ambiente");
   const { data, resposta } = await lerCorpo(req, lerComandaSchema);
   if (resposta) return resposta;
 
