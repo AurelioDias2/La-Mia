@@ -42,7 +42,7 @@ export const codigoSchema = z.object({ code: z.string().trim().min(1, "Digite ou
 const linhaEntrada = z.object({ itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional(), costCents: centavos, lotCode: z.string().trim().optional().nullable(), expiresAt: zDia.optional().nullable(), loteStatus: z.enum(["UTIL", "QUARENTENA"]).optional(), note: z.string().optional().nullable() });
 export const entradaSchema = z.object({ chave: z.string().min(8, "Falta a chave do envio."), locationId: z.string().optional().nullable(), origin: z.string().trim().optional().nullable(), dia: zDia.optional().nullable(), linhas: z.array(linhaEntrada).min(1, "Informe pelo menos um item.") });
 const linhaSaida = z.object({ itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional(), lotId: z.string().optional().nullable(), note: z.string().optional().nullable() });
-export const saidaSchema = z.object({ chave: z.string().min(8), locationId: z.string().optional().nullable(), reason: z.string().min(1, "Escolha o motivo da saída."), note: z.string().optional().nullable(), dia: zDia.optional().nullable(), linhas: z.array(linhaSaida).min(1, "Informe pelo menos um item.") });
+export const saidaSchema = z.object({ chave: z.string().min(8), locationId: z.string().optional().nullable(), reason: z.string().min(1, "Escolha o motivo da saída."), destination: z.string().trim().optional().nullable(), note: z.string().optional().nullable(), dia: zDia.optional().nullable(), linhas: z.array(linhaSaida).min(1, "Informe pelo menos um item.") });
 export const devolucaoSchema = z.object({ chave: z.string().min(8), itemId: z.string().min(1), quantity: zQtd, note: z.string().optional().nullable(), locationId: z.string().optional().nullable() });
 export const transferenciaSchema = z.object({ chave: z.string().min(8), origemId: z.string().min(1), destinoId: z.string().min(1), itemId: z.string().min(1), quantity: zQtd, unit: zUnidade.optional(), note: z.string().optional().nullable() });
 export const preverSchema = z.object({ linhas: z.array(z.object({ itemId: z.string(), quantity: zQtd, locationId: z.string().optional().nullable() })).min(1) });
@@ -152,3 +152,5 @@ export const solicitacaoAcaoSchema = z.discriminatedUnion("acao", [
 
 /** Ajuste de quantidade pela Administração: informa o total CERTO (o sistema calcula a diferença). */
 export const ajusteQuantidadeSchema = z.object({ locationId: z.string().optional().nullable(), novaQuantidade: zQtd, motivo: z.string().trim().min(3, "Explique o motivo do ajuste.") });
+
+export const destinoSchema = z.object({ id: z.string().optional(), name: z.string().trim().min(2, "Informe o nome do destino."), active: z.boolean().optional() });

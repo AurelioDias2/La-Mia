@@ -1535,6 +1535,7 @@ model StockMovement {
   quantity        Decimal            @db.Decimal(18, 4) // com sinal: + entra, − sai (na unidade do item)
   reason          String? // uso avulso, venda manual, perda, avaria, vencimento, devolução ao fornecedor…
   origin          String? // de onde veio (fornecedor, loja…)
+  destination     String? // para onde foi (setor/destino da saída: Frente da loja, Cozinha…)
   note            String?
   costCents       Int? // custo unitário informado na entrada
   operationalDate DateTime           @db.Date
@@ -1555,6 +1556,16 @@ model StockMovement {
   @@index([refType, refId])
   @@index([createdAt])
   @@map("stock_movements")
+}
+
+/// Destinos de saída cadastrados (Frente da loja, Cozinha…). A saída guarda o NOME no movimento, então renomear/apagar não mexe no histórico.
+model StockDestination {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@map("stock_destinations")
 }
 
 model StockReservation {

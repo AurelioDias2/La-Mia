@@ -21,6 +21,7 @@ export const RELATORIOS = [
   { id: "acuracidade", nome: "Acurácia do inventário", custo: false },
   { id: "capital", nome: "Capital parado no estoque", custo: true },
   { id: "perdas", nome: "Perdas por motivo e item", custo: false },
+  { id: "destinos", nome: "Saídas por destino (para onde foi)", custo: false },
   { id: "previsao", nome: "Previsão de ruptura e compra", custo: false },
 ] as const;
 export type IdRelatorio = (typeof RELATORIOS)[number]["id"];
@@ -37,7 +38,7 @@ const ROTULO_TIPO: Record<string, string> = { GERAL: "Geral", PARCIAL: "Parcial"
 const pct = (v: number | null) => (v === null ? "" : `${(Math.round(v * 10) / 10).toString().replace(".", ",")}%`);
 const num1 = (v: number | null) => (v === null ? "" : (Math.round(v * 10) / 10).toString().replace(".", ","));
 const custoUnit = (i: { avgCostCents: number | null; costCents: number | null }) => i.avgCostCents ?? i.costCents;
-const MOTIVOS_CONSUMO = ["USO_AVULSO", "VENDA_MANUAL", "USO_DIARIO", "DEGUSTACAO", "CONSUMO_INTERNO"];
+const MOTIVOS_CONSUMO = ["USO_LOJA", "USO_AVULSO", "VENDA_MANUAL", "USO_DIARIO", "EVENTO", "CORTESIA", "DOACAO", "DEGUSTACAO", "CONSUMO_INTERNO"];
 
 /** O que realmente saiu pra uso no período (venda, uso, baixa diária, degustação, consumo interno e produção). Perda e vencimento ficam de fora; estornados não contam. */
 async function consumoNoPeriodo(tx: Tx, itemIds: string[] | undefined, de: Date, ate: Date) {
@@ -119,13 +120,13 @@ export async function gerarRelatorio(tx: Tx, id: IdRelatorio, f: FiltrosRelatori
     let saldo = antes;
     const linhas = movs.map((m) => {
       saldo = saldo.add(m.quantity);
-      return [dia(m.operationalDate), hora(m.createdAt), m.kind === "ESTORNO" ? "Estorno" : (ROTULO_MOTIVO[m.reason ?? ""] ?? m.kind), m.location.name, m.lot?.code ?? "", m.quantity.gt(0) ? q(m.quantity) : "", m.quantity.lt(0) ? q(m.quantity.abs()) : "", q(saldo), m.userId ? users.get(m.userId) ?? "" : "sistema", m.refType ? `${m.refType} ${m.refId?.slice(0, 8) ?? ""}` : "", m.note ?? ""];
+      return [dia(m.operationalDate), hora(m.createdAt), m.kind === "ESTORNO" ? "Estorno" : (ROTULO_MOTIVO[m.reason ?? ""] ?? m.kind), m.location.name, m.lot?.code ?? "", m.quantity.gt(0) ? q(m.quantity) : "", m.quantity.lt(0) ? q(m.quantity.abs()) : "", q(saldo), m.userId ? users.get(m.userId) ?? "" : "sistema", m.refType ? `${m.refType} ${m.refId?.slice(0, 8) ?? ""}` : "", m.destination ?? "", m.note ?? ""];
     });
     return {
       ...base, titulo: `Kardex — ${it.name} (${ROTULO_UNIDADE[it.unit as Unidade]})`, subtitulo: `${dia(de)} a ${dia(ate)}`, nomeArquivo: nomeArq(`kardex-${it.internalCode}`),
       secoes: [
         { tipo: "linhas", linhas: [{ rotulo: "Saldo inicial", valor: q(antes) }, { rotulo: "Saldo final", valor: q(saldo), destaque: true }] },
-        { tipo: "tabela", colunas: [{ titulo: "Dia" }, { titulo: "Registrado" }, { titulo: "Motivo" }, { titulo: "Local" }, { titulo: "Lote" }, { titulo: "Entrada" }, { titulo: "Saída" }, { titulo: "Saldo" }, { titulo: "Usuário" }, { titulo: "Origem" }, { titulo: "Obs.", peso: 2 }], linhas },
+        { tipo: "tabela", colunas: [{ titulo: "Dia" }, { titulo: "Registrado" }, { titulo: "Motivo" }, { titulo: "Local" }, { titulo: "Lote" }, { titulo: "Entrada" }, { titulo: "Saída" }, { titulo: "Saldo" }, { titulo: "Usuário" }, { titulo: "Origem" }, { titulo: "Destino" }, { titulo: "Obs.", peso: 2 }], linhas },
       ],
     };
   }
@@ -316,6 +317,32 @@ export async function gerarRelatorio(tx: Tx, id: IdRelatorio, f: FiltrosRelatori
         { tipo: "linhas", linhas: [{ rotulo: "Valor total em estoque", valor: { c: total }, destaque: true }, { rotulo: `Valor parado (sem saída há ${diasParado}+ dias)`, valor: { c: totalParado } }, { rotulo: "Parado sobre o total", valor: total ? pct((totalParado / total) * 100) : "" }, { rotulo: "Itens com saldo e sem custo cadastrado (fora da conta)", valor: semCusto }] },
         { tipo: "barras", titulo: "Valor por categoria", barras: [...porCategoria.entries()].sort((a, b) => b[1] - a[1]).map(([rotulo, centavos]) => ({ rotulo, centavos })) },
         { tipo: "tabela", titulo: "Itens parados", colunas: [{ titulo: "Item", peso: 3 }, { titulo: "Saldo" }, { titulo: "Valor", dinheiro: true }, { titulo: "Última saída" }], linhas: parados.map((x) => [x.nome, q(x.fisico, x.un), { c: x.valor }, x.ultima ? dia(x.ultima) : "nunca saiu"]) },
+      ],
+    };
+  }
+
+  if (id === "destinos") {
+    const movs = await tx.stockMovement.findMany({
+      where: { kind: "SAIDA", operationalDate: { gte: de, lte: ate }, reversedBy: null, reversesId: null, ...(f.itemId ? { itemId: f.itemId } : {}) },
+      select: { itemId: true, quantity: true, destination: true, reason: true, item: { select: { name: true, unit: true, category: true } } },
+    });
+    const filtradas = movs.filter((m) => !f.category || m.item.category === f.category);
+    const SEM = "(não informado)";
+    const porDestino = new Map<string, number>();
+    const porDestinoItem = new Map<string, { destino: string; nome: string; un: string; qtd: Prisma.Decimal }>();
+    for (const m of filtradas) {
+      const d = m.destination ?? SEM;
+      porDestino.set(d, (porDestino.get(d) ?? 0) + 1);
+      const k = `${d}|${m.itemId}`;
+      const g = porDestinoItem.get(k) ?? { destino: d, nome: m.item.name, un: m.item.unit, qtd: ZERO };
+      g.qtd = g.qtd.add(m.quantity.abs());
+      porDestinoItem.set(k, g);
+    }
+    return {
+      ...base, titulo: "Saídas por destino", subtitulo: `${dia(de)} a ${dia(ate)} (saídas estornadas não contam)`, nomeArquivo: nomeArq("saidas-destino"),
+      secoes: [
+        { tipo: "tabela", titulo: "Resumo", colunas: [{ titulo: "Destino", peso: 3 }, { titulo: "Saídas" }], linhas: [...porDestino.entries()].sort((a, b) => b[1] - a[1]).map(([d, n]) => [d, n] as Celula[]) },
+        { tipo: "tabela", titulo: "O que foi para cada destino", colunas: [{ titulo: "Destino", peso: 2 }, { titulo: "Item", peso: 3 }, { titulo: "Quantidade" }], linhas: [...porDestinoItem.values()].sort((a, b) => a.destino.localeCompare(b.destino) || a.nome.localeCompare(b.nome)).map((g) => [g.destino, g.nome, q(g.qtd, g.un)] as Celula[]) },
       ],
     };
   }

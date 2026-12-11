@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, dataBR, horaBR, qtd, ROTULO_MOV } from "@/components/estoque/util";
 import { Erro, Selo, Titulo, Vazio } from "@/components/estoque/ui";
 
-type Mov = { id: string; quando: string; dia: string; item: string; unidade: string; tipo: string; quantidade: string; motivo: string | null; local: string; lote: string | null; estornado: boolean; corrigivel: boolean; correcaoPendente: boolean };
+type Mov = { id: string; quando: string; dia: string; item: string; unidade: string; tipo: string; quantidade: string; motivo: string | null; destino: string | null; local: string; lote: string | null; estornado: boolean; corrigivel: boolean; correcaoPendente: boolean };
 
 /** O que a própria pessoa lançou nos últimos dias. Lançou errado? Pede a correção aqui (a Administração aprova; nada é apagado). */
 export default function MinhasMovimentacoes() {
@@ -32,7 +32,7 @@ export default function MinhasMovimentacoes() {
           {lista.map((m) => (
             <li key={m.id} className="card space-y-2 py-3">
               <div className="flex items-center justify-between gap-3">
-                <span className="min-w-0"><span className="block truncate text-sm font-semibold">{m.item}</span><span className="block text-xs text-[#71717A]">{ROTULO_MOV[m.tipo] ?? m.tipo}{m.motivo ? ` · ${m.motivo}` : ""} · {dataBR(m.dia)} ({horaBR(m.quando)}) · {m.local}{m.lote ? ` · lote ${m.lote}` : ""}</span></span>
+                <span className="min-w-0"><span className="block truncate text-sm font-semibold">{m.item}</span><span className="block text-xs text-[#71717A]">{ROTULO_MOV[m.tipo] ?? m.tipo}{m.motivo ? ` · ${m.motivo}` : ""}{m.destino ? ` → ${m.destino}` : ""} · {dataBR(m.dia)} ({horaBR(m.quando)}) · {m.local}{m.lote ? ` · lote ${m.lote}` : ""}</span></span>
                 <span className="text-right"><span className={`block font-bold ${Number(m.quantidade) < 0 ? "text-red-700" : "text-green-700"}`}>{Number(m.quantidade) > 0 ? "+" : ""}{qtd(m.quantidade, m.unidade)}</span>
                   {m.estornado && <Selo cor="bg-zinc-100 text-zinc-700">Estornado</Selo>}{m.correcaoPendente && <Selo cor="bg-amber-100 text-amber-800">Correção pedida</Selo>}</span>
               </div>

@@ -17,6 +17,7 @@ export default function Ajustes() {
       <h1 className="font-display text-2xl font-semibold text-vinho-500">Ajustes</h1>
       {admin && <Configuracoes />}
       <Locais />
+      <Destinos />
       <Importar />
       {admin && <Acessos />}
       {admin && <Demo />}
@@ -213,6 +214,34 @@ function Configuracoes() {
         <div className="mt-1 flex flex-wrap gap-2">{DIAS.map((d, i) => <label key={d} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={c.fechamentoDias.includes(i)} onChange={(e) => setC({ ...c, fechamentoDias: e.target.checked ? [...c.fechamentoDias, i] : c.fechamentoDias.filter((x) => x !== i) })} />{d}</label>)}</div></div>
       {erro && <p className="text-sm text-red-700">{erro}</p>}{msg && <p className="text-sm font-semibold text-green-800">{msg}</p>}
       <button className="btn-primary" onClick={() => void salvar()}>Salvar regras</button>
+    </section>
+  );
+}
+
+function Destinos() {
+  const { gestor } = useNivel();
+  const [lista, setLista] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  const [nome, setNome] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const carregar = useCallback(async () => { const r = await api<{ destinos: typeof lista }>("destinos"); if (r.ok) setLista(r.data.destinos); }, []);
+  useEffect(() => { void carregar(); }, [carregar]);
+  async function salvar(corpo: object) { const r = await api("destinos", { corpo }); if (!r.ok) setMsg(r.message); else { setMsg(null); setNome(""); await carregar(); } }
+  async function renomear(d: { id: string; name: string }) {
+    const novo = await pedirTexto(`Novo nome para “${d.name}”? (as saídas antigas continuam com o nome que tinham quando foram feitas)`, { titulo: "Renomear destino", valorInicial: d.name, botao: "Salvar" });
+    if (novo && novo.trim() !== d.name) await salvar({ id: d.id, name: novo.trim() });
+  }
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-display text-lg font-semibold text-vinho-500">Destinos de saída</h2>
+      <p className="text-xs text-carvao-500">Para onde o produto vai quando sai do estoque: Frente da loja, Cozinha, Eventos… Aparece na tela de Saída e fica salvo em cada lançamento (dá para ver depois no extrato e no relatório “Saídas por destino”).</p>
+      {lista.map((d) => (
+        <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>{d.name}{!d.active && " (inativo)"}</span>
+          {gestor && <span className="flex items-center gap-3"><button className="text-xs font-semibold text-vinho-500" onClick={() => void renomear(d)}>renomear</button><button className="text-xs font-semibold text-vinho-500" onClick={() => void salvar({ id: d.id, name: d.name, active: !d.active })}>{d.active ? "desativar" : "ativar"}</button></span>}
+        </div>
+      ))}
+      {gestor && <div className="flex gap-2"><input className="field-input flex-1" placeholder="Novo destino" value={nome} onChange={(e) => setNome(e.target.value)} /><button className="btn-primary" disabled={nome.trim().length < 2} onClick={() => void salvar({ name: nome })}>Adicionar</button></div>}
+      {msg && <p className="text-sm text-red-700">{msg}</p>}
     </section>
   );
 }

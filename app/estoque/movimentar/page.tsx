@@ -26,6 +26,8 @@ function Conteudo() {
   const [origem, setOrigem] = useState("");
   const [motivo, setMotivo] = useState("USO_AVULSO");
   const [nota, setNota] = useState("");
+  const [destinos, setDestinos] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  const [setor, setSetor] = useState("");
   const [local, setLocal] = useState("");
   const [destino, setDestino] = useState("");
   const [dia, setDia] = useState(hojeISO());
@@ -34,6 +36,8 @@ function Conteudo() {
   const [enviando, setEnviando] = useState(false);
   const [baixa, setBaixa] = useState<{ jaFeita: boolean; registrados: { itemId: string; nome: string; unidade: string; total: string; porOrigem: Record<string, string>; daBaixaDiaria: boolean }[] } | null>(null);
 
+  const carregarDestinos = useCallback(async () => { const r = await api<{ destinos: { id: string; name: string; active: boolean }[] }>("destinos"); if (r.ok) setDestinos(r.data.destinos.filter((d) => d.active)); }, []);
+  useEffect(() => { void carregarDestinos(); }, [carregarDestinos]);
   useEffect(() => { void api<{ locais: { id: string; name: string }[] }>("locais").then((r) => { if (r.ok) { setLocais(r.data.locais); setLocal((l) => l || r.data.locais[0]?.id || ""); } }); }, []);
   const add = useCallback((i: ItemBusca) => setLinhas((l) => (l.some((x) => x.item.id === i.id) ? l : [...l, nova(i)])), []);
   useEffect(() => {
@@ -68,6 +72,7 @@ function Conteudo() {
   async function confirmar() {
     setMsg(null);
     if (linhas.length === 0) { setMsg({ ok: false, t: "Escolha pelo menos um item." }); return; }
+    if (aba === "saida" && motivo === "USO_LOJA" && !setor) { setMsg({ ok: false, t: "Diga para onde foi (ex.: Frente da loja)." }); return; }
     const faltaQtd = linhas.find((l) => !l.qtd.trim());
     if (faltaQtd) { setMsg({ ok: false, t: `Informe a quantidade de ${faltaQtd.item.name}.` }); return; }
     setEnviando(true);
@@ -76,7 +81,7 @@ function Conteudo() {
     if (aba === "entrada") {
       r = await api("entrada", { corpo: { chave, locationId: local || null, origin: origem || null, dia, linhas: linhas.map((l) => ({ ...itens.find((x) => x.itemId === l.item.id)!, lotCode: l.lote || null, expiresAt: l.validade || null, loteStatus: l.quarentena ? "QUARENTENA" : "UTIL", ...(gestor && l.custo ? { costCents: l.custo } : {}) })) } });
     } else if (aba === "saida") {
-      r = await api("saida", { corpo: { chave, locationId: local || null, reason: motivo, note: nota || null, dia, linhas: itens } });
+      r = await api("saida", { corpo: { chave, locationId: local || null, reason: motivo, destination: setor || null, note: nota || null, dia, linhas: itens } });
     } else if (aba === "baixa") {
       r = await api("baixa-diaria", { corpo: { chave, dia, linhas: itens } });
     } else if (aba === "transferencia") {
@@ -97,6 +102,13 @@ function Conteudo() {
     if (!r.ok) void avisar(r.message ?? "", "Não foi possível reabrir"); else setMsg({ ok: true, t: "Dia reaberto: as baixas foram estornadas." });
   }
 
+  async function novoDestino() {
+    const nome = await pedirTexto("Nome do novo destino (ex.: Balcão, Salão, Eventos):", { titulo: "Novo destino", botao: "Cadastrar" });
+    if (!nome) return;
+    const r = await api<{ name: string }>("destinos", { corpo: { name: nome } });
+    if (!r.ok) { void avisar(r.message ?? "", "Não foi possível"); return; }
+    await carregarDestinos(); setSetor(r.data.name);
+  }
   const unico = aba === "transferencia" || aba === "devolucao";
   const titulo = { entrada: "Entrada de mercadoria", saida: "Saída", baixa: "Baixa diária", transferencia: "Transferência entre locais", devolucao: "Devolução de cliente" }[aba];
 
@@ -115,6 +127,19 @@ function Conteudo() {
         {aba === "saida" && (
           <label className="block"><span className="field-label">Motivo da saída</span>
             <select className="field-input" value={motivo} onChange={(e) => setMotivo(e.target.value)}>{MOTIVOS_SAIDA.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+        )}
+        {aba === "saida" && (
+          <div className="block">
+            <span className="field-label">Para onde vai {motivo === "USO_LOJA" ? "(obrigatório)" : "(setor / destino)"}</span>
+            <div className="flex gap-2">
+              <select className="field-input flex-1" value={setor} onChange={(e) => setSetor(e.target.value)}>
+                <option value="">{motivo === "USO_LOJA" ? "Escolha…" : "Não informar"}</option>
+                {destinos.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+              </select>
+              {gestor && <button type="button" className="btn-secondary px-3 text-sm" onClick={() => void novoDestino()}>+ Novo</button>}
+            </div>
+            {destinos.length === 0 && <span className="mt-1 block text-xs text-carvao-500">Nenhum destino cadastrado ainda{gestor ? ": use “+ Novo”." : ". Peça ao Gestor para cadastrar."}</span>}
+          </div>
         )}
         {locais.length > 1 && aba !== "baixa" && (
           <label className="block"><span className="field-label">{aba === "transferencia" ? "Sai de" : "Local"}</span>

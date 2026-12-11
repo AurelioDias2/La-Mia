@@ -25,7 +25,7 @@ export async function extratoDoItem(tx: Tx, f: FiltroExtrato, verCustos: boolean
     if (f.userId && m.userId !== f.userId) continue;
     linhas.push({
       id: m.id, quando: m.createdAt.toISOString(), dia: isoDia(m.operationalDate), tipo: m.kind, quantidade: m.quantity.toString(), saldoAnterior: antes.toString(), saldoPosterior: corrido.toString(),
-      motivo: ROTULO_MOTIVO[m.reason ?? ""] ?? m.reason, observacao: m.note, origem: m.origin, local: m.location.name, lote: m.lot?.code ?? null, usuario: m.userId ? users.get(m.userId) ?? "?" : "sistema",
+      motivo: ROTULO_MOTIVO[m.reason ?? ""] ?? m.reason, observacao: m.note, origem: m.origin, destino: m.destination, local: m.location.name, lote: m.lot?.code ?? null, usuario: m.userId ? users.get(m.userId) ?? "?" : "sistema",
       documento: m.refType ? { tipo: m.refType, id: m.refId } : null, estornado: !!m.reversedBy, ehEstorno: m.kind === "ESTORNO", custoCents: verCustos ? m.costCents : null,
     });
   }
@@ -42,7 +42,7 @@ export async function minhasMovimentacoes(tx: Tx, p: { userId: string; de?: stri
   const pendentes = new Set((await tx.stockCorrection.findMany({ where: { movementId: { in: rows.map((r) => r.id) }, status: "PENDENTE" }, select: { movementId: true } })).map((c) => c.movementId));
   return rows.map((m) => ({
     id: m.id, quando: m.createdAt.toISOString(), dia: isoDia(m.operationalDate), item: m.item.name, unidade: m.item.unit, tipo: m.kind, quantidade: m.quantity.toString(), motivo: ROTULO_MOTIVO[m.reason ?? ""] ?? m.reason,
-    local: m.location.name, lote: m.lot?.code ?? null, estornado: !!m.reversedBy,
+    destino: m.destination, local: m.location.name, lote: m.lot?.code ?? null, estornado: !!m.reversedBy,
     corrigivel: ["ENTRADA", "SAIDA"].includes(m.kind) && !m.reversedBy && m.refType !== "PRODUCAO" && m.reason !== "ESTORNO", correcaoPendente: pendentes.has(m.id),
   }));
 }

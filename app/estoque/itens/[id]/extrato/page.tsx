@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { api, dataBR, horaBR, qtd, reais, ROTULO_MOV } from "@/components/estoque/util";
 import { Erro, Selo, Titulo, Vazio } from "@/components/estoque/ui";
 
-type L = { id: string; quando: string; dia: string; tipo: string; quantidade: string; saldoAnterior: string; saldoPosterior: string; motivo: string | null; observacao: string | null; origem: string | null; local: string; lote: string | null; usuario: string; documento: { tipo: string; id: string | null } | null; estornado: boolean; ehEstorno: boolean; custoCents: number | null };
+type L = { id: string; quando: string; dia: string; tipo: string; quantidade: string; saldoAnterior: string; saldoPosterior: string; motivo: string | null; observacao: string | null; origem: string | null; destino: string | null; local: string; lote: string | null; usuario: string; documento: { tipo: string; id: string | null } | null; estornado: boolean; ehEstorno: boolean; custoCents: number | null };
 
 /** Extrato do item: cada movimento com saldo anterior e posterior, quem fez, motivo e documento de origem. */
 export default function Extrato() {
@@ -42,7 +42,7 @@ export default function Extrato() {
               {d.linhas.map((l) => (
                 <tr key={l.id} className="border-t border-[#E4E4E7] align-top">
                   <td className="px-3 py-2 text-xs">{dataBR(l.dia)}<br /><span className="text-[#71717A]">{horaBR(l.quando)}</span></td>
-                  <td className="py-2 text-xs"><b>{ROTULO_MOV[l.tipo] ?? l.tipo}</b>{l.motivo ? ` · ${l.motivo}` : ""}{l.estornado && <> <Selo cor="bg-zinc-100 text-zinc-700">estornado</Selo></>}{l.observacao && <span className="block text-[#71717A]">{l.observacao}</span>}{l.documento && <span className="block text-[#71717A]">{l.documento.tipo === "NOTA_FISCAL" && l.documento.id ? <Link className="underline" href={`/estoque/notas/${l.documento.id}`}>nota fiscal</Link> : l.documento.tipo.toLowerCase().replace(/_/g, " ")}</span>}</td>
+                  <td className="py-2 text-xs"><b>{ROTULO_MOV[l.tipo] ?? l.tipo}</b>{l.motivo ? ` · ${l.motivo}` : ""}{l.destino ? ` → ${l.destino}` : ""}{l.estornado && <> <Selo cor="bg-zinc-100 text-zinc-700">estornado</Selo></>}{l.observacao && <span className="block text-[#71717A]">{l.observacao}</span>}{l.documento && <span className="block text-[#71717A]">{l.documento.tipo === "NOTA_FISCAL" && l.documento.id ? <Link className="underline" href={`/estoque/notas/${l.documento.id}`}>nota fiscal</Link> : l.documento.tipo.toLowerCase().replace(/_/g, " ")}</span>}</td>
                   <td className="py-2 text-right">{qtd(l.saldoAnterior, unidade)}</td>
                   <td className={`py-2 text-right font-bold ${Number(l.quantidade) < 0 ? "text-red-700" : "text-green-700"}`}>{Number(l.quantidade) > 0 ? "+" : ""}{qtd(l.quantidade, unidade)}{l.custoCents !== null && <span className="block text-[11px] font-normal text-[#71717A]">{reais(l.custoCents)}</span>}</td>
                   <td className="py-2 text-right font-semibold">{qtd(l.saldoPosterior, unidade)}</td>

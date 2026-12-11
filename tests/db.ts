@@ -37,6 +37,7 @@ export async function resetDb() {
   await prisma.stockInvoiceLink.deleteMany();
   await prisma.stockCorrection.deleteMany();
   await prisma.stockRequest.deleteMany();
+  await prisma.stockDestination.deleteMany();
   await prisma.stockLoss.deleteMany();
   await prisma.stockDraft.deleteMany();
   await prisma.stockNotificationRead.deleteMany();

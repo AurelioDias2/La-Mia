@@ -35,7 +35,7 @@ export async function vincularItemFornecedor(tx: Tx, p: { userId: string; suppli
 export const DIAS_DA_MEDIA = 30;
 const MIN_DIAS_HISTORICO = 7;
 const MIN_EVENTOS = 3;
-const MOTIVOS_DE_CONSUMO = ["USO_AVULSO", "VENDA_MANUAL", "USO_DIARIO"];
+const MOTIVOS_DE_CONSUMO = ["USO_LOJA", "USO_AVULSO", "VENDA_MANUAL", "USO_DIARIO", "EVENTO"];
 
 /**
  * Consumo médio por dia nos últimos 30 dias (saídas de uso/venda/baixa diária + consumo de produção; estornados não contam).

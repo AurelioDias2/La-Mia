@@ -176,6 +176,7 @@ export type LinhaMovimento = {
   kind: StockMovementKind;
   reason?: string | null;
   origin?: string | null;
+  destination?: string | null;
   note?: string | null;
   costCents?: number | null;
   operationalDate: Date;
@@ -194,9 +195,11 @@ export type LinhaMovimento = {
   permitirNegativo?: boolean;
 };
 
-export const SAIDAS_COMUNS = ["USO_AVULSO", "VENDA_MANUAL", "DEGUSTACAO", "CONSUMO_INTERNO", "PERDA", "AVARIA", "VENCIMENTO", "DEVOLUCAO_FORNECEDOR"] as const;
+export const SAIDAS_COMUNS = ["USO_LOJA", "USO_AVULSO", "VENDA_MANUAL", "EVENTO", "CORTESIA", "DOACAO", "DEGUSTACAO", "CONSUMO_INTERNO", "PERDA", "AVARIA", "VENCIMENTO", "DEVOLUCAO_FORNECEDOR"] as const;
+/** Motivos em que dizer PARA ONDE foi é obrigatório. */
+export const SAIDAS_COM_DESTINO_OBRIGATORIO = ["USO_LOJA"] as const;
 export const ROTULO_MOTIVO: Record<string, string> = {
-  USO_AVULSO: "Uso avulso", DEGUSTACAO: "Degustação", CONSUMO_INTERNO: "Consumo interno", ABERTURA_EMBALAGEM: "Embalagem aberta", CORRECAO: "Correção", VENDA_MANUAL: "Venda manual", PERDA: "Perda", AVARIA: "Avaria", VENCIMENTO: "Vencimento", DEVOLUCAO_FORNECEDOR: "Devolução ao fornecedor",
+  USO_LOJA: "Uso na loja", EVENTO: "Evento / encomenda", CORTESIA: "Cortesia / brinde", DOACAO: "Doação", USO_AVULSO: "Uso avulso", DEGUSTACAO: "Degustação", CONSUMO_INTERNO: "Consumo interno", ABERTURA_EMBALAGEM: "Embalagem aberta", CORRECAO: "Correção", VENDA_MANUAL: "Venda manual", PERDA: "Perda", AVARIA: "Avaria", VENCIMENTO: "Vencimento", DEVOLUCAO_FORNECEDOR: "Devolução ao fornecedor",
   DEVOLUCAO_CLIENTE: "Devolução de cliente", USO_DIARIO: "Baixa diária", COMPRA: "Compra", INVENTARIO: "Inventário", PRODUCAO: "Produção", TRANSFERENCIA: "Transferência", TRANSFERENCIA_ENVIO: "Transferência enviada", TRANSFERENCIA_DIVERGENCIA: "Transferência: voltou à origem", IMPORTACAO: "Saldo inicial (importação)", ESTORNO: "Estorno", SALDO_INICIAL: "Saldo inicial",
 };
 
@@ -273,7 +276,7 @@ export async function aplicarMovimentos(tx: Tx, entrada: LinhaMovimento[]) {
         await tx.stockMovement.create({
           data: {
             itemId: f.itemId, locationId: f.locationId, lotId: f.lotId ?? null, kind: f.kind, quantity: f.quantity,
-            reason: f.reason ?? null, origin: f.origin ?? null, note: f.note ?? null, costCents: f.costCents ?? null,
+            reason: f.reason ?? null, origin: f.origin ?? null, destination: f.destination ?? null, note: f.note ?? null, costCents: f.costCents ?? null,
             operationalDate: f.operationalDate, userId: f.userId, idempotencyKey: f.idempotencyKey ?? null,
             groupId: f.groupId ?? null, refType: f.refType ?? null, refId: f.refId ?? null, purchaseLineId: f.purchaseLineId ?? null,
           },
@@ -400,16 +403,22 @@ export async function registrarEntrada(tx: Tx, p: { userId: string; locationId?:
   return aplicarMovimentos(tx, linhas);
 }
 
-export async function registrarSaida(tx: Tx, p: { userId: string; locationId?: string | null; reason: string; note?: string | null; operationalDate?: string | null; chave?: string | null; refType?: string | null; refId?: string | null; linhas: { itemId: string; quantity: Prisma.Decimal; unit?: Unidade; lotId?: string | null; note?: string | null }[] }) {
+export async function registrarSaida(tx: Tx, p: { userId: string; locationId?: string | null; reason: string; destination?: string | null; note?: string | null; operationalDate?: string | null; chave?: string | null; refType?: string | null; refId?: string | null; linhas: { itemId: string; quantity: Prisma.Decimal; unit?: Unidade; lotId?: string | null; note?: string | null }[] }) {
   const loc = await escolherLocal(tx, p.locationId);
   if (!(SAIDAS_COMUNS as readonly string[]).includes(p.reason) && p.reason !== "USO_DIARIO") throw erro("MOTIVO_INVALIDO", "Escolha o motivo da saída.");
+  const destino = p.destination?.trim() || null;
+  if (!destino && (SAIDAS_COM_DESTINO_OBRIGATORIO as readonly string[]).includes(p.reason)) throw erro("DESTINO_OBRIGATORIO", "Diga para onde foi (ex.: Frente da loja).");
+  if (destino) {
+    const d = await tx.stockDestination.findUnique({ where: { name: destino } });
+    if (!d || !d.active) throw erro("DESTINO_INVALIDO", `O destino “${destino}” não está cadastrado. Escolha um da lista ou peça ao Gestor para cadastrar.`);
+  }
   const grupo = `sai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const linhas: LinhaMovimento[] = [];
   for (const [i, l] of p.linhas.entries()) {
     if (l.quantity.lte(0)) throw erro("QUANTIDADE_INVALIDA", "A quantidade da saída precisa ser maior que zero.");
     linhas.push({
       itemId: l.itemId, locationId: loc.id, quantity: (await quantidadeNaUnidadeDoItem(tx, l.itemId, l.quantity, l.unit)).neg(), kind: "SAIDA",
-      reason: p.reason, note: l.note ?? p.note ?? null, operationalDate: dataOperacional(p.operationalDate), userId: p.userId,
+      reason: p.reason, destination: destino, note: l.note ?? p.note ?? null, operationalDate: dataOperacional(p.operationalDate), userId: p.userId,
       idempotencyKey: p.chave ? `${p.chave}:${i}` : null, groupId: grupo, lotId: l.lotId ?? null, refType: p.refType ?? null, refId: p.refId ?? null,
     });
   }
