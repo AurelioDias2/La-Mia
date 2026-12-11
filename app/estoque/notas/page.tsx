@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, FileUp, PencilLine } from "lucide-react";
 import { api, dataBR, horaBR } from "@/components/estoque/util";
 import { Aviso, Erro, Selo, Titulo, Vazio } from "@/components/estoque/ui";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Nota = { id: string; kind: string; status: string; readStatus: string; fornecedor: string | null; numero: string | null; emissao: string | null; criadaEm: string; duplicada: boolean; divergencia: boolean; linhas: number };
 const STATUS: Record<string, [string, string]> = { RASCUNHO: ["Rascunho", "bg-zinc-100 text-zinc-700"], EM_CONFERENCIA: ["Em conferência", "bg-amber-100 text-amber-800"], EFETIVADA: ["Entrada feita", "bg-green-100 text-green-800"], CANCELADA: ["Cancelada", "bg-red-100 text-red-800"] };
@@ -92,6 +93,7 @@ export default function Notas() {
                   {n.divergencia && <Selo cor="bg-violet-100 text-violet-800">Com divergência</Selo>}
                 </span>
               </Link>
+              {n.status !== "EFETIVADA" && <div className="px-1 pt-1 text-right"><BotaoExcluir tipo="EXCLUIR_NOTA" id={n.id} nome={`nota ${n.numero ?? ""} ${n.fornecedor ?? ""}`.trim()} aoConcluir={() => void carregar()} /></div>}
             </li>
           ))}
         </ul>

@@ -9,6 +9,7 @@ import { api, dataBR, qtd, reais } from "@/components/estoque/util";
 import { Aviso, Erro, Selo, Titulo } from "@/components/estoque/ui";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { confirmarAcao, pedirTexto, avisar } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Lote = { code: string; expiresAt: string; quantity: string; manufacturedAt?: string | null };
 type Linha = {
@@ -190,6 +191,7 @@ export default function ConferenciaNota() {
           <button className="btn-primary flex-1" disabled={salvando || n.linhas.length === 0} onClick={() => void darEntrada()}>Dar entrada no estoque</button>
         </>}
         {n.status !== "CANCELADA" && (editavel || gestor) && <button className="btn-secondary text-red-700" onClick={() => void cancelar()}>Cancelar nota</button>}
+        {n.status !== "EFETIVADA" && <span className="flex items-center px-2"><BotaoExcluir tipo="EXCLUIR_NOTA" id={id} nome={`nota ${n.number ?? ""} ${n.supplierName ?? ""}`.trim()} aoConcluir={() => router.push("/estoque/notas")} /></span>}
       </div>
     </div>
   );

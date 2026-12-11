@@ -5,6 +5,7 @@ import { BuscaItem } from "@/components/estoque/BuscaItem";
 import { api, dataBR, novaChave, qtd, reais, UNIDADES } from "@/components/estoque/util";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { avisar, confirmarAcao } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Alerta = { itemId: string; nome: string; unidade: string; fisico: string; reservado: string; disponivel: string; minimo: string; zerado: boolean; lotesPossiveis: number | null; fornecedor: string | null; pedidoAberto: { numero: number; fornecedor: string; pendente: string; previsto: string | null; atrasado: boolean }[]; previsao: string; pontoReposicao: string | null; dadosInsuficientes: boolean };
 type Sug = { supplierId: string | null; fornecedor: string; texto: string; itens: { itemId: string; nome: string; unidade: string; quantidade: string; embalagem: string | null; pacotes: string | null; packagingId: string | null; custoUnitCents: number | null; atrasado: boolean }[] };
@@ -95,6 +96,7 @@ export default function Compras() {
                   {gestor && p.status === "RASCUNHO" && <button className="btn-primary text-sm" onClick={() => void acao(p, "enviar")}>Marcar como pedido feito</button>}
                   {["PEDIDO", "PARCIAL"].includes(p.status) && <button className="btn-primary text-sm" onClick={() => setReceber(p)}>Receber mercadoria</button>}
                   {gestor && ["RASCUNHO", "PEDIDO"].includes(p.status) && <button className="btn-secondary text-sm text-red-700" onClick={() => void acao(p, "cancelar")}>Cancelar</button>}
+                  {["RASCUNHO", "CANCELADO"].includes(p.status) && <BotaoExcluir tipo="EXCLUIR_PEDIDO" id={p.id} nome={`Pedido #${p.numero} (${p.fornecedor})`} aoConcluir={() => void carregar()} className="px-1 text-xs font-semibold text-red-700 underline" />}
                 </div>
               </div>
             );
@@ -179,7 +181,7 @@ function Receber({ p, onFechar, onOk }: { p: Pedido; onFechar: () => void; onOk:
 }
 
 function Fornecedores() {
-  const [lista, setLista] = useState<{ id: string; name: string; contact: string | null; phone: string | null; email: string | null; leadTimeDays: number; active: boolean; itens: { itemId: string; nome: string; preferido: boolean; precoCents: number | null }[] }[]>([]);
+  const [lista, setLista] = useState<{ id: string; name: string; contact: string | null; phone: string | null; email: string | null; notes: string | null; leadTimeDays: number; active: boolean; itens: { itemId: string; nome: string; preferido: boolean; precoCents: number | null }[] }[]>([]);
   const [f, setF] = useState({ id: "", name: "", contact: "", phone: "", email: "", leadTimeDays: "3" });
   const [msg, setMsg] = useState<string | null>(null);
   const carregar = useCallback(async () => { const r = await api<{ fornecedores: typeof lista }>("fornecedores"); if (r.ok) setLista(r.data.fornecedores); }, []);
@@ -188,6 +190,10 @@ function Fornecedores() {
     const r = await api("fornecedores", { corpo: { id: f.id || null, name: f.name, contact: f.contact || null, phone: f.phone || null, email: f.email || null, leadTimeDays: Number(f.leadTimeDays) || 0 } });
     if (!r.ok) { setMsg(r.message); return; }
     setMsg(null); setF({ id: "", name: "", contact: "", phone: "", email: "", leadTimeDays: "3" }); await carregar();
+  }
+  async function alternar(s: (typeof lista)[number]) {
+    const r = await api("fornecedores", { corpo: { id: s.id, name: s.name, contact: s.contact, phone: s.phone, email: s.email, notes: s.notes, leadTimeDays: s.leadTimeDays, active: !s.active } });
+    if (!r.ok) void avisar(r.message ?? ""); else await carregar();
   }
   return (
     <div className="space-y-3">
@@ -200,7 +206,7 @@ function Fornecedores() {
       </div>
       {lista.map((s) => (
         <div key={s.id} className="card space-y-1 text-sm">
-          <p className="flex justify-between gap-3 font-semibold"><span>{s.name}{!s.active && " (inativo)"}</span><button className="text-xs font-semibold text-vinho-500" onClick={() => setF({ id: s.id, name: s.name, contact: s.contact ?? "", phone: s.phone ?? "", email: s.email ?? "", leadTimeDays: String(s.leadTimeDays) })}>editar</button></p>
+          <p className="flex justify-between gap-3 font-semibold"><span>{s.name}{!s.active && " (inativo)"}</span><span className="flex items-center gap-3"><button className="text-xs font-semibold text-vinho-500" onClick={() => setF({ id: s.id, name: s.name, contact: s.contact ?? "", phone: s.phone ?? "", email: s.email ?? "", leadTimeDays: String(s.leadTimeDays) })}>editar</button><button className="text-xs font-semibold text-vinho-500" onClick={() => void alternar(s)}>{s.active ? "desativar" : "ativar"}</button><BotaoExcluir tipo="EXCLUIR_FORNECEDOR" id={s.id} nome={s.name} aoConcluir={() => void carregar()} /></span></p>
           <p className="text-xs text-carvao-500">{[s.contact, s.phone, s.email].filter(Boolean).join(" · ") || "Sem contato"} · prazo {s.leadTimeDays} dia(s)</p>
           {s.itens.length > 0 && <p className="text-xs text-carvao-700">Fornece: {s.itens.map((i) => `${i.preferido ? "★ " : ""}${i.nome}`).join(", ")}</p>}
         </div>

@@ -5,6 +5,7 @@ import { BuscaItem, type ItemBusca } from "@/components/estoque/BuscaItem";
 import { api, dataBR, hojeISO, novaChave, qtd, reais, UNIDADES } from "@/components/estoque/util";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { avisar, confirmarAcao, pedirTexto } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Receita = { id: string; nome: string; ativa: boolean; versao: number; produtoId: string; produto: string; unidade: string; rendimento: string; custoPorReceitaCents: number | null; custoPorUnidadeCents: number | null; linhas: { itemId: string; nome: string; unidade: string; quantity: string; controlado: boolean }[] };
 type Ordem = { id: string; numero: number; status: string; receita: string; versaoReceita: number; produto: string; unidade: string; lotes: number; previsto: string; real: string | null; perda: string | null; motivoDiferenca: string | null; dia: string; local: string; faltas: { nome?: string; falta?: string; unidade?: string; texto?: string }[] | null; custoEstimadoCents: number | null; linhas: { itemId: string; nome: string; unidade: string; previsto: string; real: string | null }[] };
@@ -144,6 +145,7 @@ function Ordens({ ordens, recarregar, setMsg }: { ordens: Ordem[]; recarregar: (
               {producao && aberta && <button className="btn-secondary text-sm text-red-700" onClick={() => void acao(o, "cancelar")}>Cancelar</button>}
               {o.status === "CONCLUIDA" && <button className="btn-secondary text-sm" onClick={() => void verRastro(o)}>Lotes usados</button>}
               {gestor && o.status === "CONCLUIDA" && <button className="btn-secondary text-sm text-red-700" onClick={() => void estornar(o)}>Estornar</button>}
+              {!["CONCLUIDA", "ESTORNADA"].includes(o.status) && <BotaoExcluir tipo="EXCLUIR_PRODUCAO" id={o.id} nome={`Produção #${o.numero}`} aoConcluir={() => void recarregar()} className="px-1 text-xs font-semibold text-red-700 underline" />}
             </div>
             {rastro?.id === o.id && (
               <ul className="space-y-1 rounded-lg bg-crosta-50 p-2 text-xs">{rastro.linhas.map((l, i) => <li key={i}>{l.tipo === "PRODUCAO_ENTRADA" ? "➕ Produzido" : l.tipo === "ESTORNO" ? "↩ Estorno" : "➖ Consumido"}: {l.item} {qtd(l.quantity, l.unidade)}{l.lote ? ` · lote ${l.lote}` : ""}{l.validade ? ` (val. ${dataBR(l.validade)})` : ""}</li>)}</ul>
@@ -206,6 +208,13 @@ function Receitas({ receitas, gestor, recarregar, setMsg }: { receitas: Receita[
     setEdit(null); await recarregar();
   }
 
+  async function pedirReceita() {
+    const texto = await pedirTexto("Qual receita você precisa que seja cadastrada? Explique (nome, o que leva, quanto rende). A Administração vai analisar.", { titulo: "Pedir receita nova", botao: "Enviar pedido" });
+    if (!texto) return;
+    const r = await api<{ numero: number }>("solicitacoes", { corpo: { kind: "OUTRO", reason: `Cadastrar receita nova: ${texto}` } });
+    if (!r.ok) void avisar(r.message ?? "", "Não foi possível"); else void avisar(`Pedido #${r.data.numero} enviado. Você recebe a resposta aqui no sistema.`, "Pedido enviado");
+  }
+
   if (edit) return (
     <div className="space-y-3">
       <div className="card space-y-3">
@@ -233,6 +242,7 @@ function Receitas({ receitas, gestor, recarregar, setMsg }: { receitas: Receita[
   return (
     <div className="space-y-3">
       {gestor && <button className="btn-primary text-sm" onClick={() => setEdit({ produto: null, produtoNome: "", unidade: "UN", nome: "", rendimento: "", linhas: [] })}>+ Nova receita</button>}
+      {!gestor && <button className="btn-secondary text-sm" onClick={() => void pedirReceita()}>Pedir uma receita nova</button>}
       {receitas.length === 0 && <p className="card text-sm text-carvao-500">Nenhuma receita cadastrada.</p>}
       {receitas.map((r) => (
         <div key={r.id} className="card space-y-1">
@@ -241,6 +251,7 @@ function Receitas({ receitas, gestor, recarregar, setMsg }: { receitas: Receita[
             {gestor && <button className="text-sm font-semibold text-vinho-500" onClick={() => setEdit({ id: r.id, produto: { id: r.produtoId, name: r.produto, unit: r.unidade } as ItemBusca, produtoNome: r.produto, unidade: r.unidade, nome: r.nome, rendimento: r.rendimento, linhas: r.linhas.map((l) => ({ itemId: l.itemId, nome: l.nome, unidade: l.unidade, quantity: l.quantity })) })}>Editar</button>}
           </div>
           <ul className="text-sm text-carvao-700">{r.linhas.map((l) => <li key={l.itemId}>• {l.nome}: {qtd(l.quantity, l.unidade)}{!l.controlado && " (não controla saldo)"}</li>)}</ul>
+          <div className="text-right"><BotaoExcluir tipo="EXCLUIR_RECEITA" id={r.id} nome={r.nome} aoConcluir={() => void recarregar()} /></div>
           {r.custoPorReceitaCents !== null && <p className="text-xs text-carvao-500">Custo estimado: {reais(r.custoPorReceitaCents)} por receita{r.custoPorUnidadeCents !== null && ` · ${reais(r.custoPorUnidadeCents)} por ${UNIDADES[r.unidade]}`}</p>}
         </div>
       ))}

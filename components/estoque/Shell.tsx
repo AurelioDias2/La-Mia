@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
 import {
-  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Bell, Scale, ChefHat, ChevronsLeft, ChevronsRight, ClipboardCheck, ClipboardList, FileText, History, House, LayoutDashboard, LogOut, Menu, Search, Settings, ShoppingCart, Tag, TrendingDown, Wrench, X, ChartColumn,
+  ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Bell, Scale, ChefHat, ChevronsLeft, ChevronsRight, ClipboardCheck, ClipboardList, FileText, History, House, Inbox, LayoutDashboard, LogOut, Menu, Search, Settings, ShoppingCart, Tag, TrendingDown, Wrench, X, ChartColumn,
 } from "lucide-react";
 import { BuscaItem } from "@/components/estoque/BuscaItem";
 import { api } from "@/components/estoque/util";
@@ -50,6 +50,7 @@ const MENU: Grupo[] = [
     itens: [
       { href: "/estoque/painel", rotulo: "Painel", icone: LayoutDashboard, minimo: "GESTOR" },
       { href: "/estoque/correcoes", rotulo: "Correções", icone: Wrench },
+      { href: "/estoque/solicitacoes", rotulo: "Solicitações", icone: Inbox },
       { href: "/estoque/relatorios", rotulo: "Relatórios", icone: ChartColumn },
       { href: "/estoque/ajustes", rotulo: "Ajustes", icone: Settings, minimo: "GESTOR" },
     ],

@@ -6,6 +6,7 @@ import { api, dataBR, novaChave, qtd, reais, UNIDADES } from "@/components/estoq
 import { Erro, Selo, Titulo, Vazio, lerArquivoBase64 } from "@/components/estoque/ui";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { pedirTexto, avisar } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Perda = { id: string; item: string; unidade: string; quantity: string; motivo: string; motivoRotulo: string; observacao: string | null; valorCents: number | null; status: string; temFoto: boolean; local: string; usuario: string; dia: string; resolucao: string | null };
 type Lote = { id: string; code: string; saldo: string; validadeEfetiva: string | null; vencido: boolean };
@@ -87,6 +88,7 @@ export default function Perdas() {
               <span className="flex items-center gap-2">
                 <Selo cor={COR[p.status]?.[1] ?? ""}>{COR[p.status]?.[0] ?? p.status}</Selo>
                 {gestor && p.status === "PENDENTE" && <><button className="btn-primary px-3 py-1.5 text-xs" onClick={() => void resolver(p, true)}>Aprovar</button><button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => void resolver(p, false)}>Recusar</button></>}
+                {p.status !== "EFETIVADA" && <BotaoExcluir tipo="EXCLUIR_PERDA" id={p.id} nome={`perda de ${p.item}`} aoConcluir={() => void carregar()} />}
               </span>
             </li>
           ))}

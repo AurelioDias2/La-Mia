@@ -7,6 +7,7 @@ import { api, dataBR, qtd, reais } from "@/components/estoque/util";
 import { Aviso, Selo, Titulo, Vazio } from "@/components/estoque/ui";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { avisar, confirmarAcao } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Resumo = { id: string; numero: number; titulo: string | null; status: string; criadaEm: string; itens: number; ofertas: number; pedidos: number };
 type Oferta = { supplierId: string; fornecedor: string; unitPriceCents: number; leadTimeDays: number | null; note: string | null; totalCents: number };
@@ -54,7 +55,10 @@ export default function Cotacoes() {
     const aberta = det.status === "ABERTA";
     return (
       <div className="space-y-4">
-        <button className="text-sm font-semibold text-vinho-500" onClick={() => { setDet(null); setMsg(null); void carregar(); }}>← Cotações</button>
+        <div className="flex items-center justify-between gap-3">
+          <button className="text-sm font-semibold text-vinho-500" onClick={() => { setDet(null); setMsg(null); void carregar(); }}>← Cotações</button>
+          <BotaoExcluir tipo="EXCLUIR_COTACAO" id={det.id} nome={`Cotação #${det.numero}`} aoConcluir={() => { setDet(null); setMsg(null); void carregar(); }} />
+        </div>
         <Titulo acao={<Selo cor={COR[det.status]}>{ST[det.status]}</Selo>}>Cotação #{det.numero}{det.titulo ? ` · ${det.titulo}` : ""}</Titulo>
         {msg && <p className={`card text-sm font-semibold ${msg.ok ? "border-green-300 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-800"}`}>{msg.t}</p>}
         {aberta && <p className="text-sm text-[#71717A]">Anote o preço por unidade que cada fornecedor passou. O mais barato fica marcado; você pode escolher outro.</p>}

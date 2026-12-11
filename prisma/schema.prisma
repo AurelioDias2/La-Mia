@@ -1953,6 +1953,29 @@ model StockTransferLine {
   @@map("stock_transfer_lines")
 }
 
+// Solicitação: quem não é da Administração pede (com motivo) para excluir ou adicionar algo; a Administração aprova ou recusa.
+// Ao aprovar, o sistema executa. Excluir apaga de vez só o que nunca foi usado; o que tem histórico é desativado (o histórico fica).
+model StockRequest {
+  id            String    @id @default(cuid())
+  number        Int       @unique @default(autoincrement())
+  kind          String // EXCLUIR_ITEM | EXCLUIR_LOCAL | … | ADICIONAR_LOCAL | ADICIONAR_FORNECEDOR | OUTRO
+  targetId      String?
+  targetLabel   String? // nome na hora do pedido (continua legível depois de excluir)
+  payload       Json? // dados do que adicionar
+  reason        String
+  status        String    @default("PENDENTE") // PENDENTE | APROVADA | RECUSADA | CANCELADA
+  requestedById String
+  createdAt     DateTime  @default(now())
+  resolvedById  String?
+  resolvedAt    DateTime?
+  resolutionNote String?
+  result        String? // o que o sistema fez ao aprovar
+
+  @@index([status, createdAt])
+  @@index([requestedById, createdAt])
+  @@map("stock_requests")
+}
+
 // Cotação: o Gestor anota o preço que cada fornecedor passou (telefone, WhatsApp, site) e o sistema compara. Nada é consultado automaticamente.
 model StockQuote {
   id          String   @id @default(cuid())

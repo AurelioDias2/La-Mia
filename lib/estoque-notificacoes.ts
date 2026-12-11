@@ -3,6 +3,7 @@ import { lerConfig } from "@/lib/estoque-config";
 import { pendenciasDeFechamento } from "@/lib/estoque-baixa";
 import { consultarEstoque, ROTULO_SITUACAO } from "@/lib/estoque-situacao";
 import { ZERO } from "@/lib/estoque-unidades";
+import { ROTULO_SOLICITACAO, type TipoSolicitacao } from "@/lib/estoque-solicitacoes";
 
 // Notificações são CALCULADAS a cada consulta (sempre refletem a situação real); a tabela só guarda quem já leu o quê.
 // Cada aviso tem uma chave estável: ler some da lista de não lidas, e se a situação piora (ex.: venceu, ficou zerado) vira uma chave nova.
@@ -12,7 +13,7 @@ export type Notificacao = { key: string; tipo: string; grupo: string; severidade
 
 const ORDEM_SEV: Record<Severidade, number> = { CRITICA: 0, ALTA: 1, MEDIA: 2, INFO: 3 };
 
-export async function listarNotificacoes(tx: Tx, p: { userId: string; gestor: boolean }) {
+export async function listarNotificacoes(tx: Tx, p: { userId: string; gestor: boolean; admin?: boolean }) {
   const cfg = await lerConfig(tx);
   const out: Omit<Notificacao, "lida">[] = [];
 
@@ -64,6 +65,17 @@ export async function listarNotificacoes(tx: Tx, p: { userId: string; gestor: bo
       if (t.status === "EM_TRANSITO") out.push({ key: `TRF:${t.id}:TRANSITO`, tipo: "TRANSFERENCIA", grupo: "Transferências", severidade: "MEDIA", titulo: `Transferência #${t.number} a caminho: confirme o recebimento`, texto: rota, href: "/estoque/transferencias" });
       if (t.status === "RECEBIDA" && p.gestor) out.push({ key: `TRF:${t.id}:DIV`, tipo: "TRANSFERENCIA", grupo: "Transferências", severidade: "ALTA", titulo: `Transferência #${t.number} chegou com diferença`, texto: `${rota}. O que faltou voltou para a origem.`, href: "/estoque/transferencias" });
     }
+  }
+
+  // Solicitações (excluir/adicionar com motivo): a Administração vê o que aprovar; quem pediu vê a resposta
+  if (p.admin) {
+    for (const r of await tx.stockRequest.findMany({ where: { status: "PENDENTE" }, select: { id: true, number: true, kind: true, targetLabel: true, reason: true } })) {
+      out.push({ key: `SOL:${r.id}`, tipo: "SOLICITACAO", grupo: "Solicitações", severidade: "ALTA", titulo: `Pedido #${r.number}: ${ROTULO_SOLICITACAO[r.kind as TipoSolicitacao] ?? r.kind}${r.targetLabel ? ` — ${r.targetLabel}` : ""}`, texto: r.reason, href: "/estoque/solicitacoes" });
+    }
+  }
+  const desdeSol = new Date(hoje.getTime() - 14 * 86400000);
+  for (const r of await tx.stockRequest.findMany({ where: { requestedById: p.userId, status: { in: ["APROVADA", "RECUSADA"] }, resolvedAt: { gte: desdeSol }, resolvedById: { not: p.userId } }, select: { id: true, number: true, kind: true, status: true, targetLabel: true, resolutionNote: true, result: true } })) {
+    out.push({ key: `SOLRES:${r.id}`, tipo: "SOLICITACAO", grupo: "Solicitações", severidade: "MEDIA", titulo: `Seu pedido #${r.number} foi ${r.status === "APROVADA" ? "aprovado" : "recusado"}${r.targetLabel ? ` — ${r.targetLabel}` : ""}`, texto: (r.status === "APROVADA" ? r.result : r.resolutionNote) ?? "", href: "/estoque/solicitacoes" });
   }
 
   // Pedidos de correção do operador: ele vê o resultado; a Administração vê o que pedir

@@ -6,6 +6,7 @@ import { api, horaBR, qtd } from "@/components/estoque/util";
 import { Aviso, Selo, Titulo, Vazio } from "@/components/estoque/ui";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { avisar, confirmarAcao, pedirTexto } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Linha = { id: string; itemId: string; nome: string; unidade: string; pedido: string; enviado: string | null; recebido: string | null };
 type Trf = { id: string; numero: number; status: string; statusRotulo: string; origem: string; destino: string; observacao: string | null; pediu: string; pedidoEm: string; enviadoPor: string | null; enviouEm: string | null; recebidoPor: string | null; recebeuEm: string | null; divergencia: boolean; nota: string | null; linhas: Linha[] };
@@ -116,6 +117,7 @@ export default function Transferencias() {
                   {t.status === "SOLICITADA" && gestor && <><button className="btn-primary px-3 py-1.5 text-xs" onClick={() => void enviar(t)}>Aprovar e enviar</button><button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => void recusar(t)}>Recusar</button></>}
                   {t.status === "SOLICITADA" && <button className="btn-secondary px-3 py-1.5 text-xs" onClick={async () => { if (await confirmarAcao("Cancelar esse pedido de transferência?", { perigo: true, botao: "Cancelar pedido" })) await acao(t, { acao: "cancelar" }, "Pedido cancelado."); }}>Cancelar pedido</button>}
                   {t.status === "EM_TRANSITO" && <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => void receber(t)}>Confirmar recebimento</button>}
+                  {["SOLICITADA", "RECUSADA", "CANCELADA"].includes(t.status) && <BotaoExcluir tipo="EXCLUIR_TRANSFERENCIA" id={t.id} nome={`Transferência #${t.numero}`} aoConcluir={() => void carregar()} className="px-1 text-xs font-semibold text-red-700 underline" />}
                 </div>
               </li>
             );

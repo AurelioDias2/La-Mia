@@ -10,6 +10,7 @@ import { useNivel } from "@/components/estoque/NivelContext";
 import { avisar, confirmarAcao, pedirTexto } from "@/lib/dialogo";
 import { novaChave } from "@/components/estoque/util";
 import { Selo, SeloSituacao, ROTULO_PENDENCIA } from "@/components/estoque/ui";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Detalhes = {
   subcategory: string | null; brand: string | null; description: string | null; notes: string | null; storageCondition: string | null; shelfLifeAfterOpeningDays: number | null; maxQty: string | null; criticalQty: string | null; leadTimeDays: number | null;
@@ -29,7 +30,7 @@ const reaisTxt = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2).r
 
 export default function FichaItem() {
   const { id } = useParams<{ id: string }>();
-  const { gestor } = useNivel();
+  const { gestor, admin } = useNivel();
   const [f, setF] = useState<Ficha | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
@@ -37,6 +38,8 @@ export default function FichaItem() {
   const [scan, setScan] = useState(false);
   const [novoCodigo, setNovoCodigo] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  const [ajuste, setAjuste] = useState<{ locationId: string; nova: string; motivo: string } | null>(null);
+  const [erroAjuste, setErroAjuste] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const r = await api<Ficha>(`itens/${id}`);
@@ -67,6 +70,24 @@ export default function FichaItem() {
     if (!q) return;
     const r = await api<{ code: string; validadeEfetiva: string }>("lotes/abrir", { corpo: { chave: novaChave(), lotId, quantity: q } });
     if (!r.ok) void avisar(r.message ?? "", "Não foi possível abrir"); else { void avisar(`Criado o lote ${r.data.code}. Passa a valer até ${dataBR(r.data.validadeEfetiva)}.`, "Embalagem aberta"); void carregar(); }
+  }
+  async function aplicarAjuste() {
+    if (!ajuste || !f) return;
+    const loc = f.locais.find((l) => l.id === ajuste.locationId);
+    const antes = loc?.fisico ?? "0";
+    const novo = Number(ajuste.nova.replace(",", "."));
+    if (!Number.isFinite(novo) || novo < 0) { setErroAjuste("Digite a quantidade certa (0 ou mais)."); return; }
+    const dif = novo - Number(antes);
+    if (!(await confirmarAcao(`Mudar “${f.item.name}”${loc ? ` em ${loc.name}` : ""} de ${qtd(antes, f.item.unit)} para ${qtd(novo, f.item.unit)} (${dif > 0 ? "+" : ""}${qtd(dif, f.item.unit)})? Fica registrado no histórico, com o seu motivo.`, { titulo: "Ajustar quantidade", botao: "Sim, ajustar" }))) return;
+    const r = await api(`itens/${id}/ajuste`, { corpo: { locationId: ajuste.locationId || null, novaQuantidade: ajuste.nova, motivo: ajuste.motivo } });
+    if (!r.ok) { setErroAjuste(r.message); return; }
+    setAjuste(null); setErroAjuste(null); void carregar();
+  }
+  async function alternarAtivo() {
+    const desativar = f!.item.active;
+    if (!(await confirmarAcao(desativar ? `Desativar “${f!.item.name}”? Ele some das listas e das buscas, mas o histórico e o saldo continuam. Dá para reativar quando quiser.` : `Reativar “${f!.item.name}”?`, { botao: desativar ? "Desativar" : "Reativar", perigo: desativar }))) return;
+    const r = await api(`itens/${id}`, { method: "PATCH", corpo: { active: !desativar } });
+    if (!r.ok) void avisar(r.message ?? ""); else void carregar();
   }
   async function estornar(movId: string) {
     const motivo = await pedirTexto("Explique por que está estornando esse lançamento. O original continua no histórico e o estorno fica ligado a ele:", { titulo: "Estornar lançamento", botao: "Estornar", perigo: true });
@@ -142,8 +163,24 @@ export default function FichaItem() {
       )}
       <div className="flex gap-3 text-sm font-semibold text-vinho-500">
         <button onClick={() => setEditando(true)}>✏️ Editar item</button>
+        {admin && it.controlled && <button onClick={() => { setErroAjuste(null); setAjuste(ajuste ? null : { locationId: f.locais[0]?.id ?? "", nova: "", motivo: "" }); }}>⚖ Ajustar quantidade</button>}
+        {gestor && <button onClick={() => void alternarAtivo()}>{it.active ? "⏸ Desativar" : "▶ Reativar"}</button>}
+        <BotaoExcluir tipo="EXCLUIR_ITEM" id={it.id} nome={it.name} aoConcluir={() => void carregar()} className="font-semibold text-red-700" />
         {it.receitaId && <Link href="/estoque/producao">🧁 Ver receita</Link>}
       </div>
+
+      {admin && ajuste && (
+        <section className="card space-y-3">
+          <h3 className="field-label">Ajustar quantidade (só a Administração)</h3>
+          <p className="text-xs text-carvao-500">Digite a quantidade CERTA que deveria estar no sistema. O sistema lança só a diferença (para mais ou para menos) e guarda no histórico. Se errar, é só ajustar de novo.</p>
+          {f.locais.length > 1 && <select className="field-input" value={ajuste.locationId} onChange={(e) => setAjuste({ ...ajuste, locationId: e.target.value })}>{f.locais.map((l) => <option key={l.id} value={l.id}>{l.name} (agora {qtd(l.fisico, it.unit)})</option>)}</select>}
+          {f.locais.length <= 1 && <p className="text-sm">Agora no sistema: <b>{qtd(f.locais[0]?.fisico ?? "0", it.unit)}</b></p>}
+          <label className="block"><span className="field-label">Quantidade certa ({UNIDADES[it.unit]})</span><input className="field-input" inputMode="decimal" value={ajuste.nova} onChange={(e) => setAjuste({ ...ajuste, nova: e.target.value })} /></label>
+          <label className="block"><span className="field-label">Motivo</span><input className="field-input" value={ajuste.motivo} onChange={(e) => setAjuste({ ...ajuste, motivo: e.target.value })} placeholder="ex.: lancei a mais por engano" /></label>
+          {erroAjuste && <p className="text-sm text-red-700">{erroAjuste}</p>}
+          <div className="flex gap-2"><button className="btn-primary" disabled={!ajuste.nova.trim() || ajuste.motivo.trim().length < 3} onClick={() => void aplicarAjuste()}>Ajustar</button><button className="btn-secondary" onClick={() => setAjuste(null)}>Fechar</button></div>
+        </section>
+      )}
 
       {f.locais.length > 1 && (
         <section className="card space-y-1"><h3 className="field-label">Por local</h3>

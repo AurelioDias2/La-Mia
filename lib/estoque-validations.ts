@@ -137,3 +137,18 @@ export const cotacaoAcaoSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("gerar-pedidos") }),
   z.object({ acao: z.literal("cancelar") }),
 ]);
+
+// Solicitações (excluir/adicionar com motivo)
+export const solicitacaoSchema = z.object({
+  kind: z.enum(["EXCLUIR_ITEM", "EXCLUIR_LOCAL", "EXCLUIR_FORNECEDOR", "EXCLUIR_RECEITA", "EXCLUIR_PEDIDO", "EXCLUIR_COTACAO", "EXCLUIR_NOTA", "EXCLUIR_INVENTARIO", "EXCLUIR_TRANSFERENCIA", "EXCLUIR_PRODUCAO", "EXCLUIR_PERDA", "ADICIONAR_LOCAL", "ADICIONAR_FORNECEDOR", "OUTRO"]),
+  targetId: z.string().optional().nullable(),
+  payload: z.object({ name: z.string().trim().max(120).optional(), contact: z.string().trim().max(120).optional().nullable(), phone: z.string().trim().max(60).optional().nullable(), email: z.string().trim().max(120).optional().nullable(), leadTimeDays: z.number().int().min(0).max(120).optional(), texto: z.string().trim().max(1000).optional(), modo: z.enum(["APAGAR_TUDO", "DESATIVAR"]).optional() }).optional().nullable(),
+  reason: z.string().trim().min(3, "Explique o motivo (pelo menos uma frase curta).").max(1000),
+});
+export const solicitacaoAcaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("resolver"), aprovar: z.boolean(), nota: z.string().trim().optional().nullable(), modo: z.enum(["APAGAR_TUDO", "DESATIVAR"]).optional().nullable() }),
+  z.object({ acao: z.literal("cancelar") }),
+]);
+
+/** Ajuste de quantidade pela Administração: informa o total CERTO (o sistema calcula a diferença). */
+export const ajusteQuantidadeSchema = z.object({ locationId: z.string().optional().nullable(), novaQuantidade: zQtd, motivo: z.string().trim().min(3, "Explique o motivo do ajuste.") });

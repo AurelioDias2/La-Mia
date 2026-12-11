@@ -5,6 +5,7 @@ import { BuscaItem } from "@/components/estoque/BuscaItem";
 import { api, dataBR, horaBR, qtd } from "@/components/estoque/util";
 import { useNivel } from "@/components/estoque/NivelContext";
 import { avisar, confirmarAcao } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Resumo = { id: string; numero: number; status: string; local: string; categoria: string | null; aberta: string; itens: number; tipo: string; cega: boolean; contadas: number; acuracia: number | null };
 type Linha = { itemId: string; nome: string; unidade: string; codigo: string; esperado: string | null; atual: string | null; contado: string | null; diferenca: string | null; mudouDuranteContagem: boolean; recontagemPedida: boolean; precisaRecontar: boolean; primeiraContagem: string | null; movimentosDesdeInicio: { quando: string; quantity: string; motivo: string | null }[]; aprovado: boolean };
@@ -81,7 +82,10 @@ export default function Inventario() {
     const linhas = det.linhas.filter((l) => !filtro.trim() || `${l.nome} ${l.codigo}`.toLowerCase().includes(filtro.trim().toLowerCase()));
     return (
       <div className="space-y-4">
-        <button className="text-sm font-semibold text-vinho-500" onClick={() => { setDet(null); void carregarLista(); }}>← Contagens</button>
+        <div className="flex items-center justify-between gap-3">
+          <button className="text-sm font-semibold text-vinho-500" onClick={() => { setDet(null); void carregarLista(); }}>← Contagens</button>
+          {det.status !== "APLICADA" && <BotaoExcluir tipo="EXCLUIR_INVENTARIO" id={det.id} nome={`Contagem #${det.numero}`} aoConcluir={() => { setDet(null); void carregarLista(); }} />}
+        </div>
         <h1 className="font-display text-2xl font-semibold text-vinho-500">Contagem #{det.numero} · {det.local}{det.categoria ? ` · ${det.categoria}` : ""} <span className="text-sm font-normal text-carvao-500">({TIPO[det.tipo] ?? det.tipo}{det.cega ? ", cega" : ""})</span></h1>
         <p className="text-sm text-carvao-500">{ST[det.status]} · {det.contadas} de {det.linhas.length} contados{det.comDiferenca !== null ? ` · ${det.comDiferenca} com diferença` : ""}. {!fecha && (det.cega ? "Contagem cega: conte o que está na prateleira e digite. O saldo do sistema fica escondido de quem conta." : "Conte o que está na prateleira e digite. A diferença aparece na hora; só o Gestor aprova o ajuste.")}</p>
         {det.acuracia && det.acuracia.pct !== null && <p className="card text-sm font-semibold">Acurácia da primeira contagem: {det.acuracia.pct.toString().replace(".", ",")}% ({det.acuracia.certas} de {det.acuracia.contadas} itens bateram com o sistema)</p>}

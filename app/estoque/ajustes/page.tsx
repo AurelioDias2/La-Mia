@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/components/estoque/util";
 import { useNivel } from "@/components/estoque/NivelContext";
-import { avisar, confirmarAcao } from "@/lib/dialogo";
+import { avisar, confirmarAcao, pedirTexto } from "@/lib/dialogo";
+import { BotaoExcluir } from "@/components/estoque/Solicitar";
 
 type Previa = { resumo: { total: number; novos: number; existentes: number; duplicados: number; erros: number; comAviso: number }; colunas: string[]; previa: { linha: number; status: string; nome: string; codigo: string | null; unidade: string | null; saldo: string | null; avisos: string[]; erros: string[] }[] };
 type Acesso = { id: string; username: string; nome: string | null; status: string; stockAccess: string | null; temDelivery: boolean };
@@ -34,6 +35,10 @@ function Locais() {
   const carregar = useCallback(async () => { const r = await api<{ locais: typeof locais }>("locais"); if (r.ok) setLocais(r.data.locais); }, []);
   useEffect(() => { void carregar(); }, [carregar]);
   async function salvar(corpo: object) { const r = await api("locais", { corpo }); if (!r.ok) setMsg(r.message); else { setMsg(null); setNome(""); await carregar(); } }
+  async function renomear(l: { id: string; name: string }) {
+    const novo = await pedirTexto(`Novo nome para “${l.name}”:`, { titulo: "Renomear local", valorInicial: l.name, botao: "Salvar" });
+    if (novo && novo.trim() !== l.name) await salvar({ id: l.id, name: novo.trim() });
+  }
   return (
     <section className="card space-y-3">
       <h2 className="font-display text-lg font-semibold text-vinho-500">Locais de estoque</h2>
@@ -45,7 +50,9 @@ function Locais() {
           <span className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={l.isSector} onChange={(e) => void salvar({ id: l.id, name: l.name, isSector: e.target.checked })} />setor</label>
             <select className="field-input w-auto py-1 text-xs" aria-label={`Dentro de (${l.name})`} value={l.parentId ?? ""} onChange={(e) => void salvar({ id: l.id, name: l.name, parentId: e.target.value || null })}><option value="">Nível principal</option>{locais.filter((o) => o.id !== l.id).map((o) => <option key={o.id} value={o.id}>dentro de {o.name}</option>)}</select>
+            <button className="text-xs font-semibold text-vinho-500" onClick={() => void renomear(l)}>renomear</button>
             {!l.isDefault && <button className="text-xs font-semibold text-vinho-500" onClick={() => void salvar({ id: l.id, name: l.name, active: !l.active })}>{l.active ? "desativar" : "ativar"}</button>}
+            {!l.isDefault && <BotaoExcluir tipo="EXCLUIR_LOCAL" id={l.id} nome={l.name} aoConcluir={() => void carregar()} />}
           </span>
         </div>
       ))}
@@ -127,6 +134,11 @@ function Acessos() {
     if (r.data.senha) setNovo({ username: r.data.username, senha: r.data.senha });
     await carregar();
   }
+  async function alternarLogin(a: Acesso) {
+    const desativar = a.status === "ATIVO";
+    if (!(await confirmarAcao(desativar ? `Desativar o login de ${a.nome ?? a.username}? A pessoa não consegue mais entrar. O histórico do que ela lançou continua. Dá para reativar depois.` : `Reativar o login de ${a.nome ?? a.username}?`, { botao: desativar ? "Desativar login" : "Reativar", perigo: desativar }))) return;
+    await mudar({ userId: a.id, status: desativar ? "INATIVO" : "ATIVO" });
+  }
   return (
     <section className="card space-y-3">
       <h2 className="font-display text-lg font-semibold text-vinho-500">Quem acessa o Estoque</h2>
@@ -138,6 +150,7 @@ function Acessos() {
           <div className="flex flex-wrap items-center gap-2">
             <select className="field-input w-auto py-1.5 text-sm" value={a.stockAccess ?? ""} onChange={(e) => void mudar({ userId: a.id, stockAccess: e.target.value || null })}><option value="">Sem acesso ao Estoque</option>{NIVEIS.map(([v, t]) => <option key={v} value={v}>{t.split(" — ")[0]}</option>)}</select>
             {a.stockAccess && <button className="text-xs font-semibold text-vinho-500" onClick={() => void mudar({ userId: a.id, novaSenha: true })}>nova senha</button>}
+            {!a.temDelivery && <button className="text-xs font-semibold text-red-700" onClick={() => void alternarLogin(a)}>{a.status === "ATIVO" ? "desativar login" : "reativar login"}</button>}
           </div>
         </div>
       ))}
